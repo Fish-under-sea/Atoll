@@ -121,7 +121,7 @@ function makePanel({ initialStar, auth } = {}) {
   const calls = []
   const panel = window.ExtensionPanel.create({ deviceDialog: () => {}, syncAuthFocus: async () => {}, lang: () => 'zh', redraw() {}, confirm: () => true, invoke: async (command, args) => {
     calls.push({ command, args })
-    if (command === 'extension_view') return { installed: [], star, runtime: null, node: null, root: 'X:/.fish-dock' }
+    if (command === 'extension_view') return { installed: [], star, runtime: null, node: null, root: 'X:/.atoll' }
     if (command === 'extension_auth') { star = await auth(args); return star }
   } })
   return { panel, calls, timers }

@@ -14,7 +14,7 @@
     }
     if (followStyleEl || !document.head || typeof document.createElement !== 'function') return
     const style = document.createElement('style')
-    style.setAttribute('data-fish-dock-follow', '1')
+    style.setAttribute('data-atoll-follow', '1')
     style.textContent = [
       ':root[data-dock-glass="1"] body { background: transparent !important; color: var(--dock-text, inherit); }',
       ':root[data-dock-glass="1"] .card, :root[data-dock-glass="1"] .panel, :root[data-dock-glass="1"] .grp { background: var(--dock-glass-card, rgba(28, 30, 42, 0.22)) !important; backdrop-filter: blur(var(--dock-glass-card-blur, 12px)) saturate(1.35); border-color: var(--dock-glass-border, rgba(255, 255, 255, 0.16)); }',
@@ -29,7 +29,7 @@
       if (typeof listener !== 'function') throw new TypeError('主题监听器必须是函数')
       themeListeners.add(listener)
       if (lastTheme) {
-        try { listener({ ...lastTheme }) } catch (error) { console.error('FishDock theme listener', error) }
+        try { listener({ ...lastTheme }) } catch (error) { console.error('Atoll theme listener', error) }
       }
       return () => themeListeners.delete(listener)
     },
@@ -40,7 +40,7 @@
   window.addEventListener('message', event => {
     const row = event.data
     if (event.source !== parent || !row || row.ticket !== ticket) return
-    if (row.type === 'fish:theme') {
+    if (row.type === 'atoll:theme') {
       const rootStyle = document.documentElement.style
       const palette = row.colors || {}
       for (const [name, value] of Object.entries(palette)) {
@@ -81,13 +81,13 @@
         appearance: app ? { ...app } : null,
       }
       for (const listener of [...themeListeners]) {
-        try { listener({ ...lastTheme }) } catch (error) { console.error('FishDock theme listener', error) }
+        try { listener({ ...lastTheme }) } catch (error) { console.error('Atoll theme listener', error) }
       }
       const title = document.getElementById('title')
       if (title && typeof row.title === 'string') title.textContent = row.title
       return
     }
-    if (row.type !== 'fish:result') return
+    if (row.type !== 'atoll:result') return
     const waiter = pending.get(row.id)
     if (!waiter) return
     pending.delete(row.id); clearTimeout(waiter.timer)
@@ -107,23 +107,23 @@
   }
   function dispatch(payload) {
     for (const listener of [...windowListeners]) {
-      try { listener(payload) } catch (error) { console.error('FishDock windows listener', error) }
+      try { listener(payload) } catch (error) { console.error('Atoll windows listener', error) }
     }
     if (payload.event === 'dock') {
     for (const listener of [...dockListeners]) {
-      try { listener(payload) } catch (error) { console.error('FishDock dock listener', error) }
+      try { listener(payload) } catch (error) { console.error('Atoll dock listener', error) }
     }
   }
   if (payload.event === 'fileDrop') {
       for (const listener of [...dropListeners]) {
-        try { listener(payload) } catch (error) { console.error('FishDock fileDrop listener', error) }
+        try { listener(payload) } catch (error) { console.error('Atoll fileDrop listener', error) }
       }
     }
   }
   window.addEventListener('message', event => {
     const row = event.data
     if (event.source !== parent || !row || row.ticket !== ticket) return
-    if (row.type === 'fish:window-event') dispatch(row)
+    if (row.type === 'atoll:window-event') dispatch(row)
   })
   function handle(value, what) {
     if (typeof value !== 'string' || !value) throw new Error(`${what}句柄无效`)
@@ -204,7 +204,7 @@
   // 宿主保留 Escape 出口：透明浮窗没有原生关闭按钮时，页面里按 Escape 也要能真正关掉。
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return
-    parent.postMessage({ type: 'fish:escape', ticket }, '*')
+    parent.postMessage({ type: 'atoll:escape', ticket }, '*')
   })
   function handleOf(value, what) {
     return handle(value, what)
@@ -220,7 +220,7 @@
     return error
   }
   // 页面能调的业务方法。但这一个必须**只**能从「可信点击」或「手势内的 openExternal」发出：
-  // 否则脚本直接 FishDock.call('dock.open_external', {url}) 就能绕过手势与节流开浏览器。
+  // 否则脚本直接 Atoll.call('dock.open_external', {url}) 就能绕过手势与节流开浏览器。
   // 注意别一刀切禁 dock.*：dock.autostart 是页面正常在用的（既有设计，不在本次收紧范围）。
   const RESERVED_BY_BRIDGE = new Set(['dock.open_external'])
   function call(method, params = {}) {
@@ -235,7 +235,7 @@
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { pending.delete(id); reject(new Error('插件页面请求超时')) }, 20000)
       pending.set(id, { resolve, reject, timer })
-      parent.postMessage({ type: 'fish:call', ticket, id, method, params }, '*')
+      parent.postMessage({ type: 'atoll:call', ticket, id, method, params }, '*')
     })
   }
   let layout = 'single'
@@ -252,7 +252,7 @@
     const key = `${height}:${layout}`
     if (key === sentLayout) return
     sentLayout = key
-    parent.postMessage({ type:'fish:layout', ticket, height, layout }, '*')
+    parent.postMessage({ type:'atoll:layout', ticket, height, layout }, '*')
   }
   // 一帧只量一次、只发一次：观察器的回调成串到来时，别把同一个尺寸发好几遍。
   function scheduleLayout() {
@@ -277,14 +277,14 @@
     new ResizeObserver(scheduleLayout).observe(main)
   }
   // ready 只发一次（2.0.3 在文件顶层与 DOMContentLoaded 各发一次，宿主会收到两条），
-  // 但**必须在脚本执行时就发**：宿主只有收到 ready 才会向下投 fish:theme，而插件自己的
+  // 但**必须在脚本执行时就发**：宿主只有收到 ready 才会向下投 atoll:theme，而插件自己的
   // 经典脚本（挂在 body 里）在 DOMContentLoaded 之前就跑完了 —— 把 ready 推迟到
   // DOMContentLoaded 会让插件初始化时读不到主题（真实浏览器 evidence.theme undefined）。
   // 这里保留 2.0.3 的「立刻握手」时序，只去掉重复的那一条。
   function announce() {
     if (announced) return
     announced = true
-    parent.postMessage({ type: 'fish:ready', ticket }, '*')
+    parent.postMessage({ type: 'atoll:ready', ticket }, '*')
     reportLayout()   // 能测就测；解析早期高度为 0 时静默跳过，DOMContentLoaded 再补
     watch()
   }
@@ -349,5 +349,5 @@
     deliver(href).catch(() => {})                            // 宿主拒绝时静默：外链失败不该炸页面
   }
   document.addEventListener('click', onClick, true)
-  Object.defineProperty(window, 'FishDock', { value: Object.freeze({ call, setLayout, openExternal, windows, fileDrop, dock, theme }), writable: false, configurable: false })
+  Object.defineProperty(window, 'Atoll', { value: Object.freeze({ call, setLayout, openExternal, windows, fileDrop, dock, theme }), writable: false, configurable: false })
 })()

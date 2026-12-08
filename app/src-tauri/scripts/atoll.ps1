@@ -1,20 +1,20 @@
 ﻿# Run a command, and have the island tell you when it is done.
 #
-#   waku cargo build --release
-#   waku npm test
+#   atoll cargo build --release
+#   atoll npm test
 #
 # While it runs the island shows it with a clock ("cargo build · ⏳ 2:13");
 # when it ends the island opens: done, or failed with its exit code. The
-# command runs right here, in this console, as it would without waku.
+# command runs right here, in this console, as it would without atoll.
 #
-# To have `waku` everywhere: in your PowerShell profile (notepad $PROFILE),
-#   Set-Alias waku <this folder>\waku.ps1
-# and for cmd or Git Bash, waku.cmd / waku next to this file.
+# To have `atoll` everywhere: in your PowerShell profile (notepad $PROFILE),
+#   Set-Alias atoll <this folder>\atoll.ps1
+# and for cmd or Git Bash, atoll.cmd / atoll next to this file.
 param([Parameter(ValueFromRemainingArguments)][string[]]$Command)
 
-$port = if ($env:WAKUWAKU_PORT) { $env:WAKUWAKU_PORT } else { 47213 }
+$port = if ($env:ATOLL_PORT) { $env:ATOLL_PORT } else { 47213 }
 if (-not $Command) {
-  Write-Host 'usage: waku <command> [arguments...]'
+  Write-Host 'usage: atoll <command> [arguments...]'
   exit 2
 }
 

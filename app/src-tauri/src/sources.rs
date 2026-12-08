@@ -9,7 +9,7 @@
 //! - 「Gitee 附件」这一条映射（附加条目 A / S2）**只在 `url.gitee_repo` 配了、
 //!   且目标资产属于同一个项目**（GitHub 的 `owner/repo` 与配置的 Gitee 仓库同名）
 //!   时才产生：默认空配置下候选表逐条与 2.0.4 现状一致。插件仓是**另一个 repo**，
-//!   因此 `.fish-plugin` 永远不会被改指到 Dock 的 Gitee 仓——插件三源仍是
+//!   因此 `.atoll-plugin` 永远不会被改指到 Dock 的 Gitee 仓——插件三源仍是
 //!   npm 官方 / npmmirror / GitHub Release（工作区 `AGENTS.md` §八硬约束）。
 //!   Gitee 侧目前只有 tags、没有发行版本（`releases` API 返回 `[]`，
 //!   `releases/download/<tag>/<file>` 实测 404），所以这条映射**配了也常落空**，
@@ -166,13 +166,26 @@ fn gitee_parts(configured: &str) -> Option<(&str, &str)> {
     (!owner.is_empty() && !repo.is_empty()).then_some((owner, repo))
 }
 
+/// 配置里的宿主 GitHub 更新仓库拆成 `(owner, repo)`。
+fn github_repo_parts(configured: &str) -> Option<(&str, &str)> {
+    let rest = configured.strip_prefix("https://github.com/")?;
+    let mut parts = rest.trim_end_matches('/').splitn(3, '/');
+    let owner = parts.next()?;
+    let repo = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    (!owner.is_empty() && !repo.is_empty()).then_some((owner, repo))
+}
+
 /// GitHub Release 资产 → **同一个项目**在 Gitee 上的同名附件（附加条目 A / S2）。
 ///
-/// 只在 `url.gitee_repo` 配了、且 `owner/repo` 与它同名（大小写不敏感，Gitee 会
-/// 规范化仓名）时给出 `<gitee_repo>/releases/download/<tag>/<file>`；其余一律 None。
-/// 三条硬约束：
+/// 只在 `url.gitee_repo` 配了、且满足以下任一条件时给出 `<gitee_repo>/releases/download/<tag>/<file>`：
+/// - `owner/repo` 与配置项大小写不敏感一致；或
+/// - `url` 属于宿主自己的更新仓库（`url.update_repo`，如 `Fish-under-sea/Atoll`）且 `repo` 与 Gitee 仓库同名（适配 GitHub `Fish-under-sea` 与 Gitee `Fishundersea` 命名空间差异）。
+/// 其余一律 None。三条硬约束：
 ///
-/// 1. **不改指别的项目**：插件仓（`FISH-DOCK-Plugins`）与 Dock 仓不是同一个 repo，
+/// 1. **不改指别的项目**：插件仓（`Atoll-Plugins`）与 Dock 仓不是同一个 repo，
 ///    所以插件包的三源不会多出 Gitee 这一路；
 /// 2. **不放宽地址判据**：产物仍是标准 HTTPS，`secure_url` / `updates::allowed`
 ///    对它的判定与对原地址一致（前缀就是用户自己配的 `gitee_repo`）；
@@ -184,7 +197,13 @@ fn gitee_asset(url: &str) -> Option<String> {
     let rest = url.strip_prefix("https://github.com/")?;
     let mut parts = rest.splitn(4, '/');
     let (got_owner, got_repo, releases, tail) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-    if !got_owner.eq_ignore_ascii_case(owner) || !got_repo.eq_ignore_ascii_case(repo) || releases != "releases" {
+    if releases != "releases" || !got_repo.eq_ignore_ascii_case(repo) {
+        return None;
+    }
+    let same_owner = got_owner.eq_ignore_ascii_case(owner);
+    let own_update_repo = github_repo_parts(&crate::config::update_repo())
+        .is_some_and(|(u_owner, u_repo)| got_owner.eq_ignore_ascii_case(u_owner) && got_repo.eq_ignore_ascii_case(u_repo));
+    if !same_owner && !own_update_repo {
         return None;
     }
     let after = tail.strip_prefix("download/")?;
@@ -434,7 +453,7 @@ fn get_with_ways<R>(url: &str, deadline: Instant, _limit: u64, mut take: impl Fn
             if left(deadline).is_none() {
                 return Err((FailKind::Offline, "总预算已用完".into()));
             }
-            let response = match agent.get(at.as_str()).header("user-agent", "FISH-Dock").header("accept", "*/*").call() {
+            let response = match agent.get(at.as_str()).header("user-agent", "Atoll").header("accept", "*/*").call() {
                 Ok(response) => response,
                 Err(error) => {
                     let words = net_words(&error);
@@ -582,7 +601,7 @@ where
     })
 }
 
-/// 镜像类配置（`FISH_DOCK_GITEE_REPO` / `FISH_DOCK_GH_PROXY` / `FISH_DOCK_MIRROR_PREFER` …）
+/// 镜像类配置（`ATOLL_GITEE_REPO` / `ATOLL_GH_PROXY` / `ATOLL_MIRROR_PREFER` …）
 /// 的测试互斥锁。`sources` 与 `updates` 的用例都要临时改这些环境变量，跨模块共用
 /// 一把，避免并行跑时一个用例读到另一个用例设的值（附加条目 A / S2 的新用例）。
 #[cfg(test)]
@@ -599,7 +618,7 @@ mod tests {
     /// 临时改一个环境变量，**panic 也要还原**（Drop 守卫）。
     /// 早先的写法在闭包里断言失败时会把改过的值留在进程环境里，
     /// 后面并行/串行跑到的用例就读到脏值（本批实测踩过：一个用例把
-    /// `FISH_DOCK_MIRROR_PREFER=domestic` 泄漏出去，连累另外四条用例失败）。
+    /// `ATOLL_MIRROR_PREFER=domestic` 泄漏出去，连累另外四条用例失败）。
     struct EnvGuard {
         key: String,
         old: Option<std::ffi::OsString>,
@@ -630,7 +649,7 @@ mod tests {
     // 没有镜像映射就不许伪造镜像：picks 只回答「有明确映射的候选」。
     #[test]
     fn picks_only_maps_what_it_knows() {
-        // 与环境相关的用例（with_env 设 FISH_DOCK_GH_PROXY 等）共用一把锁，避免并行时串扰。
+        // 与环境相关的用例（with_env 设 ATOLL_GH_PROXY 等）共用一把锁，避免并行时串扰。
         let _g = env_lock();
         assert!(picks("https://example.com/whatever.json").is_empty(), "未知地址无镜像");
         let raw = picks("https://raw.githubusercontent.com/o/r/main/a/b.json");
@@ -652,17 +671,17 @@ mod tests {
         let none = candidates("https://example.com/x");
         assert_eq!(none.len(), 1, "无镜像时只有原地址");
         assert_eq!(none[0].label, "原地址");
-        with_env("FISH_DOCK_GH_PROXY", "https://gh.example/", || {
+        with_env("ATOLL_GH_PROXY", "https://gh.example/", || {
             let auto = candidates("https://github.com/o/r/releases/download/v1/x.exe");
             assert_eq!(auto[0].label, "原地址");
             assert_eq!(auto[1].label, "Release 加速");
             assert_eq!(auto[1].url, "https://gh.example/https://github.com/o/r/releases/download/v1/x.exe");
             // domestic：镜像在前，但原地址仍在（不是删掉回退）。
-            let domestic = with_env("FISH_DOCK_MIRROR_PREFER", "domestic", || candidates("https://github.com/o/r/releases/download/v1/x.exe"));
+            let domestic = with_env("ATOLL_MIRROR_PREFER", "domestic", || candidates("https://github.com/o/r/releases/download/v1/x.exe"));
             assert_eq!(domestic[0].label, "Release 加速");
             assert_eq!(domestic.last().map(|p| p.label), Some("原地址"));
             // overseas：原地址在前。
-            let overseas = with_env("FISH_DOCK_MIRROR_PREFER", "overseas", || candidates("https://github.com/o/r/releases/download/v1/x.exe"));
+            let overseas = with_env("ATOLL_MIRROR_PREFER", "overseas", || candidates("https://github.com/o/r/releases/download/v1/x.exe"));
             assert_eq!(overseas[0].label, "原地址");
         });
     }
@@ -689,7 +708,7 @@ mod tests {
     #[test]
     fn a_failed_mirror_falls_through_to_the_next() {
         let _g = env_lock();
-        with_env("FISH_DOCK_GH_PROXY", "https://gh.example", || {
+        with_env("ATOLL_GH_PROXY", "https://gh.example", || {
             let mut calls = 0;
             let got = fetch_bytes_with("https://github.com/o/r/releases/download/v1/x.exe", Duration::from_secs(5), 32, |url, _| {
                 calls += 1;
@@ -709,7 +728,7 @@ mod tests {
     #[test]
     fn both_failing_keeps_each_side_reason() {
         let _g = env_lock();
-        with_env("FISH_DOCK_GH_PROXY", "https://gh.example", || {
+        with_env("ATOLL_GH_PROXY", "https://gh.example", || {
             let fail = fetch_bytes_with("https://github.com/o/r/releases/download/v1/x.exe", Duration::from_secs(5), 32, |url, _| {
                 Err(if url.starts_with("https://github.com/") { "HTTP 404（不存在）".to_string() } else { "连接被重置".to_string() })
             })
@@ -727,7 +746,7 @@ mod tests {
     #[test]
     fn the_budget_is_one_deadline_across_candidates() {
         let _g = env_lock();
-        with_env("FISH_DOCK_GH_PROXY", "https://gh.example", || {
+        with_env("ATOLL_GH_PROXY", "https://gh.example", || {
             let began = Instant::now();
             let fail = fetch_bytes_with("https://github.com/o/r/releases/download/v1/x.exe", Duration::from_millis(120), 32, |_, _| {
                 std::thread::sleep(Duration::from_millis(90));
@@ -808,12 +827,12 @@ mod tests {
     // —— 附加条目 A / S2：Gitee 附件候选（配了才启用，且只映射同一个项目）——
 
     /// Dock 自己的发行资产（`updates::installer_names` 的真实形状）。
-    const DOCK_ASSET: &str = "https://github.com/Fish-under-sea/FISH-Dock/releases/download/v2.0.4/FISH-Dock-Setup-2.0.4.exe";
-    /// 配好之后期望的 Gitee 附件地址（`AGENTS.md` §八的双仓路径）。
-    const DOCK_GITEE: &str = "https://gitee.com/Fish-under-sea/FISH-Dock";
-    const DOCK_GITEE_ASSET: &str = "https://gitee.com/Fish-under-sea/FISH-Dock/releases/download/v2.0.4/FISH-Dock-Setup-2.0.4.exe";
+    const DOCK_ASSET: &str = "https://github.com/Fish-under-sea/Atoll/releases/download/v2.0.4/Atoll-Setup-2.0.4.exe";
+    /// 配好之后期望的 Gitee 附件地址（`AGENTS.md` §八的双仓路径；Gitee 命名空间为 Fishundersea）。
+    const DOCK_GITEE: &str = "https://gitee.com/Fishundersea/Atoll";
+    const DOCK_GITEE_ASSET: &str = "https://gitee.com/Fishundersea/Atoll/releases/download/v2.0.4/Atoll-Setup-2.0.4.exe";
     /// 插件仓的资产：另一个 repo，永远不该被改指到 Dock 的 Gitee 仓。
-    const PLUGIN_ASSET: &str = "https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.2.0/feishu.fish-plugin";
+    const PLUGIN_ASSET: &str = "https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.2.0/feishu.atoll-plugin";
 
     // 「默认启用、可显式关掉」（2.1.1 / #72：Gitee 侧已经有发行资产）：默认就带一条
     // Gitee 候选，`off` 之后一条都没有；auto/domestic/overseas 的排序语义与原地址
@@ -821,37 +840,37 @@ mod tests {
     #[test]
     fn the_gitee_attachment_candidate_is_on_by_default_and_off_switches_it_away() {
         let _g = env_lock();
-        with_env("FISH_DOCK_GITEE_REPO", "off", || {
+        with_env("ATOLL_GITEE_REPO", "off", || {
             assert_eq!(crate::config::gitee_repo(), "", "off 表示关掉");
             assert!(picks(DOCK_ASSET).is_empty(), "关掉之后不许冒出 Gitee 候选：{:?}", picks(DOCK_ASSET));
             assert_eq!(candidates(DOCK_ASSET).iter().map(|p| p.label).collect::<Vec<_>>(), ["原地址"], "关掉之后只有原地址");
         });
-        without_env("FISH_DOCK_GITEE_REPO", || {
-            with_env("FISH_DOCK_MIRROR_PREFER", "auto", || {
+        without_env("ATOLL_GITEE_REPO", || {
+            with_env("ATOLL_MIRROR_PREFER", "auto", || {
                 let got = picks(DOCK_ASSET);
                 assert_eq!(got.len(), 1, "默认就带一条 Gitee 候选：{got:?}");
                 assert_eq!(got[0].label, "Gitee 附件");
                 assert_eq!(got[0].url, DOCK_GITEE_ASSET, "只换仓库前缀，tag 与文件名原样");
                 assert_eq!(candidates(DOCK_ASSET).iter().map(|p| p.label).collect::<Vec<_>>(), ["原地址", "Gitee 附件"]);
-                let domestic = with_env("FISH_DOCK_MIRROR_PREFER", "domestic", || candidates(DOCK_ASSET));
+                let domestic = with_env("ATOLL_MIRROR_PREFER", "domestic", || candidates(DOCK_ASSET));
                 assert_eq!(domestic.iter().map(|p| p.label).collect::<Vec<_>>(), ["Gitee 附件", "原地址"]);
-                let overseas = with_env("FISH_DOCK_MIRROR_PREFER", "overseas", || candidates(DOCK_ASSET));
+                let overseas = with_env("ATOLL_MIRROR_PREFER", "overseas", || candidates(DOCK_ASSET));
                 assert_eq!(overseas.iter().map(|p| p.label).collect::<Vec<_>>(), ["原地址", "Gitee 附件"]);
                 assert!(secure_url(DOCK_GITEE_ASSET).is_ok());
             });
         });
-        with_env("FISH_DOCK_GITEE_REPO", DOCK_GITEE, || {
+        with_env("ATOLL_GITEE_REPO", DOCK_GITEE, || {
             // 显式钉住 auto：不依赖跑测试时的进程环境（别的用例曾泄漏过 domestic）。
-            with_env("FISH_DOCK_MIRROR_PREFER", "auto", || {
+            with_env("ATOLL_MIRROR_PREFER", "auto", || {
                 let got = picks(DOCK_ASSET);
                 assert_eq!(got.len(), 1, "{got:?}");
                 assert_eq!(got[0].label, "Gitee 附件");
                 assert_eq!(got[0].url, DOCK_GITEE_ASSET, "只换仓库前缀，tag 与文件名原样");
                 // auto：原地址优先、Gitee 兜底；domestic：Gitee 优先但原地址仍在（不是删掉回退）。
                 assert_eq!(candidates(DOCK_ASSET).iter().map(|p| p.label).collect::<Vec<_>>(), ["原地址", "Gitee 附件"]);
-                let domestic = with_env("FISH_DOCK_MIRROR_PREFER", "domestic", || candidates(DOCK_ASSET));
+                let domestic = with_env("ATOLL_MIRROR_PREFER", "domestic", || candidates(DOCK_ASSET));
                 assert_eq!(domestic.iter().map(|p| p.label).collect::<Vec<_>>(), ["Gitee 附件", "原地址"]);
-                let overseas = with_env("FISH_DOCK_MIRROR_PREFER", "overseas", || candidates(DOCK_ASSET));
+                let overseas = with_env("ATOLL_MIRROR_PREFER", "overseas", || candidates(DOCK_ASSET));
                 assert_eq!(overseas.iter().map(|p| p.label).collect::<Vec<_>>(), ["原地址", "Gitee 附件"]);
                 // 候选地址本身仍要过 `secure_url`（不放宽地址判据）。
                 assert!(secure_url(DOCK_GITEE_ASSET).is_ok());
@@ -864,7 +883,7 @@ mod tests {
     #[test]
     fn the_gitee_candidate_never_repoints_another_project() {
         let _g = env_lock();
-        with_env("FISH_DOCK_GITEE_REPO", DOCK_GITEE, || {
+        with_env("ATOLL_GITEE_REPO", DOCK_GITEE, || {
             for other in [
                 PLUGIN_ASSET,
                 "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/v0.9.6/LibreHardwareMonitor.zip",
@@ -876,7 +895,7 @@ mod tests {
             }
             // 插件包的 npm 双源同理：Gitee 不参与（三源不变）。npm 地址本来就默认
             // 映射到 npmmirror，所以这里断言的是「没有多出 Gitee 附件这一条」。
-            let npm = picks("https://registry.npmjs.org/@fish-under-sea/fish-dock-plugin-feishu/-/fish-dock-plugin-feishu-2.1.5.tgz");
+            let npm = picks("https://registry.npmjs.org/@fish-under-sea/atoll-plugin-feishu/-/atoll-plugin-feishu-2.1.5.tgz");
             assert!(!npm.iter().any(|p| p.label == "Gitee 附件"), "{npm:?}");
             assert_eq!(npm.iter().map(|p| p.label).collect::<Vec<_>>(), ["npm 镜像"], "{npm:?}");
         });
@@ -887,16 +906,16 @@ mod tests {
     fn a_malformed_gitee_repo_yields_no_candidate() {
         let _g = env_lock();
         // 注意：空串/空白**不再**是「没配」——2.1.1 起它们是「没覆盖，用默认仓库」。
-        for bad in ["off ", "gitee.com/Fish-under-sea/FISH-Dock", "http://gitee.com/Fish-under-sea/FISH-Dock", "https://github.com/Fish-under-sea/FISH-Dock", "https://gitee.com/Fish-under-sea", "https://gitee.com/Fish-under-sea/FISH-Dock/extra", "https://gitee.com//FISH-Dock"] {
-            with_env("FISH_DOCK_GITEE_REPO", bad, || assert!(picks(DOCK_ASSET).is_empty(), "{bad:?} 不该产生候选：{:?}", picks(DOCK_ASSET)));
+        for bad in ["off ", "gitee.com/Fishundersea/Atoll", "http://gitee.com/Fishundersea/Atoll", "https://github.com/Fish-under-sea/Atoll", "https://gitee.com/Fishundersea", "https://gitee.com/Fishundersea/Atoll/extra", "https://gitee.com//Atoll"] {
+            with_env("ATOLL_GITEE_REPO", bad, || assert!(picks(DOCK_ASSET).is_empty(), "{bad:?} 不该产生候选：{:?}", picks(DOCK_ASSET)));
         }
         // 非 Release 资产的形状（tag 页、API、缺文件名、嵌套路径）也不映射。
-        for shape in ["https://github.com/Fish-under-sea/FISH-Dock/releases/tag/v2.0.4", "https://api.github.com/repos/Fish-under-sea/FISH-Dock/releases/latest", "https://github.com/Fish-under-sea/FISH-Dock/releases/download/v2.0.4", "https://github.com/Fish-under-sea/FISH-Dock/releases/download/v2.0.4/a/b.exe"] {
-            with_env("FISH_DOCK_GITEE_REPO", DOCK_GITEE, || assert!(picks(shape).is_empty(), "{shape} 不该产生候选：{:?}", picks(shape)));
+        for shape in ["https://github.com/Fish-under-sea/Atoll/releases/tag/v2.0.4", "https://api.github.com/repos/Fish-under-sea/Atoll/releases/latest", "https://github.com/Fish-under-sea/Atoll/releases/download/v2.0.4", "https://github.com/Fish-under-sea/Atoll/releases/download/v2.0.4/a/b.exe"] {
+            with_env("ATOLL_GITEE_REPO", DOCK_GITEE, || assert!(picks(shape).is_empty(), "{shape} 不该产生候选：{:?}", picks(shape)));
         }
         // Gitee 会规范化仓名（`AGENTS.md` §八），所以大小写不敏感、尾部斜杠可有。
-        for good in ["https://gitee.com/fish-under-sea/FISH-Dock", "https://gitee.com/Fish-under-sea/FISH-Dock/", "https://gitee.com/FISH-UNDER-SEA/fish-dock"] {
-            let got = with_env("FISH_DOCK_GITEE_REPO", good, || picks(DOCK_ASSET));
+        for good in ["https://gitee.com/Fishundersea/Atoll", "https://gitee.com/Fishundersea/Atoll/", "https://gitee.com/FISHUNDERSEA/atoll"] {
+            let got = with_env("ATOLL_GITEE_REPO", good, || picks(DOCK_ASSET));
             assert_eq!(got.len(), 1, "{good:?} → {got:?}");
         }
     }
@@ -908,11 +927,11 @@ mod tests {
     #[test]
     fn default_candidates_are_locked_with_the_gitee_channel_off() {
         let _g = env_lock();
-        with_env("FISH_DOCK_GITEE_REPO", "off", || {
-            without_env("FISH_DOCK_GH_PROXY", || {
-                without_env("FISH_DOCK_RAW_MIRROR", || {
-                    without_env("FISH_DOCK_PET_MIRROR", || {
-                        without_env("FISH_DOCK_MIRROR_PREFER", || {
+        with_env("ATOLL_GITEE_REPO", "off", || {
+            without_env("ATOLL_GH_PROXY", || {
+                without_env("ATOLL_RAW_MIRROR", || {
+                    without_env("ATOLL_PET_MIRROR", || {
+                        without_env("ATOLL_MIRROR_PREFER", || {
                             assert_eq!(crate::config::mirror_prefer(), "auto", "择源偏好默认 auto");
                             // 分两类锁：一类**没有任何镜像映射**（默认只有原地址，
                             // 新增的 Gitee 分支不许给它凭空造候选）；一类有既有映射
@@ -941,7 +960,7 @@ mod tests {
                             }
                             // domestic 只改顺序、不增不减：没有映射的仍只有原地址（自然回落）；
                             // 有映射的镜像提前、原地址兜底（不是删掉回退）。
-                            with_env("FISH_DOCK_MIRROR_PREFER", "domestic", || {
+                            with_env("ATOLL_MIRROR_PREFER", "domestic", || {
                                 for url in plain {
                                     assert_eq!(candidates(url).iter().map(|p| p.label).collect::<Vec<_>>(), ["原地址"], "domestic 下 {url} 多了或少了候选");
                                 }
@@ -968,9 +987,9 @@ mod tests {
     #[test]
     fn the_gitee_attachment_takes_part_in_the_same_walk() {
         let _g = env_lock();
-        with_env("FISH_DOCK_GITEE_REPO", DOCK_GITEE, || {
+        with_env("ATOLL_GITEE_REPO", DOCK_GITEE, || {
             // 显式钉住 auto：候选顺序不依赖跑测试时的进程环境。
-            with_env("FISH_DOCK_MIRROR_PREFER", "auto", || {
+            with_env("ATOLL_MIRROR_PREFER", "auto", || {
                 let began = Instant::now();
                 let fail = fetch_bytes_with(DOCK_ASSET, Duration::from_millis(120), 32, |_, _| {
                     std::thread::sleep(Duration::from_millis(90));

@@ -98,9 +98,9 @@ function build(folder, { label } = {}) {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
 
 // The page as the host wraps it: its content in a document of its own
-// (served live: told so first, window.WAKU_DEV).
+// (served live: told so first, window.ATOLL_DEV).
 const wrap = (content, dev = false) =>
-  `<!doctype html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n${dev ? '<script>window.WAKU_DEV = true</script>\n' : ''}</head>\n<body>\n${content}\n</body>\n</html>\n`
+  `<!doctype html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n${dev ? '<script>window.ATOLL_DEV = true</script>\n' : ''}</head>\n<body>\n${content}\n</body>\n</html>\n`
 
 // For trying it at a width the browser's window cannot be (headless Edge's
 // is 500 px at least): the page in a frame that wide (?w=&h=&q=).

@@ -1,7 +1,7 @@
 // The local HTTP port the Claude Code and Codex hooks report to.
 //
 //   GET  /health       { ok, app, runtime, state, ready: { pet, island }, waiting }; with
-//                      FISH_DOCK_DEBUG=1 (old WAKUWAKU_DEBUG still read), the windows and settings too
+//                      ATOLL_DEBUG=1 (old WAKUWAKU_DEBUG still read), the windows and settings too
 //   POST /hook         a Claude Code hook event; answers {}, or for a prompt the person's answer
 //                      ?agent=codex: a Codex one, handed on by this program (main.rs codex_hook)
 //                      ?agent=agy, ?agent=zcode, ?agent=reasonix: the same for
@@ -17,8 +17,8 @@
 //   POST /come-home    started again while running: back into sight
 //   POST /after-update { pid, version }: a new version she started (an update, a restart) is
 //                      up, and waits for her to go (updates.rs hand_over)
-//   POST /debug/eval   { page, code }: run code in her page or the island's (FISH_DOCK_DEBUG=1 only)
-//   POST /debug/walk   { dx, ms }: take a walk now (FISH_DOCK_DEBUG=1 only)
+//   POST /debug/eval   { page, code }: run code in her page or the island's (ATOLL_DEBUG=1 only)
+//   POST /debug/walk   { dx, ms }: take a walk now (ATOLL_DEBUG=1 only)
 //   POST /quit         quit, as the menu does: by choice, so no session's hook starts her
 //                      until she is started otherwise (data.rs Quit, #57); for a new build
 //                      replacing her, which starts her (and clears that), or a script (killing
@@ -148,7 +148,7 @@ fn turned_away(req: &Request) -> Option<String> {
 }
 
 pub fn serve(sh: Arc<Shared>, server: Server) {
-    // 2.0.4 T-Q：排障日志开关统一走 config（新名 FISH_DOCK_DEBUG 优先，旧
+    // 2.0.4 T-Q：排障日志开关统一走 config（新名 ATOLL_DEBUG 优先，旧
     // WAKUWAKU_DEBUG 只读兼容），不再在这里直接读环境变量。
     let is_debug = crate::config::debug_enabled();
     // What tiny_http tells of a connection it dropped, where 0.12.0 panicked
@@ -438,10 +438,10 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
             // after it started has no page yet, as one that never gets them
             // (the test VM's two "starts with no page", 2026-10-16).
             let ready = json!({ "pet": pet::is_ready(sh), "island": island::is_ready(sh) });
-// 2.0.4 合并：cleanup 的品牌 app=fish-dock + agents 的 details 投影（t21 语义合并）
+// 2.0.4 合并：cleanup 的品牌 app=atoll + agents 的 details 投影（t21 语义合并）
             let details = sh.details();
             let state = sh.pet.lock().unwrap().get(now_ms(), details);
-            let mut body = json!({ "ok": true, "app": "fish-dock", "runtime": "tauri", "state": state, "ready": ready, "waiting": crate::taskbar::waiting() });
+            let mut body = json!({ "ok": true, "app": "atoll", "runtime": "tauri", "state": state, "ready": ready, "waiting": crate::taskbar::waiting() });
             if is_debug {
                 body["window"] = pet::where_(sh);
                 body["island"] = island::where_(sh);
@@ -508,11 +508,11 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
             reply(req, if held { 200 } else { 400 }, json!({ "ok": held, "thread": thread, "secs": secs }))
         }
         // DEC-7：外部程序经本机 loopback 请求一次人工审批（上游 v0.4.3 #149 的等价实现）。
-        // 默认关闭（FISH_DOCK_ASK=1 或设置 askApi=true 才开）；复用 /v1 的 Host/Origin/
+        // 默认关闭（ATOLL_ASK=1 或设置 askApi=true 才开）；复用 /v1 的 Host/Origin/
         // Bearer 校验；每请求弹一次原生确认，超时按拒绝；拒绝与超时可区分；记审计日志。
         ("POST", "/ask") => {
             let setting = sh.setting("askApi").as_bool();
-            if !crate::askapi::enabled_from(std::env::var("FISH_DOCK_ASK").ok().as_deref(), setting) {
+            if !crate::askapi::enabled_from(std::env::var("ATOLL_ASK").ok().as_deref(), setting) {
                 return reply(req, 404, json!({ "error": "ask api not enabled" }));
             }
             let port = sh.port;
@@ -598,7 +598,7 @@ mod tests {
         assert!(answers_none(Some("dsh"), &json!({ "hook_event_name": "PermissionRequest", "answerable": false })));
         assert!(answers_none(Some("dsh"), &asked));
         // Codex's Approve for me: its own reviewer, so nothing is held.
-        let dir = std::env::temp_dir().join(format!("fish-dock-server-review-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("atoll-server-review-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let write = |name: &str, reviewer: &str| {
             let path = dir.join(name);

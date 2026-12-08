@@ -122,7 +122,7 @@ pub fn schedule_maintenance(context:&Context){
     ONCE.call_once(move||{std::thread::spawn(move||{
         std::thread::sleep(MAINTENANCE_DELAY);
         let outcome=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||maintain(&context)));
-        if outcome.is_err() { eprintln!("FISH Dock: 插件维护线程异常退出（下次启动再试）"); }
+        if outcome.is_err() { eprintln!("Atoll: 插件维护线程异常退出（下次启动再试）"); }
     });});
 }
 // maintain 是维护线程的全部工作：先收与「哪个插件在升级」无关的暂存残留，再逐个
@@ -139,14 +139,14 @@ pub fn maintain(context:&Context){
     let manager=Manager{context};
     let _maintenance=MAINTENANCE.lock().unwrap_or_else(|poison|poison.into_inner());
     let staging=manager.cleanup_staging();
-    if !staging.is_empty() { eprintln!("FISH Dock: 插件事务暂存待下次启动重试：{}",staging.join("；")); }
+    if !staging.is_empty() { eprintln!("Atoll: 插件事务暂存待下次启动重试：{}",staging.join("；")); }
     let rows=match manager.list() {
         Ok(rows)=>rows,
-        Err(error)=>{ eprintln!("FISH Dock: 插件维护跳过：注册表读取失败：{error}"); return; }
+        Err(error)=>{ eprintln!("Atoll: 插件维护跳过：注册表读取失败：{error}"); return; }
     };
     for row in rows {
         let problems=manager.cleanup(&row);
-        if !problems.is_empty() { eprintln!("FISH Dock: 插件残留待下次启动重试（{}）：{}",row.manifest.id,problems.join("；")); }
+        if !problems.is_empty() { eprintln!("Atoll: 插件残留待下次启动重试（{}）：{}",row.manifest.id,problems.join("；")); }
     }
 }
 
@@ -253,7 +253,7 @@ pub fn call_outside_session(id:&str,method:&str,params:Value,hook_generation:Opt
 }
 // settle_outside 是「在途结果回来之后」的结账（t5-F3）：代次或句柄对不上就把这次结果
 // 作废——绝不去动之后拉起的新实例，也绝不把失败记到新代次头上。单独拿出来是为了让
-// 这条分支能被用例直接驱动（真实 RPC 的版本见 gated 用例，需要 FISH_DOCK_TEST_NODE）。
+// 这条分支能被用例直接驱动（真实 RPC 的版本见 gated 用例，需要 ATOLL_TEST_NODE）。
 fn settle_outside(runner:&mut Runner,id:&str,generation:u64,handle:&Instance,result:Result<Value,String>)->Result<Value,String>{
     if !runner.settles(id,generation,handle) { return Err("插件已停用或卸载，本次调用结果已丢弃".into()); }
     runner.settle(id,result)
@@ -283,20 +283,20 @@ fn spawn_starts(context:Context,rows:Vec<Installed>,node:Option<PathBuf>){
         // 时挡第二个 worker）。被挡下的 id 不建 token，卡片继续按实时 running 报状态。
         let tokens:Vec<crate::plugin_start::Token>=match CURRENT.lock() {
             Ok(runner)=>{
-                if runner.closed { eprintln!("FISH Dock: 宿主正在退出，跳过自启动调度"); return; }
-                if runner.stopping { eprintln!("FISH Dock: 插件运行已暂停，跳过自启动调度"); return; }
+                if runner.closed { eprintln!("Atoll: 宿主正在退出，跳过自启动调度"); return; }
+                if runner.stopping { eprintln!("Atoll: 插件运行已暂停，跳过自启动调度"); return; }
                 rows.iter()
                     .filter(|row|!runner.present(&row.manifest.id)&&!runner.in_flight.contains(&row.manifest.id))
                     .map(|row|crate::plugin_start::Token::of(row,runner.generation(&row.manifest.id)))
                     .collect()
             }
-            Err(_)=>{eprintln!("FISH Dock: 插件运行锁不可用，跳过自启动调度");return;},
+            Err(_)=>{eprintln!("Atoll: 插件运行锁不可用，跳过自启动调度");return;},
         };
         if tokens.is_empty() { return; }
         let cold=crate::config::plugin_startup_is_cold();
         // 每一轮都有独立编号（F3）：旧轮的 worker 回来时 `finish` 按 round 丢弃。
         let round=crate::plugin_start::begin(cold,crate::config::plugin_start_lifecycle(),crate::config::plugin_start_budget_of(true),crate::config::plugin_start_budget_of(false));
-        eprintln!("FISH Dock: 插件自启调度第 {round} 轮开始，候选 {} 个",tokens.len());
+        eprintln!("Atoll: 插件自启调度第 {round} 轮开始，候选 {} 个",tokens.len());
         for token in tokens { crate::plugin_start::enqueue(token); }
         let node=node.as_deref();
         // t14 repair F3：传 host path 给 drive，用于终态落盘（ready/stopped 写 plugin-failures.log）。
@@ -342,7 +342,7 @@ fn scheduled_attempt(manager:&Manager<'_>,node:Option<&Path>,assignment:&crate::
             // t12 repair F3：state 与 budgetCold 随行落盘；budgetCold 取当前轮次的冷态判据。
             let budget_cold=Some(crate::config::plugin_startup_is_cold());
             record_standalone_failure(host_path,&assignment.token.id,&assignment.token.version,"启动",Some(phase_str),Some(attempt_num),elapsed_ms,Some("failed".to_string()),budget_cold,None,&error.text());
-            eprintln!("FISH Dock: [plugin-start] id={} attempt={} failed_at={} permanent={} error={}",assignment.token.id,assignment.attempt,error.phase.as_str(),error.permanent,error.message);
+            eprintln!("Atoll: [plugin-start] id={} attempt={} failed_at={} permanent={} error={}",assignment.token.id,assignment.attempt,error.phase.as_str(),error.permanent,error.message);
             return Outcome::failed(error.phase,if error.permanent{Failure::Permanent(error.text())}else{Failure::Transient(error.text())});
         }
     };
@@ -351,7 +351,7 @@ fn scheduled_attempt(manager:&Manager<'_>,node:Option<&Path>,assignment:&crate::
     // 并且把刚起的进程停掉，不让它变成「调度外仍在跑但卡片 failed」的实例。
     if !crate::plugin_start::accepting() {
         started.process.stop_quick();
-        eprintln!("FISH Dock: [plugin-start] id={} attempt={} state=discarded reason=lifecycle",assignment.token.id,assignment.attempt);
+        eprintln!("Atoll: [plugin-start] id={} attempt={} state=discarded reason=lifecycle",assignment.token.id,assignment.attempt);
         return Outcome::cancelled("自启生命周期已到期，本次结果丢弃");
     }
     let service=started.service.as_str();
@@ -360,7 +360,7 @@ fn scheduled_attempt(manager:&Manager<'_>,node:Option<&Path>,assignment:&crate::
         Err(_)=>false,
     };
     if !installed { return Outcome::cancelled("等待期间已停用、卸载或宿主退出"); }
-    eprintln!("FISH Dock: [plugin-start] id={} attempt={} state=ready service={service}",assignment.token.id,assignment.attempt);
+    eprintln!("Atoll: [plugin-start] id={} attempt={} state=ready service={service}",assignment.token.id,assignment.attempt);
     Outcome::Ready{service}
 }
 impl Runner {
@@ -586,7 +586,7 @@ impl Runner {
         Ok(())
     }
     // autostart：这次拉起是不是「随 Dock 启动」（#22）。resume 传 true，插件读
-    // FISH_PLUGIN_AUTOSTART 自己起服务；安装、点启用、回滚都传 false。
+    // ATOLL_PLUGIN_AUTOSTART 自己起服务；安装、点启用、回滚都传 false。
     // t19/R1：入口先过 MAINTENANCE——内部 `manager.set_enabled` 同样第一句 recover_unlocked()
     // （plugin_install.rs:408），理由与 set_autostart 相同。set_enabled() 走这里，锁只取一次。
     // t12 repair F2：退避期间放掉 MAINTENANCE，避免插件页 3s 无响应。
@@ -676,7 +676,7 @@ impl Runner {
     pub fn resume(&mut self,manager:&Manager<'_>,node:Option<&Path>)->Result<(),String>{
         // F1（t33）：最终退出之后不再拉起；身份导出的「暂停」在这里复位，导出/导入结束
         // 插件会照常回来，而不是被 stopping 永久停在备份时刻。
-        if self.closed { eprintln!("FISH Dock: 宿主已最终退出，忽略插件恢复"); return Ok(()); }
+        if self.closed { eprintln!("Atoll: 宿主已最终退出，忽略插件恢复"); return Ok(()); }
         self.stopping=false;
         self.remember(manager);
         manager.recover()?;
@@ -693,7 +693,7 @@ impl Runner {
         self.reclaim(manager,&rows);
         // 关掉「自启动」的插件保持启用，但这次启动不拉起它的服务；用户点启用或
         // 插件页的启动服务仍然照常启动。开着的那批：拉起后台，并告诉它这次是
-        // 自启动（FISH_PLUGIN_AUTOSTART=1），服务由插件自己决定起不起（#22）。
+        // 自启动（ATOLL_PLUGIN_AUTOSTART=1），服务由插件自己决定起不起（#22）。
         let wanted:Vec<Installed>=rows.into_iter().filter(|row|row.enabled&&row.autostart).collect();
         // T03「先取快照再放锁」：要拉起的清单已经落到 wanted 里了。全局 CURRENT 那条
         // 链的锁由 plugin_api::resume 持有，resume() 一返回就放——所以最贵的那一段
@@ -709,7 +709,7 @@ impl Runner {
         for row in &wanted {
             if let Err(error)=self.start_instance(manager,row,node,true) { failed.push(format!("{}：{error}",row.manifest.id)); }
         }
-        if !failed.is_empty() { eprintln!("FISH Dock: 插件自启动失败 {} 个（其余已照常拉起）：{}",failed.len(),failed.join("；")); }
+        if !failed.is_empty() { eprintln!("Atoll: 插件自启动失败 {} 个（其余已照常拉起）：{}",failed.len(),failed.join("；")); }
         Ok(())
     }
     // call 是**持 CURRENT** 的调用路径（设置页的 extension_call 走这里）：借句柄、
@@ -789,7 +789,7 @@ impl Runner {
                 // 旧摘要目录、暂存文件与越攒越多的回滚点备份。清理失败只记日志
                 // 并留一条警告（notice.cleanup），绝不回滚这次升级（#t8）。
                 let problems=manager.cleanup(&row);
-                if !problems.is_empty(){eprintln!("FISH Dock: 插件清理未完成（{id}）：{}",problems.join("；"));}
+                if !problems.is_empty(){eprintln!("Atoll: 插件清理未完成（{id}）：{}",problems.join("；"));}
                 Ok(row)
             },
             Err(error)=>{
@@ -827,7 +827,7 @@ impl Runner {
             // 有在途 RPC 时不排队（事件是尽力投递，把事件线程堵在一次 RPC 后面更糟）。
             let Ok(mut process)=handle.try_lock() else {continue};
             if process.accepts_events()&&process.running(){
-                if process.request("plugin.event",params.clone(),crate::config::plugin_event_timeout()).is_err(){eprintln!("FISH Dock: 插件事件投递失败，请检查插件状态");}
+                if process.request("plugin.event",params.clone(),crate::config::plugin_event_timeout()).is_err(){eprintln!("Atoll: 插件事件投递失败，请检查插件状态");}
             }
         }
     }
@@ -882,8 +882,8 @@ impl Runner {
             if attachable(&state,|port|std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127,0,0,1],port)),std::time::Duration::from_millis(ORPHAN_PROBE_TIMEOUT_MS)).is_ok()) { continue; }
             // taskkill /T /F：与 dsh_bridge.rs 收子进程树同一个办法，不新造 FFI。
             match std::process::Command::new("taskkill").args(["/T","/F","/PID",&pid.to_string()]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() {
-                Ok(mut child)=>{let _=child.wait();eprintln!("FISH Dock: 插件 {} 上一轮遗留的内核进程 {pid} 已按 run-state 回收",row.manifest.id);},
-                Err(error)=>eprintln!("FISH Dock: 插件 {} 遗留内核进程 {pid} 回收失败：{error}",row.manifest.id),
+                Ok(mut child)=>{let _=child.wait();eprintln!("Atoll: 插件 {} 上一轮遗留的内核进程 {pid} 已按 run-state 回收",row.manifest.id);},
+                Err(error)=>eprintln!("Atoll: 插件 {} 遗留内核进程 {pid} 回收失败：{error}",row.manifest.id),
             }
         }
     }
@@ -916,28 +916,28 @@ mod tests {
         let root=root("failures");
         let context=Context::open(root.clone(),"2.0.2").unwrap();
         let mut runner=Runner::default();runner.remember(&Manager{context:&context});
-        let failure=runner.failure("fish.clash","2.1.2","运行",None,None,None,None,None,Some(1),"插件进程已退出，请检查配置后重新启用");
+        let failure=runner.failure("atoll.clash","2.1.2","运行",None,None,None,None,None,Some(1),"插件进程已退出，请检查配置后重新启用");
         runner.append(failure);
-        let text=runner.failures["fish.clash"].text();
+        let text=runner.failures["atoll.clash"].text();
         assert!(text.contains("退出码：1"),"卡片文案要带退出码：{text}");
-        assert!(text.contains("fish.clash.log"),"卡片文案要带日志路径：{text}");
+        assert!(text.contains("atoll.clash.log"),"卡片文案要带日志路径：{text}");
         let logged=std::fs::read_to_string(failure_log_of(context.host.path())).unwrap();
         let row:Value=serde_json::from_str(logged.trim()).unwrap();
-        assert_eq!(row["plugin"],"fish.clash");
+        assert_eq!(row["plugin"],"atoll.clash");
         assert_eq!(row["version"],"2.1.2");
         assert_eq!(row["stage"],"运行");
         assert_eq!(row["exitCode"],1);
         assert!(row["at"].as_u64().is_some(),"时间要在：{row}");
         assert_eq!(row["error"],"插件进程已退出，请检查配置后重新启用");
-        assert!(row["log"].as_str().unwrap().replace('\\',"/").ends_with("host/plugin-logs/fish.clash.log"),"{row}");
+        assert!(row["log"].as_str().unwrap().replace('\\',"/").ends_with("host/plugin-logs/atoll.clash.log"),"{row}");
         // 新字段：phase/attempt/elapsedMs（S1）。
         assert!(row.get("phase").is_some(),"phase 字段必须在（向后兼容，允许为 null）：{row}");
         assert!(row.get("attempt").is_some(),"attempt 字段必须在：{row}");
         assert!(row.get("elapsedMs").is_some(),"elapsedMs 字段必须在：{row}");
         // 重启：新 Runner 没有内存记录，但盘上那条还查得到（一行一条 JSON）。
         let mut fresh=Runner::default();fresh.remember(&Manager{context:&context});
-        assert!(fresh.failures.get("fish.clash").is_none());
-        assert!(std::fs::read_to_string(failure_log_of(context.host.path())).unwrap().contains("\"fish.clash\""));
+        assert!(fresh.failures.get("atoll.clash").is_none());
+        assert!(std::fs::read_to_string(failure_log_of(context.host.path())).unwrap().contains("\"atoll.clash\""));
         std::fs::remove_dir_all(&root).unwrap();
     }
     // 启动失败（没有退出码）也要落一条：卡上写的是宿主原话 + 日志路径。
@@ -945,9 +945,9 @@ mod tests {
         let root=root("start-failure");
         let context=Context::open(root.clone(),"2.0.2").unwrap();
         let mut runner=Runner::default();runner.remember(&Manager{context:&context});
-        let failure=runner.failure("fish.magpie","2.1.2","启动",None,None,None,None,None,None,"插件启动失败，请检查运行时路径及系统权限");
+        let failure=runner.failure("atoll.magpie","2.1.2","启动",None,None,None,None,None,None,"插件启动失败，请检查运行时路径及系统权限");
         runner.append(failure);
-        let text=runner.failures["fish.magpie"].text();
+        let text=runner.failures["atoll.magpie"].text();
         assert!(text.contains("插件启动失败"),"{text}");
         assert!(!text.contains("退出码"),"没有码就不要编一个：{text}");
         assert!(text.contains("plugin-logs"),"{text}");
@@ -960,10 +960,10 @@ mod tests {
         let root=root("backup");
         let context=Context::open(root.clone(),"2.0.2").unwrap();
         let mut runner=Runner::default();runner.remember(&Manager{context:&context});
-        let failure=runner.failure("fish.clash","2.1.2","运行",None,None,None,None,None,Some(1),"插件进程已退出，请检查配置后重新启用");
+        let failure=runner.failure("atoll.clash","2.1.2","运行",None,None,None,None,None,Some(1),"插件进程已退出，请检查配置后重新启用");
         runner.append(failure);
         std::fs::create_dir_all(log_directory(&context)).unwrap();
-        std::fs::write(log_file(&context,"fish.clash"),b"console.error: synthetic stderr").unwrap();
+        std::fs::write(log_file(&context,"atoll.clash"),b"console.error: synthetic stderr").unwrap();
         let bytes=crate::config_backup::export(&root).unwrap();
         let names=String::from_utf8_lossy(&bytes);
         assert!(!names.contains("plugin-logs"),"plugin-logs/ 不得进整仓备份");
@@ -977,11 +977,11 @@ mod tests {
         let root=root("failure-new-fields");
         let context=Context::open(root.clone(),"2.0.2").unwrap();
         let mut runner=Runner::default();runner.remember(&Manager{context:&context});
-        let failure=runner.failure("fish.clash","2.1.9","启动",Some("spawn".to_string()),Some(2),Some(3200),None,None,None,"插件启动失败");
+        let failure=runner.failure("atoll.clash","2.1.9","启动",Some("spawn".to_string()),Some(2),Some(3200),None,None,None,"插件启动失败");
         runner.append(failure);
         let logged=std::fs::read_to_string(failure_log_of(context.host.path())).unwrap();
         let row:Value=serde_json::from_str(logged.trim()).unwrap();
-        assert_eq!(row["plugin"],"fish.clash");
+        assert_eq!(row["plugin"],"atoll.clash");
         assert_eq!(row["phase"],"spawn");
         assert_eq!(row["attempt"],2);
         assert_eq!(row["elapsedMs"],3200);
@@ -1030,25 +1030,25 @@ mod tests {
     // 那次在途的结果必须作废：既不许动之后拉起的新实例，也不许把失败记到新的头上。
     #[test] fn an_in_flight_page_call_is_discarded_once_its_instance_is_retired() {
         let mut runner=Runner::default();
-        assert!(!runner.present("fish.magpie"),"没有实例时开页面就该说「插件尚未运行」");
-        let generation=runner.generation("fish.magpie");
-        assert!(runner.settles_generation("fish.magpie",generation),"代次没变才允许结账");
+        assert!(!runner.present("atoll.magpie"),"没有实例时开页面就该说「插件尚未运行」");
+        let generation=runner.generation("atoll.magpie");
+        assert!(runner.settles_generation("atoll.magpie",generation),"代次没变才允许结账");
         // 停用 / 卸载 / 换版都走 drop_instance → retire。
-        runner.drop_instance("fish.magpie");
-        assert_ne!(runner.generation("fish.magpie"),generation,"停用或卸载必须让在途结果作废");
-        assert!(!runner.settles_generation("fish.magpie",generation),"代次变了就不许再把结果交回去");
+        runner.drop_instance("atoll.magpie");
+        assert_ne!(runner.generation("atoll.magpie"),generation,"停用或卸载必须让在途结果作废");
+        assert!(!runner.settles_generation("atoll.magpie",generation),"代次变了就不许再把结果交回去");
         // 之后又拉起一次：旧代次永远不再被认，新代次照常结账。
-        runner.drop_instance("fish.magpie");
-        let fresh=runner.generation("fish.magpie");
-        assert!(!runner.settles_generation("fish.magpie",generation));
-        assert!(runner.settles_generation("fish.magpie",fresh));
-        assert!(!runner.present("fish.magpie"),"摘掉的实例不会被在途结果塞回来");
+        runner.drop_instance("atoll.magpie");
+        let fresh=runner.generation("atoll.magpie");
+        assert!(!runner.settles_generation("atoll.magpie",generation));
+        assert!(runner.settles_generation("atoll.magpie",fresh));
+        assert!(!runner.present("atoll.magpie"),"摘掉的实例不会被在途结果塞回来");
         // t5-F2 的断言形式：CURRENT 的持有区只有 install_instance，而它先问 accepts_instance
         // ——代次对不上就不装。签名里没有 Manager，所以锁里做 verify/写注册表写不出来。
-        assert!(!runner.accepts_instance("fish.magpie",generation),"旧代次不许装回实例表");
-        assert!(runner.accepts_instance("fish.magpie",fresh),"当前代次照常");
+        assert!(!runner.accepts_instance("atoll.magpie",generation),"旧代次不许装回实例表");
+        assert!(runner.accepts_instance("atoll.magpie",fresh),"当前代次照常");
         runner.stop_all();
-        assert!(!runner.accepts_instance("fish.magpie",runner.generation("fish.magpie")),"退出闸一立，谁都不许再装");
+        assert!(!runner.accepts_instance("atoll.magpie",runner.generation("atoll.magpie")),"退出闸一立，谁都不许再装");
     }
     // T03：cleanup() / cleanup_staging() 挪到启动后 30 s 的维护线程——冷启关键路径
     // 上不再扫目录、删文件。这里钉两件事：延时就是 30 s；维护主体的确把暂存残留收干净。
@@ -1092,7 +1092,7 @@ mod tests {
             std::fs::write(root.join("storage.json"),serde_json::to_vec(&identity).unwrap()).unwrap();
             crate::storage_context::Namespace::existing(&root).unwrap().unwrap()
         }
-        let base=root(tag).join(".fish-dock");
+        let base=root(tag).join(".atoll");
         let host=namespace(base.join("host"),"host","host");
         namespace(base.join(directory),id,directory);
         (base.clone(),Context{root:base,host})
@@ -1113,8 +1113,8 @@ mod tests {
         files.insert("plugin.json".into(),serde_json::to_vec(&raw).unwrap());
         let bytes=crate::identity_archive::zip(&files).unwrap();
         let digest=format!("{:x}",Sha256::digest(&bytes));
-        let source=if id.starts_with("fish."){crate::storage::Source::OfficialCatalog}else{crate::storage::Source::ThirdParty};
-        let package=crate::plugin_package::inspect(&bytes,&digest,&std::env::temp_dir().join("fish-runtime-inspect"),source,&crate::plugin_install::platform()).unwrap();
+        let source=if id.starts_with("atoll."){crate::storage::Source::OfficialCatalog}else{crate::storage::Source::ThirdParty};
+        let package=crate::plugin_package::inspect(&bytes,&digest,&std::env::temp_dir().join("atoll-runtime-inspect"),source,&crate::plugin_install::platform()).unwrap();
         (package,digest)
     }
     // t5-F1（第一半，判别性的那条）：维护线程与 install 走**同一把互斥**（EDIT_REGISTRY）。
@@ -1233,9 +1233,9 @@ mod tests {
     // 这条用合成插件起一次真 RPC：另开线程调 call_outside，主线程 retire/drop_instance，
     // 断言 ① 结果被作废 ② 旧结果没把实例塞回来 ③ 失败不记到新代次头上。
     #[test]
-    #[ignore = "需 FISH_DOCK_TEST_NODE；t5-F3 call_outside 丢弃分支（真 RPC + 停用竞态）"]
+    #[ignore = "需 ATOLL_TEST_NODE；t5-F3 call_outside 丢弃分支（真 RPC + 停用竞态）"]
     fn an_in_flight_call_is_discarded_once_its_instance_is_retired() {
-        let node=std::env::var_os("FISH_DOCK_TEST_NODE").map(PathBuf::from).expect("设置 FISH_DOCK_TEST_NODE");
+        let node=std::env::var_os("ATOLL_TEST_NODE").map(PathBuf::from).expect("设置 ATOLL_TEST_NODE");
         let (root,context)=installed_context("call-outside","acme.weather",".plugin.acme.weather");
         let manager=Manager{context:&context};
         // 合成后端要能「慢慢回答」：400 ms 的 slow 命令，用 SDK 的 createPlugin。
@@ -1253,7 +1253,7 @@ mod tests {
         files.insert("plugin.json".into(),serde_json::to_vec(&raw).unwrap());
         let bytes=crate::identity_archive::zip(&files).unwrap();
         let digest=format!("{:x}",Sha256::digest(&bytes));
-        let package=crate::plugin_package::inspect(&bytes,&digest,&std::env::temp_dir().join("fish-runtime-inspect"),crate::storage::Source::ThirdParty,&crate::plugin_install::platform()).unwrap();
+        let package=crate::plugin_package::inspect(&bytes,&digest,&std::env::temp_dir().join("atoll-runtime-inspect"),crate::storage::Source::ThirdParty,&crate::plugin_install::platform()).unwrap();
         let row=manager.install(package,&digest,false).unwrap();
         let process=Process::start(&manager,&row,Some(&node),false).expect("合成插件要能起来");
         let generation={
@@ -1321,9 +1321,9 @@ mod tests {
     }
     // t33/F1 端到端（合成 Node 插件，真进程）：健康 → 暂停（备份语义）→ 恢复 → 重复 resume。
     #[test]
-    #[ignore = "需 FISH_DOCK_TEST_NODE；t33/F1 备份暂停→恢复端到端（合成插件，不碰真实安装）"]
+    #[ignore = "需 ATOLL_TEST_NODE；t33/F1 备份暂停→恢复端到端（合成插件，不碰真实安装）"]
     fn pause_and_resume_brings_the_plugin_back_without_replacing_it() {
-        let node=std::env::var_os("FISH_DOCK_TEST_NODE").map(PathBuf::from).expect("设置 FISH_DOCK_TEST_NODE");
+        let node=std::env::var_os("ATOLL_TEST_NODE").map(PathBuf::from).expect("设置 ATOLL_TEST_NODE");
         let (root,context)=installed_context("pause-e2e","acme.weather",".plugin.acme.weather");
         let manager=Manager{context:&context};
         let backend=r#"let buf='';const send=(id,result)=>process.stdout.write(JSON.stringify({id,result})+'\n');
@@ -1380,9 +1380,9 @@ else send(row.id,'pong');}});"#;
     // t46/F1-1：暂停发生在「启动在途」时（hello 还没回来）——暂停必须把在途 id 也 retire，
     // 恢复后旧 worker 不得安装、更不得覆盖/替换新健康实例。合成 Node 插件用延迟 hello 制造屏障。
     #[test]
-    #[ignore = "需 FISH_DOCK_TEST_NODE；t46/F1-1 启动途中暂停→恢复双 spawn 回归（合成插件）"]
+    #[ignore = "需 ATOLL_TEST_NODE；t46/F1-1 启动途中暂停→恢复双 spawn 回归（合成插件）"]
     fn pausing_while_startup_in_flight_cannot_install_twice_after_resume() {
-        let node=std::env::var_os("FISH_DOCK_TEST_NODE").map(PathBuf::from).expect("设置 FISH_DOCK_TEST_NODE");
+        let node=std::env::var_os("ATOLL_TEST_NODE").map(PathBuf::from).expect("设置 ATOLL_TEST_NODE");
         let (root,context)=installed_context("pause-inflight","acme.weather",".plugin.acme.weather");
         let manager=Manager{context:&context};
         // hello 故意晚 350 ms 回答：暂停窗口稳定落在 Process::start 里；每个进程有自己的 instance id。
@@ -1440,9 +1440,9 @@ else reply('pong');}});"#;
     // 用合成插件验证，首次通过 drop_instance 人为制造失败（让 start_instance 走失败路径），
     // 第二次成功。由于需要真实 Node，标记为 #[ignore]。
     #[test]
-    #[ignore = "需 FISH_DOCK_TEST_NODE；S2 手动启用重试端到端"]
+    #[ignore = "需 ATOLL_TEST_NODE；S2 手动启用重试端到端"]
     fn manual_enable_retries_on_first_failure() {
-        let node=std::env::var_os("FISH_DOCK_TEST_NODE").map(PathBuf::from).expect("设置 FISH_DOCK_TEST_NODE");
+        let node=std::env::var_os("ATOLL_TEST_NODE").map(PathBuf::from).expect("设置 ATOLL_TEST_NODE");
         let (root,context)=installed_context("manual-retry","acme.weather",".plugin.acme.weather");
         let manager=Manager{context:&context};
         let backend=r#"let buf='';const send=(id,result)=>process.stdout.write(JSON.stringify({id,result})+'\n');
@@ -1474,7 +1474,7 @@ else send(row.id,'pong');}});"#;
         }
         std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
     }
-    // t14 repair F1：手动启用重试路径的真实验证（不依赖 FISH_DOCK_TEST_NODE）。
+    // t14 repair F1：手动启用重试路径的真实验证（不依赖 ATOLL_TEST_NODE）。
     // 注入「第一次返回 Err、第二次返回 Ok」的启动器桩，验证：
     // ① 退避函数被调用恰好 1 次；② 最终返回 Ok；③ plugin-failures.log 出现 attempt=1 记录。
     #[test]

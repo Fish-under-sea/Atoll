@@ -1,7 +1,7 @@
 // 确认弹窗居中于 dock 面板内容区（t28）像素证据：
 // 贴左 / 居中 / 贴右三种岛锚点，deviceScaleFactor 1 与 1.5 各量一次，
 // 断言弹窗中心与岛面板中心偏差 <= 2 CSS px，并把每张截图存到
-// FISH-Dock-1029/build/crash-win/dialog-center/。
+// 历史回归参考目录：build/crash-win/dialog-center/。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const pet = path.join(root, 'app/src/pet')
 const shots = path.resolve(root, '..', 'build', 'crash-win', 'dialog-center')
-const browser = process.env.FISH_DOCK_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+const browser = process.env.ATOLL_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const pause = ms => new Promise(r => setTimeout(r, ms))
 async function eventually(job, timeout = 15000) {
   const end = Date.now() + timeout
@@ -76,7 +76,7 @@ const page = markup => `<!doctype html><meta charset="utf-8">
 </body>`
 
 test('确认弹窗中心 == dock 面板内容区中心（三种锚点 × 100%/150%）', { timeout: 120000 }, async t => {
-  try { await access(browser) } catch { t.skip('设置 FISH_DOCK_TEST_BROWSER 指向已安装 Chromium'); return }
+  try { await access(browser) } catch { t.skip('设置 ATOLL_TEST_BROWSER 指向已安装 Chromium'); return }
   const source = await readFile(path.join(pet, 'settings.js'), 'utf8')
   const markup = source.match(/<dialog class="s-confirm-dialog"[\s\S]*?<\/dialog>/)[0]
   const files = {}
@@ -109,7 +109,7 @@ test('确认弹窗中心 == dock 面板内容区中心（三种锚点 × 100%/15
       await pg.call('Emulation.setDeviceMetricsOverride', { width: 1920, height: 900, deviceScaleFactor: dsf, mobile: false })
       await evaluate(`document.querySelector('.s-confirm-dialog').open && document.querySelector('.s-confirm-dialog').close(); document.getElementById('island').style.width='520px'; document.getElementById('island').style.height='700px'; document.body.className='island home-island'; true`)
       await pause(120)
-      await evaluate(`window.openConfirm('安装 Magpie 网关 2.0.1？\\n依赖：FISH Dock >= 2.0.0、Node.js 24（宿主提供）', ${JSON.stringify(anchor)})`)
+      await evaluate(`window.openConfirm('安装 Magpie 网关 2.0.1？\\n依赖：Atoll >= 3.0.0、Node.js 24（宿主提供）', ${JSON.stringify(anchor)})`)
       await pause(150)
       const m = await evaluate('window.measure()')
       const dx = Math.abs((m.dialog.left + m.dialog.right) / 2 - (m.island.left + m.island.right) / 2)
@@ -118,7 +118,7 @@ test('确认弹窗中心 == dock 面板内容区中心（三种锚点 × 100%/15
       assert.ok(buttonGap <= 1, `[${anchor} dsf${dsf}] 按钮组应水平居中于弹窗内容区，差 ${buttonGap.toFixed(2)}px（内容区 ${m.contentLeft.toFixed(1)}..${m.contentRight.toFixed(1)}，按钮 ${m.actions.left.toFixed(1)}..${m.actions.right.toFixed(1)}）`)
       assert.equal((m.text.match(/确认操作/g) || []).length, 1, `[${anchor} dsf${dsf}] 标题「确认操作」在弹窗里应只出现一次：${JSON.stringify(m.text)}`)
       assert.match(m.text, /安装 Magpie 网关 2\.0\.1/, 'fixture 文案应是 Magpie 网关')
-      assert.doesNotMatch(m.text, /OFM|本地模型 2\.0\.1/, 'fixture 截图里不许再出现 OFM')
+      assert.doesNotMatch(m.text, /本地模型 2\.0\.1/, 'fixture 截图里不许出现过期文案')
       console.log(`[${anchor} dsf${dsf}] dx=${dx.toFixed(2)} dy=${dy.toFixed(2)} buttonGap=${buttonGap.toFixed(2)}`)
       measured.push({ dsf, anchor, dx, dy, buttonGap, dialog: m.dialog, island: m.island, actions: m.actions, vw: m.vw, vh: m.vh })
       assert.ok(dx <= 2, `[${anchor} dsf${dsf}] 弹窗横向中心偏离面板 ${dx.toFixed(2)}px（>2）：弹窗 ${m.dialog.left.toFixed(1)}..${m.dialog.right.toFixed(1)}，岛 ${m.island.left.toFixed(1)}..${m.island.right.toFixed(1)}`)
@@ -132,7 +132,7 @@ test('确认弹窗中心 == dock 面板内容区中心（三种锚点 × 100%/15
     await pg.call('Emulation.setDeviceMetricsOverride', { width: 1920, height: 900, deviceScaleFactor: 1.5, mobile: false })
     await evaluate(`document.querySelector('.s-confirm-dialog').open && document.querySelector('.s-confirm-dialog').close(); document.getElementById('island').style.width='300px'; document.getElementById('island').style.height='700px'; document.body.className='island home-island'; true`)
     await pause(120)
-    await evaluate(`window.openConfirm('安装 Magpie 网关 2.0.1？\\n依赖：FISH Dock >= 2.0.0、Node.js 24（宿主提供）', 'center')`)
+    await evaluate(`window.openConfirm('安装 Magpie 网关 2.0.1？\\n依赖：Atoll >= 3.0.0、Node.js 24（宿主提供）', 'center')`)
     await pause(150)
     const narrow = await evaluate('window.measure()')
     const narrowGap = Math.abs((narrow.actions.left + narrow.actions.right) / 2 - (narrow.contentLeft + narrow.contentRight) / 2)
@@ -148,7 +148,7 @@ test('确认弹窗中心 == dock 面板内容区中心（三种锚点 × 100%/15
     await pg.call('Emulation.setDeviceMetricsOverride', { width: Math.round(1920 / 1.1), height: Math.round(900 / 1.1), deviceScaleFactor: 1.5, mobile: false })
     await evaluate(`document.querySelector('.s-confirm-dialog').open && document.querySelector('.s-confirm-dialog').close(); document.getElementById('island').style.width='520px'; document.getElementById('island').style.height='700px'; document.body.className='island home-island isl-at-right'; true`)
     await pause(150)
-    await evaluate(`window.openConfirm('安装 Magpie 网关 2.0.1？\\n依赖：FISH Dock >= 2.0.0、Node.js 24（宿主提供）', 'right')`)
+    await evaluate(`window.openConfirm('安装 Magpie 网关 2.0.1？\\n依赖：Atoll >= 3.0.0、Node.js 24（宿主提供）', 'right')`)
     await pause(150)
     const t110 = await evaluate('window.measure()')
     const tdx = Math.abs((t110.dialog.left + t110.dialog.right) / 2 - (t110.island.left + t110.island.right) / 2)
@@ -251,7 +251,7 @@ function contentStats(img, bgRect, contentRect, dsf) {
 }
 
 test('确认弹窗的视觉重心落在卡片中心，遮罩读得出分层（#74）', { timeout: 180000 }, async t => {
-  try { await access(browser) } catch { t.skip('设置 FISH_DOCK_TEST_BROWSER 指向已安装 Chromium'); return }
+  try { await access(browser) } catch { t.skip('设置 ATOLL_TEST_BROWSER 指向已安装 Chromium'); return }
   const source = await readFile(path.join(pet, 'settings.js'), 'utf8')
   const markup = source.match(/<dialog class="s-confirm-dialog"[\s\S]*?<\/dialog>/)[0]
   const files = {}
@@ -284,7 +284,7 @@ test('确认弹窗的视觉重心落在卡片中心，遮罩读得出分层（#7
     await pg.call('Emulation.setDeviceMetricsOverride', { width: 1920, height: 900, deviceScaleFactor: DSF, mobile: false })
     await evaluate(`document.getElementById('island').style.width='520px'; document.getElementById('island').style.height='700px'; document.body.className='island home-island isl-at-center'; true`)
     await pause(120)
-    await evaluate(`window.openConfirm('安装 Magpie 网关 2.0.1？\\n依赖：FISH Dock >= 2.0.0、Node.js 24（宿主提供）', 'center')`)
+    await evaluate(`window.openConfirm('安装 Magpie 网关 2.0.1？\\n依赖：Atoll >= 3.0.0、Node.js 24（宿主提供）', 'center')`)
     await pause(300)
     const m = await evaluate(`(() => {
       const box = document.querySelector('.s-confirm-dialog')

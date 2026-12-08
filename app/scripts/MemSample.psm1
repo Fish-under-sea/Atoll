@@ -1,6 +1,6 @@
-<#
+﻿<#
 .SYNOPSIS
-    FISH Dock 内存采样的共用核心：进程树收集、角色定性、CSV 行拼装。
+    Atoll 内存采样的共用核心：进程树收集、角色定性、CSV 行拼装。
 
 .DESCRIPTION
     为什么要抽成模块：单根采样（mem-sample.ps1）与改前/改后同条件对照
@@ -53,7 +53,7 @@ function Get-MemProcessRole {
     }
     if ($CommandLine -match '--embedded-browser-webview=1') { return 'webview:browser' }
     if ($CommandLine -match 'backend\.mjs') { return 'plugin-backend' }
-    if ($CommandLine -match '\.fishplugin-') { return 'plugin-runtime' }
+    if ($CommandLine -match '\.atoll-plugin-') { return 'plugin-runtime' }
     if ($Name -eq 'conhost.exe') { return 'console' }
     return 'child'
 }
@@ -67,7 +67,7 @@ function Get-MemProcessDetail {
     if ($Role -eq 'plugin-backend' -and $CommandLine -match 'packages[\\/]([\w\.-]+)[\\/]([\d\.]+)') {
         return "$($Matches[1])@$($Matches[2])"
     }
-    if ($Role -eq 'plugin-runtime' -and $CommandLine -match '\.fishplugin-([\w\.-]+)') { return $Matches[1] }
+    if ($Role -eq 'plugin-runtime' -and $CommandLine -match '\.atoll-plugin-([\w\.-]+)') { return $Matches[1] }
     if ($CommandLine -match '--webview-exe-name=([\w\.-]+)') { return "host-exe=$($Matches[1])" }
     if ($CommandLine -match '--addr\s+([\d\.]+:\d+)') { return "addr=$($Matches[1])" }
     return ''

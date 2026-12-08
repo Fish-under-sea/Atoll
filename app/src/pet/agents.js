@@ -98,7 +98,7 @@
       // Its standing note while the step's own words show above it: the
       // rest of it, not the trust twice.
       stepNote: 'ag.note.codexWake',
-      // Trusted already (zhoupengjie/Wakuwaku#66): only its next turn to wait for.
+      // Trusted already (upstream #66): only its next turn to wait for.
       setLine: r => (r.trusted === true ? 'ag.st.set.codexTrusted' : 'ag.st.set.codex'),
       caps: {
         status: ['yes', 'ag.cap.status.codex'],
@@ -270,7 +270,7 @@
       in: ['ok', 'stale', 'partial'],
       good: ['ok'],
       words: { unsupported: 's.reasonixOld', unreadable: 's.reasonixUnreadable' },
-      // Phase 1 of zhoupengjie/Wakuwaku#60: its sessions followed, its
+      // Phase 1 of upstream #60: its sessions followed, its
       // approvals still answered in Reasonix.
       caps: {
         status: ['yes', 'ag.cap.status.reasonix'],
@@ -396,7 +396,7 @@
 
   // The Mail page's picker: those that read mail, each found (its command
   // here) or not, and why not. Antigravity only where it is, or picked
-  // already (few have it; zhoupengjie/Wakuwaku#42): its app alone brings no
+  // already (few have it; upstream #42): its app alone brings no
   // agy, so it is listed then, greyed.
   function mailAgents(snap, current) {
     const found = snap.mailAgents || {}

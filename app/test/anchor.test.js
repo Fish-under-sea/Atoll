@@ -3,7 +3,7 @@ const { test } = require('node:test')
 
 const A = require('../src/pet/anchor')
 
-// Her island at a top corner (zhoupengjie/Wakuwaku#59): where the page lays
+// Her island at a top corner (upstream #59): where the page lays
 // it out, how it grows, what hangs under it, where its window goes.
 
 test('the side the island is laid out at: where its window was put, at the top of the screen only', () => {

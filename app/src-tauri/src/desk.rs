@@ -363,7 +363,7 @@ fn create(sh: &Arc<Shared>, label: String, area: Area) {
     let sh = sh.clone();
     std::thread::spawn(move || {
         let built = WebviewWindowBuilder::new(&sh.app, &label, WebviewUrl::App("pet/desk.html".into()))
-            .title("FISH Dock desk")
+            .title("Atoll desk")
             .inner_size(area.mon.2 as f64 / area.sf, area.mon.3 as f64 / area.sf)
             .additional_browser_args(crate::browser_args(&sh))
             .data_directory(crate::webview_dir(&sh))
@@ -586,10 +586,10 @@ pub fn poll(sh: &Shared, cursor: (i32, i32)) -> u64 {
 // Ctrl as the last look had it (its going down: the icons read again).
 static CTRL_WAS: AtomicBool = AtomicBool::new(false);
 
-// WAKUWAKU_DESK_TRACE=1: what the look made of Ctrl, logged.
+// ATOLL_DESK_TRACE=1: what the look made of Ctrl, logged.
 fn tracing() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WAKUWAKU_DESK_TRACE").is_some())
+    *ON.get_or_init(|| std::env::var_os("ATOLL_DESK_TRACE").is_some())
 }
 // The icons as read this long ago are read again as Ctrl goes down.
 const ICONS_FRESH: std::time::Duration = std::time::Duration::from_secs(3);
@@ -626,7 +626,7 @@ fn keep_icons(label: &str, icons: Vec<[f64; 4]>) {
 // (main.rs ticker): the pointer's looks, the words pushed and sent, the
 // events to the pages, what the pages asked, the windows put back in their
 // place, the looks at whether a desktop is covered, the desk thread's
-// messages; and, with WAKUWAKU_DESK_TRACE=1, every message the main thread
+// messages; and, with ATOLL_DESK_TRACE=1, every message the main thread
 // took, by kind (what wakes it).
 static POLLS: AtomicU64 = AtomicU64::new(0);
 static PUSHES: AtomicU64 = AtomicU64::new(0);
@@ -647,9 +647,9 @@ fn emit(sh: &Shared, label: &str, event: &str, payload: Value) {
     let _ = sh.app.emit_to(label, event, payload);
 }
 
-// The main thread's messages counted (WAKUWAKU_DESK_TRACE=1), once.
+// The main thread's messages counted (ATOLL_DESK_TRACE=1), once.
 fn trace_main(sh: &Arc<Shared>) {
-    if std::env::var_os("WAKUWAKU_DESK_TRACE").is_none() {
+    if std::env::var_os("ATOLL_DESK_TRACE").is_none() {
         return;
     }
     {
@@ -660,7 +660,7 @@ fn trace_main(sh: &Arc<Shared>) {
         *trace = Some(Vec::new());
     }
     let _ = sh.app.run_on_main_thread(imp::trace_this_thread);
-    sh.log("desk: the main thread's messages counted (WAKUWAKU_DESK_TRACE)");
+    sh.log("desk: the main thread's messages counted (ATOLL_DESK_TRACE)");
 }
 
 // One message the main thread took: by its kind, to a window or to the
@@ -1712,7 +1712,7 @@ mod imp {
             // SAFETY: our own class, window and hooks, on this thread, which runs their loop.
             unsafe {
                 let instance = GetModuleHandleW(std::ptr::null());
-                let class = wide("WakuwakuDesk");
+                let class = wide("AtollDesk");
                 let wc = WndClassExW { size: std::mem::size_of::<WndClassExW>() as u32, style: 0, wndproc, cls_extra: 0, wnd_extra: 0, instance, icon: 0, cursor: 0, background: 0, menu_name: std::ptr::null(), class_name: class.as_ptr(), icon_sm: 0 };
                 RegisterClassExW(&wc);
                 let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), std::ptr::null(), WS_POPUP, 0, 0, 0, 0, std::ptr::null_mut(), 0, instance, std::ptr::null_mut());
@@ -1913,7 +1913,7 @@ mod imp {
         }
     }
 
-    // Debug only (WAKUWAKU_DESK_TRACE=1): every message the main thread
+    // Debug only (ATOLL_DESK_TRACE=1): every message the main thread
     // takes, counted by kind (desk.rs minute): what wakes it.
     type HookProc = extern "system" fn(i32, usize, isize) -> isize;
     #[repr(C)]

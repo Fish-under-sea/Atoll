@@ -296,7 +296,7 @@ mod imp {
         // SAFETY: our own class and window, on this thread, which runs its loop.
         unsafe {
             let instance = GetModuleHandleW(std::ptr::null());
-            let class = wide("WakuwakuPlate");
+            let class = wide("AtollPlate");
             let wc = WndClassExW {
                 size: std::mem::size_of::<WndClassExW>() as u32,
                 style: 0,

@@ -1,10 +1,10 @@
 // Where her settings and pets live, the settings themselves, and the pets
 // found.
 //
-// Her folder: WAKUWAKU_USER_DATA (tests), else (an installed build) the data
-// folder of her home in %LOCALAPPDATA%\FISH Dock, which an install and an
+// Her folder: ATOLL_USER_DATA (tests), else (an installed build) the data
+// folder of her home in %LOCALAPPDATA%\Atoll, which an install and an
 // uninstall both leave alone, else data/ in the project when run from this
-// source tree, else wakuwaku-data beside the .exe (portable).
+// source tree, else atoll-data beside the .exe (portable).
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -45,7 +45,7 @@ pub fn folder() -> PathBuf {
     {
         if from_source() { return in_tree(1, "data").unwrap_or_else(|| PathBuf::from("data")); }
         let exe = std::env::current_exe().unwrap_or_default();
-        exe.parent().map(|p| p.join("wakuwaku-data")).unwrap_or_else(|| "wakuwaku-data".into())
+        exe.parent().map(|p| p.join("atoll-data")).unwrap_or_else(|| "atoll-data".into())
     }
 }
 
@@ -373,7 +373,7 @@ pub fn save(dir: &Path, settings: &Map<String, Value>) {
     desktop.remove("mail");
     let bytes = serde_json::to_vec_pretty(&desktop).unwrap_or_default();
     if let Some(context) = crate::storage_context::current().filter(|context| context.host.path() == dir) {
-        if let Err(error) = context.host.write("config", "config.json", &bytes) { eprintln!("FISH Dock: {error}"); }
+        if let Err(error) = context.host.write("config", "config.json", &bytes) { eprintln!("Atoll: {error}"); }
     } else { let _ = fs::write(configuration_file(dir), bytes); }
 }
 
@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn first_start_uses_the_default_and_restarts_keep_each_dock_choice() {
-        let dir = std::env::temp_dir().join(format!("fish-dock-settings-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let dir = std::env::temp_dir().join(format!("atoll-settings-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         assert_eq!(load(&dir)["display"], if cfg!(windows) { "taskbar" } else { "island" });
         for home in ["taskbar", "island"] {
             if home == "taskbar" && !cfg!(windows) { continue; }
@@ -559,7 +559,7 @@ mod tests {
 
     #[test]
     fn desktop_saves_do_not_write_mail_identity_back_to_legacy_config() {
-        let dir = std::env::temp_dir().join(format!("fish-dock-config-mail-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("atoll-config-mail-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("config.json"), br#"{"mail":[{"id":"synthetic"}],"display":"island"}"#).unwrap();
         let loaded = load(&dir);
@@ -692,7 +692,7 @@ mod tests {
 
     #[test]
     fn dock_paper_url_checks_config_file_and_blocks_traversal() {
-        let dir = std::env::temp_dir().join(format!("fish-dock-paper-{}", crate::now_ms()));
+        let dir = std::env::temp_dir().join(format!("atoll-paper-{}", crate::now_ms()));
         let cfg = dir.join("config");
         fs::create_dir_all(&cfg).unwrap();
         assert_eq!(dock_paper_url(&dir, &json!({ "wallpaper": "dock-wallpaper.png" })), None);

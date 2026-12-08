@@ -14,7 +14,7 @@
 //             (taskbar, island, Windows' mode and accent colour, the wallpaper),
 //             the tab order, her (size, strolls, eyes) and the
 //             pets (downloaded, the gallery)
-//   widgets   plugins: the built-in ones, those she runs for you (how each is and where it is put, no switch: placed is on; their settings folded under), turns, nudges, waku, and how to write one
+//   widgets   plugins: the built-in ones, those she runs for you (how each is and where it is put, no switch: placed is on; their settings folded under), turns, nudges, atoll, and how to write one
 //   mail      mail accounts, and setting one up as Thunderbird does: an address and a password, the server found or typed
 //
 // What they show comes from main as a snapshot, again whenever it changes;
@@ -53,7 +53,7 @@
   // #23：栏目搬到哪一页，跳转就落到哪一页。会话、提醒、闲置、通知、提示、写入说明都
   // 跟 Agent 走；身份面板跟插件走；安静（勿扰/全屏隐藏）留在通用。连接（欢迎卡）在
   // Agent 页的「其它」里，part 名 welcome。
-  // backup 是「FISH Dock 配置与备份」（identity-panel.js）：2026-10-30 从插件页搬到
+  // backup 是「Atoll 配置与备份」（identity-panel.js）：2026-10-30 从插件页搬到
   // 通用页软件更新下面。identity 仍是插件页（那里是 extension-panel 的 GitHub 身份卡），
   // 两个名字各指各的地方，别混。
   const PART_OF = { identity: 'widgets', backup: 'now', pets: 'look', place: 'look', quiet: 'now', shortcuts: 'now', sessions: 'agents', alerts: 'agents', hold: 'agents', idle: 'agents', notify: 'agents', prompts: 'agents', others: 'agents', files: 'agents', welcome: 'agents', connect: 'agents', update: 'now', net: 'now', crash: 'now' }
@@ -63,7 +63,7 @@
   const HOME_KEY = { island: 's.displayIsland', taskbar: 's.displayTaskbar', topbar: 's.displayTopbar' }
   // How long what she tells stays (停留多久): the quick choices, until seen,
   // and Custom, whole seconds typed in a box beside them (flow.js holdSecs,
-  // zhoupengjie/Wakuwaku#59).
+  // upstream #59).
   const HOLDS = [...window.Flow.HOLD_QUICK, 'seen']
   // Minutes a session at rest stays in sight; 0 always (state.rs is_shown).
   const IDLE_HIDES = [15, 30, 60, 120, 0]
@@ -636,7 +636,7 @@
   }
   // Each preset its own look: the dark grey was the default's, the bare look
   // once that became the default, and a press on the bare one lit the grey
-  // (zhoupengjie/Wakuwaku#17).
+  // (upstream #17).
   const ILOOK_PRESETS = {
     dark: [
       ['black', { bg: '#000000', op: 100, blur: 0, edge: 'line', bare: false }],
@@ -655,7 +655,7 @@
     ],
   }
   // At the top of the screen its own look, kept apart (islandTopLook,
-  // zhoupengjie/Wakuwaku#27): black by default in either mode, as it always
+  // upstream #27): black by default in either mode, as it always
   // was (the iPhone's, its faint line, white words), so nobody's changes;
   // no bare capsule (no strip to be part of up there), and no 「云母毛玻璃」
   // where Windows' acrylic cannot go under it (nothing else would blur).
@@ -1736,7 +1736,7 @@
     return row(esc(T('s.taskbarLayout')), esc(note), `<span class="btns">${seg('taskbarLayout', presets, preset)}<button class="pbtn sm" data-tb-edit>${esc(T('s.layoutEdit'))}</button></span>`)
   }
 
-  // Where her island sits at the top of the screen (zhoupengjie/Wakuwaku#59):
+  // Where her island sits at the top of the screen (upstream #59):
   // a top corner, or the top centre (as ever, the default); it opens
   // downward and toward the screen's middle (island.js anchor). Round a
   // Mac's notch, the centre only. On the taskbar she is where her capsule
@@ -1752,7 +1752,7 @@
   }
 
   // At the top of the screen, up out of the way while a window lies under
-  // it (island.js setStow, zhoupengjie/Wakuwaku#49): on unless turned off.
+  // it (island.js setStow, upstream #49): on unless turned off.
   // Not on a Mac, where it hangs over the menu bar.
   function hideUnderRow() {
     return row(esc(T('s.islandHideUnder')), esc(T('s.islandHideUnderNote')), sw('islandHideUnder', snap.settings.islandHideUnder !== false))
@@ -2250,7 +2250,7 @@
       ['ring', T('s.endCueRing')],
       ['none', T('s.endCueNone')],
     ]
-    // How long it stays (停留多久, just under it: zhoupengjie/Wakuwaku#59,
+    // How long it stays (停留多久, just under it: upstream #59,
     // #65): the island opened, or the ring lit and still after its turns
     // (its note says which, for the choice above); with the dot alone there
     // is nothing it holds (the dot waits until seen), so it is greyed then,
@@ -2600,7 +2600,7 @@
   // from her capsule, its desktop copy stopped with it; placed is on now,
   // picker.js). Each says how it is and where it is put, or, put nowhere,
   // offers 添加小工具…; its settings folded under it. Then how they take
-  // turns, whether they may open the island, waku for the terminal, and how
+  // turns, whether they may open the island, atoll for the terminal, and how
   // to write one.
   function pageWidgets() {
     const s = snap.settings
@@ -2641,7 +2641,7 @@
       })
       .join('')
     const spins = SPINS.map(n => [n, n ? T('settings.seconds', { n }) : T('w.spinOff')])
-    const waku = `powershell -ExecutionPolicy Bypass -File "${snap.waku}" npm run build`
+    const atollCmd = `powershell -ExecutionPolicy Bypass -File "${snap.atoll || snap.waku}" npm run build`
     const example = `Invoke-RestMethod -Method Post http://127.0.0.1:${snap.port}/widget -ContentType application/json -Body '{"id":"hello","label":"Hello","value":"42","icon":"star"}'`
     const activeBadge = lang === 'zh' ? `${placedCount} 在用` : `${placedCount} active`
     const totalBadge = lang === 'zh' ? `共 ${list.length} 项` : `${list.length} total`
@@ -2658,8 +2658,8 @@
           ${row(esc(T('w.spin')), '', seg('widgetSpin', spins, s.widgetSpin ?? 8))}
           ${row(esc(T('w.nudge')), esc(T('w.nudgeNote')), sw('widgetNudge', s.widgetNudge !== false))}
         </div>
-        ${sec(T('w.terminal'))}<div class="grp"><div class="note">${esc(T('w.ex.waku.note'))}</div>
-          <div class="r"><span class="cmd mono">${esc(waku)}</span><button class="pbtn" data-copy="${esc(waku)}">${esc(T('home.copy'))}</button></div>
+        ${sec(T('w.terminal'))}<div class="grp"><div class="note">${esc(T('w.ex.atoll.note'))}</div>
+          <div class="r"><span class="cmd mono">${esc(atollCmd)}</span><button class="pbtn" data-copy="${esc(atollCmd)}">${esc(T('home.copy'))}</button></div>
         </div>
         ${sec(T('w.write'))}<div class="grp"><div class="note">${esc(T('w.writeNote'))}</div>
           <div class="r"><span class="cmd mono">${esc(example)}</span><button class="pbtn" data-copy="${esc(example)}">${esc(T('home.copy'))}</button></div>
@@ -2814,7 +2814,7 @@
   const eyeGlyph = shown => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.7-6.5 10-6.5S22 12 22 12s-3.7 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/>${shown ? '' : '<path d="M4 19.5 19.5 4.5"/>'}</svg>`
 
   // A password box and, beside it, the eye that shows what was typed
-  // (zhoupengjie/Wakuwaku#17): the box's type is turned over in place, so
+  // (upstream #17): the box's type is turned over in place, so
   // what is typed stays where it is, the form keeps the same value, and
   // nothing of it is kept between openings — closed, the password is hidden
   // again. The eye is offered only while there is something to show (a box
@@ -2932,7 +2932,7 @@
   // few have it: its agy found, or Antigravity on this computer as the Agent
   // page has it (agy's folder, or the 2.0 app's: connection.rs agy_here).
   // The app alone brings no agy, which mail runs: Antigravity is listed
-  // then, greyed, with a line on why (zhoupengjie/Wakuwaku#42). agent.rs
+  // then, greyed, with a line on why (upstream #42). agent.rs
   // looks for agy again while the settings are open, and once installed it
   // can be picked.
   const firstAgent = () => (AGENTS[snap.settings.mailAgent] ? snap.settings.mailAgent : 'claude')
@@ -3547,7 +3547,7 @@
   // Mail page's (mailProxy, mail/proxy.rs): through Windows' proxy
   // (straight while none is set), through one typed in (HTTP or SOCKS5), or
   // straight; mail's may follow the General page's (its default since
-  // zhoupengjie/Wakuwaku#68; one set before keeps its way). A manual one's
+  // upstream #68; one set before keeps its way). A manual one's
   // kind and address are kept while another is on.
   const WAY_MODES = { netProxy: ['system', 'manual', 'none'], mailProxy: ['follow', 'system', 'manual', 'none'] }
   function waySetting(key) {
@@ -4092,7 +4092,7 @@
     return [
       field('ag.file', `${pathOf(r.shown)}${r.more ? esc(T('s.ompMore', { n: r.more })) : ''}`),
       r.list ? field(r.listKey || 'ag.list', pathOf(r.list)) : '',
-      r.backup ? field('ag.backup', pathOf(`${r.shown}.wakuwaku.bak`)) : '',
+      r.backup ? field('ag.backup', pathOf(`${r.shown}.atoll.bak`)) : '',
     ].join('')
   }
 
@@ -4355,7 +4355,7 @@
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/`([^`]+)`/g, '<code>$1</code>')
   }
-  // 公告标题去重（#39）：GitHub Release 的 name 常常自带版本号（「FISH Dock 1.2.3」），
+  // 公告标题去重（#39）：GitHub Release 的 name 常常自带版本号（「Atoll 3.0.0」），
   // 和 e.version 重复。剥离标题里与版本号相同的标记（可带 v），剩下的当标题；剥空了
   // 回落到「更新公告」。纯文本处理，历史 1.x 缓存条目同样生效。
   function noteTitle(e) {
@@ -4365,13 +4365,13 @@
       const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       const at = s => `(?:^|[\\s·:：\\-–—])v?${esc(s)}(?=$|[\\s·:：\\-–—])`
       title = title.replace(new RegExp(at(version), 'gi'), ' ')
-      // 版本号后面还跟着东西（「FISH Dock 1.2.3 · 补丁」）时，把留下的悬空分隔符收掉。
+      // 版本号后面还跟着东西（「Atoll 3.0.0 · 补丁」）时，把留下的悬空分隔符收掉。
       title = title.replace(/\s*[·:：\-–—]\s*$/g, '').replace(/\s{2,}/g, ' ').trim()
     }
     return title || (lang === 'zh' ? '更新公告' : 'Release notes')
   }
   // 最新一条公告（2026-10-31 改）：版本号那行删掉，日期并到标题同一行
-  // 「FISH Dock 1.2.3 · 2026-10-28」；下面是要点，其余正文折进「查看完整说明」，
+  // 「Atoll 3.0.0 · 2026-10-28」；下面是要点，其余正文折进「查看完整说明」，
   // 默认收起。字色字号字重都没变（标题 .nt 12px、日期仍用 .d 的灰）。
   function noteRow(e) {
     const zh = lang === 'zh'
@@ -4425,14 +4425,14 @@
   // 品牌图是个彩蛋（用户 2026-10-31）：点它开官网。这里**不写任何网址**——只发
   // data-site="officialSite"，由本文件唯一的 [data-site] 处理器交给宿主
   // settings_open_site（settings.rs site_url → config::official_site）。要换地址：
-  // 改 config.rs 的 OFFICIAL_SITE_DEFAULT，或设环境变量 FISH_DOCK_OFFICIAL_SITE，
+  // 改 config.rs 的 OFFICIAL_SITE_DEFAULT，或设环境变量 ATOLL_OFFICIAL_SITE，
   // 这个文件与样式都不用动（当前默认值是临时落地页，不是正式官网）。
   // 键盘可达：它是真 <button type="button">，Enter/空格与点击同一条路。
   function aboutHero() {
     const u = snap.update || {}
     const busy = !!u.checking || !!u.stage
     return `<div class="about-hero">
-        <button type="button" class="about-mark-btn" data-site="officialSite" aria-label="${esc(lang === 'zh' ? '关于 · 打开官网' : 'About · open the official site')}"><img class="about-mark" src="about-mark.png" alt="FISH Dock" width="72" height="72" decoding="async"></button>
+        <button type="button" class="about-mark-btn" data-site="officialSite" aria-label="${esc(lang === 'zh' ? '关于 · 打开官网' : 'About · open the official site')}"><img class="about-mark" src="about-mark.png" alt="Atoll" width="72" height="72" decoding="async"></button>
         <div class="about-version"><span class="ver">${esc(T('s.version', { version: snap.version }))}</span><button type="button" class="pbtn sm" data-update="check" ${busy ? 'disabled' : ''}>${esc(u.checking ? T('s.updateChecking') : T('s.updateCheck'))}</button><span class="link" data-site="repo">${esc(T('home.repo'))} ›</span></div>
         <div class="slogan"><div class="t">Everything is a Plugin</div><div class="d">${esc(lang === 'zh' ? '一切皆插件 · 一个 Windows 桌面宿主' : 'Everything is a plugin · a Windows desktop host')}</div></div>
       </div>`
@@ -4567,7 +4567,7 @@
   // Their names as one says them: 「A、B 或 C」, "A, B and C".
   const toolNames = (tools, kind = 'or') => nameList(lang, tools.map(tool => Agents.byId(tool).name), kind)
 
-  // Codex trusts her hooks as they are, by its own settings (zhoupengjie/Wakuwaku#66).
+  // Codex trusts her hooks as they are, by its own settings (upstream #66).
   const codexTrusted = () => Agents.read(snap, 'codex')?.trusted === true
 
   // How one stands on the card: busy, seen (a session's event came, or the
@@ -4632,7 +4632,7 @@
     const { shown: file, backup } = Agents.read(snap, tool)
     const undo = `<span class="link" data-agent="${tool}:remove">${esc(T('wc.undo'))}</span>`
     if (['claude', 'agy', 'zcode', 'dsh', 'reasonix'].includes(tool) && state === 'set') {
-      const where = backup ? T('wc.written', { path: mono(file), backup: mono(`${file.split(/[\\/]/).pop()}.wakuwaku.bak`) }) : T('wc.created', { path: mono(file) })
+      const where = backup ? T('wc.written', { path: mono(file), backup: mono(`${file.split(/[\\/]/).pop()}.atoll.bak`) }) : T('wc.created', { path: mono(file) })
       return `<div class="wc-tnote"><div>${T(`wc.${tool}Left`)}</div><div class="wc-where">${where}${undo}</div></div>`
     }
     if (tool === 'codex' && state === 'set' && !codexTrusted()) return `<div class="wc-tnote warn">${T('wc.codexLeft')}</div>`
@@ -4718,7 +4718,7 @@
   function drawHead() {
     const now = snap.now
     const pet = snap.pets.find(p => p.id === snap.settings.pet)
-    const title = now.mood === 'idle' ? T('s.headIdle', { name: pet ? pet.name : 'FISH Dock' }) : T(HEAD_KEY[now.mood])
+    const title = now.mood === 'idle' ? T('s.headIdle', { name: pet ? pet.name : 'Atoll' }) : T(HEAD_KEY[now.mood])
     const asks = (snap.asks || []).length
     const sub = [Status.nameOf(now, snap.settings.details !== false), asks ? T('s.asksWaiting', { n: asks }) : ''].filter(Boolean).join(' · ')
     // By ✕, in Windows' own glyphs: locked, a click outside (or on the head)

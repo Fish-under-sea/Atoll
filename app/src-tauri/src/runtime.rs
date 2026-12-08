@@ -28,9 +28,8 @@ const SCHEMA: u32 = 2;
 /// `state/verified` 自己的格式版本。旧的两行格式（清单摘要 + 目录）解析不出来，
 /// 按「没有记录」处理：代价是升级后多校验一次，不写迁移脚本（T06）。
 const MARKER_SCHEMA: u32 = 1;
-// 安装资源清单里的 product：2.0.0 起写 "FISH Dock"（旧名清理 #27 P1），
-// 但机器上还装着旧包（写 "DSH-FISH"）时也得读得动，所以两个都认。
-const PRODUCTS: [&str; 2] = ["FISH Dock", "DSH-FISH"];
+// 安装资源清单里的 product：3.0.0 起写 "Atoll"，单层兼容 2.x 旧包 "FISH Dock"。
+const PRODUCTS: [&str; 2] = ["Atoll", "FISH Dock"];
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct FileRecord { pub path: String, pub bytes: u64, pub sha256: String }
@@ -126,7 +125,7 @@ fn file_digest(path: &Path) -> Result<(u64, String), String> {
 fn valid_hash(hash: &str) -> bool { hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) }
 
 fn reinstall(message: String) -> String {
-    format!("{message}。安装资源不完整或已损坏，请重新安装 FISH Dock。")
+    format!("{message}。安装资源不完整或已损坏，请重新安装 Atoll。")
 }
 
 /// Reads and validates the manifest the installer left beside the resources.
@@ -211,7 +210,7 @@ fn verify_pending_at(resources: &Path, home: &Path) -> Result<(), String> {
                 stable = Some(());
                 break;
             }
-            eprintln!("FISH Dock: 校验期间资源文件被改动，重算一遍：{}", record.path);
+            eprintln!("Atoll: 校验期间资源文件被改动，重算一遍：{}", record.path);
         }
         if stable.is_none() { return Err(reinstall(format!("校验期间资源文件反复被改动：{}", record.path))); }
     }
@@ -338,7 +337,7 @@ fn remember(home: &Path, resources: &Path, recorded: &std::collections::BTreeMap
     let placed = written.and_then(|()| crate::storage::replace(&temporary, &marker));
     if let Err(error) = placed {
         let _ = std::fs::remove_file(&temporary);
-        eprintln!("FISH Dock: 无法记录安装资源校验结果，旧记录保留（下次启动会再校验一次）：{error}");
+        eprintln!("Atoll: 无法记录安装资源校验结果，旧记录保留（下次启动会再校验一次）：{error}");
         return Err(format!("无法记录安装资源校验结果 {}：{error}", marker.display()));
     }
     Ok(())
@@ -347,15 +346,15 @@ fn remember(home: &Path, resources: &Path, recorded: &std::collections::BTreeMap
 #[cfg(feature = "installed")]
 static INSTALLED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-// 数据根的名字只有一份：config::HOME_NAME（2.0.0 改名 %LOCALAPPDATA%\FISH Dock；
+// 数据根的名字只有一份：config::HOME_NAME（2.0.0 改名 %LOCALAPPDATA%\Atoll；
 // 与安装器的一致性说明写在那个常量上，这里只取用，不再各写一个同名字面量）。
 
-// app_home_from 是数据根的唯一来源：FISH_DOCK_APP_HOME（非空、绝对路径）优先，
-// 否则 %LOCALAPPDATA%\FISH Dock。空串与相对路径按「没设」处理，回落默认——排障时
+// app_home_from 是数据根的唯一来源：ATOLL_APP_HOME（非空、绝对路径）优先，
+// 否则 %LOCALAPPDATA%\Atoll。空串与相对路径按「没设」处理，回落默认——排障时
 // 手滑写出这两种值，不该把数据根指到半截路径上。
 //
-// 别再借用 FISH_DOCK_HOME：那是「统一数据根」（storage_context.rs，凭据、roster、
-// keys 那一套，默认 %USERPROFILE%\.fish-dock）的覆盖名，与这里的数据根是两个根，
+// 别再借用 ATOLL_HOME：那是「统一数据根」（storage_context.rs，凭据、roster、
+// keys 那一套，默认 %USERPROFILE%\.atoll）的覆盖名，与这里的数据根是两个根，
 // 共用一个变量会把两边指到同一目录。旧名的 DSH_FISH_RUNTIME_HOME 也不再认：2.0.0
 // 只认新根，迁移与删旧由安装器负责，宿主不读旧目录。
 #[cfg(any(feature = "installed", test))]
@@ -368,11 +367,11 @@ fn app_home_from(override_home: Option<std::ffi::OsString>, local_app_data: Opti
 
 #[cfg(any(feature = "installed", test))]
 pub fn app_home() -> Result<PathBuf, String> {
-    app_home_from(std::env::var_os("FISH_DOCK_APP_HOME"), std::env::var_os("LOCALAPPDATA"))
+    app_home_from(std::env::var_os("ATOLL_APP_HOME"), std::env::var_os("LOCALAPPDATA"))
 }
 
 /// Where the installer expanded Node and the local model service: the
-/// `resources` folder beside the program, unless `FISH_DOCK_RESOURCES` (or its
+/// `resources` folder beside the program, unless `ATOLL_RESOURCES` (or its
 /// read-only legacy alias `DSH_FISH_RESOURCES`) points somewhere else (a
 /// development checkout). 2.0.4 T-Q: the resolution lives in
 /// [`crate::config::resources_override`] only — no second copy of the env names.
@@ -441,7 +440,7 @@ pub fn prepare() -> Result<Prepared, String> {
         create_directories(&override_path)?;
     } else {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let old = exe.parent().ok_or("找不到程序目录")?.join("wakuwaku-data");
+        let old = exe.parent().ok_or("找不到程序目录")?.join("atoll-data");
         migrate_data(&old, &home.join("data"))?;
     }
     // 只保留用户数据目录：窗口创建前必须就位。2.1.9 起不再设置
@@ -464,7 +463,7 @@ pub fn prepare() -> Result<Prepared, String> {
 pub fn verify_in_background(prepared: Prepared) {
     std::thread::spawn(move || {
         if let Err(reason) = prepared_directories(&prepared) {
-            eprintln!("FISH Dock: {reason}（首帧不受影响，下次启动再试）");
+            eprintln!("Atoll: {reason}（首帧不受影响，下次启动再试）");
             return;
         }
         if let Err(error) = verify_pending_at(&prepared.resources, &prepared.home) {
@@ -476,12 +475,12 @@ pub fn verify_in_background(prepared: Prepared) {
 
 #[cfg(feature = "installed")]
 pub fn show_failure(message: &str) {
-    let text = format!("FISH Dock 启动失败\n\n{message}\n\n账号与原数据不会被删除；若提示安装资源缺失或损坏，请重新运行安装程序修复。");
+    let text = format!("Atoll 启动失败\n\n{message}\n\n账号与原数据不会被删除；若提示安装资源缺失或损坏，请重新运行安装程序修复。");
     eprintln!("{text}");
     #[cfg(windows)] unsafe {
         #[link(name = "user32")] extern "system" { fn MessageBoxW(hwnd: isize, text: *const u16, caption: *const u16, kind: u32) -> i32; }
         let text: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
-        let title: Vec<u16> = "FISH Dock".encode_utf16().chain(Some(0)).collect();
+        let title: Vec<u16> = "Atoll".encode_utf16().chain(Some(0)).collect();
         MessageBoxW(0, text.as_ptr(), title.as_ptr(), 0x0000_0010 | 0x0001_0000);
     }
 }
@@ -492,10 +491,10 @@ mod tests {
     use std::{fs, sync::atomic::{AtomicU64, Ordering}};
     use sha2::{Digest, Sha256};
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    // 改环境变量的用例互斥；与 config.rs 的测试共用同一把锁（两边都会动 FISH_DOCK_APP_HOME）。
+    // 改环境变量的用例互斥；与 config.rs 的测试共用同一把锁（两边都会动 ATOLL_APP_HOME）。
     struct Temp(PathBuf);
     impl Temp { fn new() -> Self {
-        let p = std::env::temp_dir().join(format!("fish-runtime-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let p = std::env::temp_dir().join(format!("atoll-runtime-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         fs::create_dir_all(&p).unwrap(); Self(p)
     }}
     impl Drop for Temp { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
@@ -514,7 +513,7 @@ mod tests {
             fs::write(&target, &data).unwrap();
             files.push(FileRecord { path: name, bytes: data.len() as u64, sha256: format!("{:x}", Sha256::digest(&data)) });
         }
-        let m = Manifest { schema: 2, product: "DSH-FISH".into(), version: version.into(), architecture: "x86_64".into(), node_version: "24.14.0".into(), webview2_version: None, files };
+        let m = Manifest { schema: 2, product: "FISH Dock".into(), version: version.into(), architecture: "x86_64".into(), node_version: "24.14.0".into(), webview2_version: None, files };
         fs::write(root.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
         m
     }
@@ -550,15 +549,15 @@ mod tests {
     // 2.1.9 起 webview2_version 反过来是**可选**的：旧清单（2.1.8 及以前）写着它，新清单
     // 不再写，两种都必须读得动；写入端没有值就整键省略，不写 `null`。
     #[test] fn a_manifest_missing_node_version_is_rejected_but_webview2_version_is_optional() {
-        let partial = r#"{"schema":2,"product":"FISH Dock","version":"2.1.3","architecture":"x86_64","webview2_version":"155.0.4283.62","files":[]}"#;
+        let partial = r#"{"schema":2,"product":"Atoll","version":"2.1.3","architecture":"x86_64","webview2_version":"155.0.4283.62","files":[]}"#;
         let error = serde_json::from_str::<Manifest>(partial).unwrap_err().to_string();
         assert!(error.contains("node_version"), "缺 node_version 必须报出字段名：{error}");
         // 旧清单：带 webview2_version（2.1.8 及以前写的），仍要能解析，只是不再使用。
-        let old = r#"{"schema":2,"product":"FISH Dock","version":"2.1.8","architecture":"x86_64","node_version":"24.14.0","webview2_version":"155.0.4283.62","files":[]}"#;
+        let old = r#"{"schema":2,"product":"Atoll","version":"2.1.8","architecture":"x86_64","node_version":"24.14.0","webview2_version":"155.0.4283.62","files":[]}"#;
         let old: Manifest = serde_json::from_str(old).expect("旧清单必须能解析");
         assert_eq!(old.webview2_version.as_deref(), Some("155.0.4283.62"));
         // 新清单：2.1.9 起不写这个字段，也必须能解析。
-        let new = r#"{"schema":2,"product":"FISH Dock","version":"2.1.9","architecture":"x86_64","node_version":"24.14.0","files":[]}"#;
+        let new = r#"{"schema":2,"product":"Atoll","version":"2.1.9","architecture":"x86_64","node_version":"24.14.0","files":[]}"#;
         let new: Manifest = serde_json::from_str(new).expect("新清单（不含 webview2_version）必须能解析");
         assert_eq!(new.webview2_version, None);
         // 写入端两头都兼容：没有值就整键省略，有值就照写（老包读得动）。
@@ -767,7 +766,7 @@ mod tests {
     // R2：后台那半不再自己推导目录（目录由 prepare() 交过来）；万一拿到的是空目录，
     // 必须能说出一句人话（verify_in_background 照这句打日志），不许无声跳过。
     #[test] fn the_background_half_is_told_where_and_says_so_when_it_is_not() {
-        let ok = Prepared { home: PathBuf::from(r"C:\Users\me\AppData\Local\FISH Dock"), resources: PathBuf::from(r"C:\Program Files\FISH Dock\resources") };
+        let ok = Prepared { home: PathBuf::from(r"C:\Users\me\AppData\Local\Atoll"), resources: PathBuf::from(r"C:\Program Files\Atoll\resources") };
         assert!(prepared_directories(&ok).is_ok());
         let error = prepared_directories(&Prepared { home: PathBuf::new(), resources: ok.resources.clone() }).unwrap_err();
         assert!(error.contains("跳过全量校验"), "{error}");
@@ -881,38 +880,38 @@ mod tests {
         assert!(home.join("webview").is_dir());
     }
 
-    // 2.0.0 的数据根改名：安装器会删旧目录 %LOCALAPPDATA%\DSH-FISH，宿主必须
-    // 已经在用 %LOCALAPPDATA%\FISH Dock 这套活数据，否则被删的就是正在用的。
+    // 3.0.0 的数据根改名：安装器会迁移并静默清理旧目录 %LOCALAPPDATA%\FISH Dock，宿主必须
+    // 已经在用 %LOCALAPPDATA%\Atoll 这套活数据，否则被删的就是正在用的。
     #[test]
-    fn app_home_default_is_fish_dock_under_local_app_data() {
+    fn app_home_default_is_atoll_under_local_app_data() {
         let local = std::ffi::OsString::from(r"C:\Users\me\AppData\Local");
         let home = app_home_from(None, Some(local)).unwrap();
-        assert_eq!(home, PathBuf::from(r"C:\Users\me\AppData\Local").join("FISH Dock"));
-        assert_eq!(home.file_name().and_then(|name| name.to_str()), Some("FISH Dock"));
+        assert_eq!(home, PathBuf::from(r"C:\Users\me\AppData\Local").join("Atoll"));
+        assert_eq!(home.file_name().and_then(|name| name.to_str()), Some("Atoll"));
         let text = home.to_string_lossy();
-        assert!(text.ends_with("FISH Dock"), "{text}");
-        assert!(!text.contains("DSH-FISH"), "数据根不能再落到旧名上：{text}");
+        assert!(text.ends_with("Atoll"), "{text}");
+        assert!(!text.contains("FISH Dock"), "数据根不能再落到旧名上：{text}");
         // 没有 LOCALAPPDATA 就该报错，而不是猜一个目录。
         assert!(app_home_from(None, None).is_err());
     }
 
-    // 排障与测试用：FISH_DOCK_APP_HOME 覆盖数据根（绝对路径）。FISH_DOCK_HOME
+    // 排障与测试用：ATOLL_APP_HOME 覆盖数据根（绝对路径）。ATOLL_HOME
     // 是统一数据根的覆盖名，宿主读 app_home() 时只用本变量，不借用它。
     #[test]
-    fn app_home_takes_the_fish_dock_app_home_override_from_the_environment() {
+    fn app_home_takes_the_atoll_app_home_override_from_the_environment() {
         let _serial = crate::config::ENV_LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
-        let previous = std::env::var_os("FISH_DOCK_APP_HOME");
-        let target = std::env::temp_dir().join("fish-dock-app-home-override");
-        std::env::set_var("FISH_DOCK_APP_HOME", &target);
+        let previous = std::env::var_os("ATOLL_APP_HOME");
+        let target = std::env::temp_dir().join("atoll-app-home-override");
+        std::env::set_var("ATOLL_APP_HOME", &target);
         let home = app_home();
         match &previous {
-            Some(value) => std::env::set_var("FISH_DOCK_APP_HOME", value),
-            None => std::env::remove_var("FISH_DOCK_APP_HOME"),
+            Some(value) => std::env::set_var("ATOLL_APP_HOME", value),
+            None => std::env::remove_var("ATOLL_APP_HOME"),
         }
         assert_eq!(home.unwrap(), target);
-        // 覆盖变量只影响 app_home()：默认根的名字仍是 %LOCALAPPDATA%\FISH Dock。
+        // 覆盖变量只影响 app_home()：默认根的名字仍是 %LOCALAPPDATA%\Atoll。
         assert_eq!(app_home_from(None, Some(std::ffi::OsString::from(r"C:\Users\me\AppData\Local"))).unwrap(),
-                   PathBuf::from(r"C:\Users\me\AppData\Local").join("FISH Dock"));
+                   PathBuf::from(r"C:\Users\me\AppData\Local").join("Atoll"));
     }
 
     // 空串与相对路径按「没设」处理：排障时手滑写出这两种值，宁可按默认走，
@@ -920,9 +919,9 @@ mod tests {
     #[test]
     fn app_home_ignores_an_empty_or_relative_override() {
         let local = || std::ffi::OsString::from(r"C:\Users\me\AppData\Local");
-        let default = PathBuf::from(r"C:\Users\me\AppData\Local").join("FISH Dock");
+        let default = PathBuf::from(r"C:\Users\me\AppData\Local").join("Atoll");
         assert_eq!(app_home_from(Some(std::ffi::OsString::from("")), Some(local())).unwrap(), default);
-        assert_eq!(app_home_from(Some(std::ffi::OsString::from(r"relative\fish-dock")), Some(local())).unwrap(), default);
+        assert_eq!(app_home_from(Some(std::ffi::OsString::from(r"relative\atoll")), Some(local())).unwrap(), default);
         assert_eq!(app_home_from(Some(std::ffi::OsString::from(".")), Some(local())).unwrap(), default);
     }
 }

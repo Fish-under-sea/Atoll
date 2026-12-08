@@ -6,8 +6,8 @@
 1. 后端在 `activate` 里显式订阅主 Dock 的拖入（`fileDrop.subscribe({ scope: 'dock' })`）；
 2. 宿主只把**真实 drop** 的路径交给这个插件（enter/leave 不带路径）；
 3. 插件收到路径后更新自己的业务状态，并按需 `windows.open()` 打开自己的外部窗口；
-4. 页面侧用 `FishDock.windows.onEvent` / `FishDock.fileDrop.onEvent` 收事件、用
-   `FishDock.windows.close()` 真正关闭窗口；
+4. 页面侧用 `Atoll.windows.onEvent` / `Atoll.fileDrop.onEvent` 收事件、用
+   `Atoll.windows.close()` 真正关闭窗口；
 5. 用户关窗后宿主发 `closed`，插件不再持有句柄。
 
 ## 目录
@@ -37,7 +37,7 @@ node sdk/examples/window-file-drop/harness.mjs
 
 ## 装进真正的 Dock（可选）
 
-这是示例，不提供 `.fish-plugin` 发行包。要在真机上试：把 `plugin.json` 的
+这是示例，不提供 `.atoll-plugin` 发行包。要在真机上试：把 `plugin.json` 的
 `files` 摘要重算（改过任何文件都要重算）、按 `docs/guides/plugin-windows-2.2.0.md`
 的说明打成插件包，再从「第三方插件」页安装。宿主会校验包摘要、能力与页面登记，
 任何一项不符都会在开窗前就拒绝。

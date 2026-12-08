@@ -490,7 +490,7 @@ pub fn to_message(e: &Value, home: &std::path::Path) -> Option<Value> {
 }
 
 // The plugin's word as DSH loads it (her log says it: log_line).
-const LOADED: &str = "FishDockLoaded";
+const LOADED: &str = "AtollLoaded";
 // 2.0.3 及以前的插件发旧名：仍然认，日志用新名。
 const LEGACY_LOADED: &str = "WakuwakuLoaded";
 

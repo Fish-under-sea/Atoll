@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::{connection, data, fetch, fullscreen, i18n, island, mail, now_ms, pet, plugins, scripts, set_display, set_out, shared, Shared};
 
-const REPO: &str = "https://github.com/Fish-under-sea/FISH-Dock";
+const REPO: &str = "https://github.com/Fish-under-sea/Atoll";
 
 // Each agent's own page, by its id (src/pet/agents.js), for the Agent page's
 // other supported tools: the only pages it may open.
@@ -221,7 +221,7 @@ pub fn snapshot(sh: &Shared) -> Value {
         "netSystemProxy": crate::proxy::web_system_view(),
         // The mail kept changed: the Mail page asks for its list again.
         "mailRev": mail::rev(),
-        "waku": scripts::waku_path(sh).to_string_lossy(),
+        "atoll": scripts::waku_path(sh).to_string_lossy(),
         "port": sh.port,
     })
 }
@@ -1302,7 +1302,7 @@ pub async fn settings_open_site(app: AppHandle, place: String, account: Option<S
 fn site_url(place: &str, account: Option<&str>) -> String {
     // 关于页品牌图那个彩蛋（用户 2026-10-31）：地址在 config，默认是临时落地页。
     // 这里不做白名单常量，改 config::OFFICIAL_SITE_DEFAULT（或设环境变量
-    // FISH_DOCK_OFFICIAL_SITE）就能换目标，前端只发 place = "officialSite"。
+    // ATOLL_OFFICIAL_SITE）就能换目标，前端只发 place = "officialSite"。
     if place == "officialSite" {
         return crate::config::official_site();
     }
@@ -1372,9 +1372,9 @@ mod tests {
         // 换一个账号参数也不受影响（它不是 Google 那一类 authuser 页）。
         assert_eq!(site_url("officialSite", Some("me@gmail.com")), config::OFFICIAL_SITE_DEFAULT);
         // 设了环境变量，同一次点击传出去的就是新值 —— 证明地址没写死在前端。
-        std::env::set_var("FISH_DOCK_OFFICIAL_SITE", "https://example.test/new-home");
+        std::env::set_var("ATOLL_OFFICIAL_SITE", "https://example.test/new-home");
         assert_eq!(site_url("officialSite", None), "https://example.test/new-home");
-        std::env::remove_var("FISH_DOCK_OFFICIAL_SITE");
+        std::env::remove_var("ATOLL_OFFICIAL_SITE");
     }
 
     #[test]

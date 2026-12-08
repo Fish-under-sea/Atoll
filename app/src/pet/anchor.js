@@ -1,4 +1,4 @@
-// Where her island sits at the top of the screen (zhoupengjie/Wakuwaku#59):
+// Where her island sits at the top of the screen (upstream #59):
 // the top centre, as ever, or a top corner (the islandPos setting: left,
 // center, right). At a corner it keeps as far from the screen's side as from
 // its top (island.js TOP, 8 px), and opens downward and toward the screen's

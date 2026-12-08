@@ -1,4 +1,4 @@
-﻿# Your dev servers in Wakuwaku's island: which are up ("3000 ✓ 5173 ✗"); the
+﻿# Your dev servers in Atoll's island: which are up ("3000 ✓ 5173 ✗"); the
 # island opens when one that was up goes down. Any answer counts as up, an
 # error page too; no answer is down.
 #

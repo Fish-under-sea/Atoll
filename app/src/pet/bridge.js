@@ -119,7 +119,7 @@
     // (left,right) 及矩形表；页面据此让出 expand 高度并把占位纳入命中面。
     onReserve: on('island:reserve'),
     // Something opened up from her taskbar's strip: its window over any
-    // other that has come over it (island.rs raise, zhoupengjie/Wakuwaku#55).
+    // other that has come over it (island.rs raise, upstream #55).
     raise: () => send('island_raise'),
     // The settings in the island (settings.js): open them here or from
     // anywhere else (the tray, her double-click), what they show, what they change.

@@ -3,7 +3,7 @@ use super::*;
 use std::{fs, path::PathBuf, sync::atomic::{AtomicUsize,Ordering}};
 struct Fixture { context:Context, root:PathBuf }
 impl Fixture {
- fn new()->Self{static NEXT:AtomicUsize=AtomicUsize::new(0);let root=std::env::temp_dir().join(format!("fish-session-contract-{}-{}-{}",std::process::id(),crate::now_ms(),NEXT.fetch_add(1,Ordering::Relaxed)));let context=Context::open(root.clone(),env!("CARGO_PKG_VERSION")).unwrap();Self{context,root}}
+ fn new()->Self{static NEXT:AtomicUsize=AtomicUsize::new(0);let root=std::env::temp_dir().join(format!("atoll-session-contract-{}-{}-{}",std::process::id(),crate::now_ms(),NEXT.fetch_add(1,Ordering::Relaxed)));let context=Context::open(root.clone(),env!("CARGO_PKG_VERSION")).unwrap();Self{context,root}}
 }
 impl Drop for Fixture{fn drop(&mut self){let _=fs::remove_dir_all(&self.root);}}
 fn account(now:u64)->Account{Account{token:"synthetic-old-access".into(),refresh_token:"synthetic-old-refresh".into(),client_id:DEFAULT_CLIENT_ID.into(),login:"fixture-user".into(),user_id:42,star_at:now,star_checked_at:now,expires_at:now+3_600_000,refresh_expires_at:now+DAY,..Account::default()}}

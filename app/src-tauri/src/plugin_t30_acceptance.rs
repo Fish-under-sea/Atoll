@@ -1,7 +1,7 @@
 // t30 独立压力验收（crash-win 侧）：不改产品实现，只调用 t29 已交付的
 // Manager / Runner / plugin_progress / plugin_store 对真实与合成插件施压。
 //
-// 证据根由 FISH_DOCK_T30_ROOT 指定（应指向 build/crash-win/t30-apphome）。
+// 证据根由 ATOLL_T30_ROOT 指定（应指向 build/crash-win/t30-apphome）。
 // 网络下载走环境代理（HTTP(S)_PROXY，通常 127.0.0.1:7897）。
 
 use super::{t29_namespace, t29_snapshot};
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 fn base() -> PathBuf {
-    let root = PathBuf::from(std::env::var_os("FISH_DOCK_T30_ROOT").expect("设置 FISH_DOCK_T30_ROOT"));
+    let root = PathBuf::from(std::env::var_os("ATOLL_T30_ROOT").expect("设置 ATOLL_T30_ROOT"));
     assert!(root.is_absolute(), "证据根必须是绝对路径");
     assert!(root.to_string_lossy().contains("t30-apphome"), "证据根必须指向隔离的 t30-apphome");
     std::fs::create_dir_all(&root).unwrap();
@@ -57,11 +57,11 @@ fn package_with(id: &str, name: &str, directory: &str, version: &str, schema: u3
 fn feishu_package(version: &str) -> (Package, String) {
     // 真实 GitHub release 资产：优先用 gh release download 预取的同一份字节
     // （build/t30-assets，仍由官方插件仓发布）；没有缓存时才现场走网络。
-    let cached = std::env::var_os("FISH_DOCK_T30_ASSETS").map(PathBuf::from).map(|dir| dir.join(format!("feishu-{version}.fish-plugin"))).filter(|path| path.is_file());
+    let cached = std::env::var_os("ATOLL_T30_ASSETS").map(PathBuf::from).map(|dir| dir.join(format!("feishu-{version}.atoll-plugin"))).filter(|path| path.is_file());
     let bytes = if let Some(path) = cached {
         std::fs::read(path).expect("读取预取的官方插件包")
     } else {
-        let url = format!("https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v{version}/feishu.fish-plugin");
+        let url = format!("https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v{version}/feishu.atoll-plugin");
         let mut last = String::new();
         let mut bytes = Vec::new();
         for attempt in 0..3 {
@@ -82,7 +82,7 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
     let mut last = "下载失败".to_string();
     for way in crate::proxy::web_ways(url) {
         let Some(agent) = way.agent_with(Duration::from_secs(60), |config| config.max_redirects(10).http_status_as_error(false)) else { continue };
-        let mut response = match agent.get(url).header("User-Agent", "FISH-Dock-t30-acceptance").call() { Ok(response) => response, Err(error) => { last = format!("{error}"); continue } };
+        let mut response = match agent.get(url).header("User-Agent", "Atoll-t30-acceptance").call() { Ok(response) => response, Err(error) => { last = format!("{error}"); continue } };
         if response.status().as_u16() != 200 { last = format!("HTTP {}", response.status()); continue; }
         let mut bytes = Vec::new();
         let mut reader = response.body_mut().with_config().limit(128 * 1024 * 1024).reader();
@@ -154,34 +154,34 @@ fn lock_deny_write(path: &Path) -> LockedFile {
 fn read_text(path: &Path) -> String { std::fs::read_to_string(path).unwrap_or_default() }
 
 #[test]
-#[ignore = "t30 独立压力验收：需 FISH_DOCK_T30_ROOT、FISH_DOCK_TEST_NODE 与网络代理"]
+#[ignore = "t30 独立压力验收：需 ATOLL_T30_ROOT、ATOLL_TEST_NODE 与网络代理"]
 fn t30_acceptance_matrix() {
     let root_base = base();
-    let node = std::env::var_os("FISH_DOCK_TEST_NODE").map(PathBuf::from).expect("设置 FISH_DOCK_TEST_NODE");
+    let node = std::env::var_os("ATOLL_TEST_NODE").map(PathBuf::from).expect("设置 ATOLL_TEST_NODE");
     let mut rows: Vec<serde_json::Value> = Vec::new();
 
     // ── 1. 真实 registry 官方插件热更新 5 轮 ─────────────────────────────
     {
         let scenario = root_base.join("official-real");
         let _ = std::fs::remove_dir_all(&scenario);
-        let root = scenario.join(".fish-dock");
-        let context = context(&root, "fish.feishu", ".fishplugin-feishu", "1.0.0");
+        let root = scenario.join(".atoll");
+        let context = context(&root, "atoll.feishu", ".atoll-plugin-feishu", "1.0.0");
         let manager = Manager { context: &context };
         let mut runner = Runner::default();
         let log = scenario.join("rounds.log");
         let mut failures = 0u32;
         let (p0, d0) = feishu_package("2.0.0");
         manager.install(p0, &d0, true).unwrap();
-        runner.set_enabled(&manager, "fish.feishu", true, Some(&node)).unwrap();
-        say(&log, &format!("[1] 起点 {}", t29_snapshot(&manager, "fish.feishu", runner.is_running("fish.feishu"))));
+        runner.set_enabled(&manager, "atoll.feishu", true, Some(&node)).unwrap();
+        say(&log, &format!("[1] 起点 {}", t29_snapshot(&manager, "atoll.feishu", runner.is_running("atoll.feishu"))));
         for round in 1..=5 {
             let version = if round % 2 == 1 { "2.1.0" } else { "2.0.0" };
             let began = Instant::now();
             let (package, digest) = feishu_package(version);
             let outcome = runner.install(&manager, package, &digest, true, Some(&node));
-            let dirs_now = dirs(&manager, "fish.feishu");
-            let running = runner.is_running("fish.feishu");
-            let snapshot = t29_snapshot(&manager, "fish.feishu", running);
+            let dirs_now = dirs(&manager, "atoll.feishu");
+            let running = runner.is_running("atoll.feishu");
+            let snapshot = t29_snapshot(&manager, "atoll.feishu", running);
             let okay = outcome.as_ref().map(|row| row.manifest.version == version).unwrap_or(false) && running && dirs_now == vec![version.to_string()];
             if !okay { failures += 1; }
             say(&log, &format!("[1] 轮{round} target={version} {} dirs={dirs_now:?} running={running} ms={} err={:?}", snapshot, began.elapsed().as_millis(), outcome.err()));
@@ -193,25 +193,25 @@ fn t30_acceptance_matrix() {
         // 2.0.4 t11 基础设施修正：这里原来用 include_bytes!("../../../../plugins/catalog/stable.json")
         // 把**仓外插件仓**的文件编进二进制——普通 cargo test 因此编译不过（基线阻断）。
         // 现在改为运行期参数：只有手动跑这条 #[ignore] 的「真实 registry 集成」用例时才设
-        // FISH_DOCK_TEST_OFFICIAL_CATALOG 指向官方 stable.json；没设就明确记一行跳过，
+        // ATOLL_TEST_OFFICIAL_CATALOG 指向官方 stable.json；没设就明确记一行跳过，
         // 普通 cargo test 不再依赖别的 checkout，也不伪造一份假目录冒充真实集成。
         // 2.0.4 t11：真实下载段可能被跳过（见下），把「断网安装不应改动」的
         // feishu 版本目录基线提到这里，后续断网用例不依赖那个可跳过的代码块。
-        let feishu_dirs_before = dirs(&manager, "fish.feishu");
-        let catalog = match std::env::var_os("FISH_DOCK_TEST_OFFICIAL_CATALOG").map(std::path::PathBuf::from) {
+        let feishu_dirs_before = dirs(&manager, "atoll.feishu");
+        let catalog = match std::env::var_os("ATOLL_TEST_OFFICIAL_CATALOG").map(std::path::PathBuf::from) {
             Some(path) => match std::fs::read(&path) {
                 Ok(bytes) => Some(bytes),
-                Err(error) => { say(&log, &format!("[1] 跳过真实下载段：读取 FISH_DOCK_TEST_OFFICIAL_CATALOG 失败：{error}")); None }
+                Err(error) => { say(&log, &format!("[1] 跳过真实下载段：读取 ATOLL_TEST_OFFICIAL_CATALOG 失败：{error}")); None }
             },
-            None => { say(&log, "[1] 跳过真实下载段：未设置 FISH_DOCK_TEST_OFFICIAL_CATALOG（真实 registry 集成用例需它指向官方 stable.json）"); None }
+            None => { say(&log, "[1] 跳过真实下载段：未设置 ATOLL_TEST_OFFICIAL_CATALOG（真实 registry 集成用例需它指向官方 stable.json）"); None }
         };
         if let Some(catalog) = catalog {
             context.host.write("config", "official-plugin-catalog.json", &catalog).unwrap();
-            crate::plugin_progress::begin("fish.magpie").unwrap();
-            let old_running = runner.is_running("fish.feishu");
-            let old_dirs = dirs(&manager, "fish.feishu");
+            crate::plugin_progress::begin("atoll.magpie").unwrap();
+            let old_running = runner.is_running("atoll.feishu");
+            let old_dirs = dirs(&manager, "atoll.feishu");
             let context_for_download = context.clone();
-            let join = std::thread::spawn(move || crate::plugin_store::obtain(&context_for_download, "fish.magpie"));
+            let join = std::thread::spawn(move || crate::plugin_store::obtain(&context_for_download, "atoll.magpie"));
             let mut progress_samples = Vec::new();
             for _ in 0..30 {
                 std::thread::sleep(Duration::from_millis(50));
@@ -220,20 +220,20 @@ fn t30_acceptance_matrix() {
                     progress_samples.push((snap["received"].as_u64().unwrap_or(0), snap["total"].as_u64().unwrap_or(0)));
                 }
             }
-            crate::plugin_progress::cancel("fish.magpie").unwrap();
+            crate::plugin_progress::cancel("atoll.magpie").unwrap();
             let cancelled = join.join().unwrap();
             let distinct_received: Vec<u64> = {
                 let mut values: Vec<u64> = progress_samples.iter().map(|(received, _)| *received).collect();
                 values.sort_unstable(); values.dedup(); values
             };
             let cancel_err = cancelled.as_ref().err().cloned().unwrap_or_default();
-            let still_running = runner.is_running("fish.feishu");
-            let cancel_ok = cancelled.is_err() && old_running && still_running && dirs(&manager, "fish.feishu") == old_dirs;
+            let still_running = runner.is_running("atoll.feishu");
+            let cancel_ok = cancelled.is_err() && old_running && still_running && dirs(&manager, "atoll.feishu") == old_dirs;
             if !cancel_ok { failures += 1; }
             say(&log, &format!("[1] 下载中途取消 err={cancel_err} old_running={old_running} still_running={still_running} progress_samples={progress_samples:?} distinct={distinct_received:?}"));
             rows.push(json!({"scenario":"官方×更新×运行中×下载中途取消","round":1,"failed":!cancel_ok,"err":cancel_err,"progress_samples":progress_samples,"distinct_received":distinct_received}));
         } else {
-            rows.push(json!({"scenario":"官方×更新×运行中×下载中途取消","round":1,"skipped":"未提供 FISH_DOCK_TEST_OFFICIAL_CATALOG（真实 registry 集成段跳过）"}));
+            rows.push(json!({"scenario":"官方×更新×运行中×下载中途取消","round":1,"skipped":"未提供 ATOLL_TEST_OFFICIAL_CATALOG（真实 registry 集成段跳过）"}));
         }
         // 安装 × 断网：把代理指向一个没有监听的端口，obtain 必须在下载阶段失败，
         // 且不新增注册行/目录；恢复环境后同一函数可重试。
@@ -241,14 +241,14 @@ fn t30_acceptance_matrix() {
         let old_http = std::env::var_os("HTTP_PROXY");
         std::env::set_var("HTTPS_PROXY", "http://127.0.0.1:9");
         std::env::set_var("HTTP_PROXY", "http://127.0.0.1:9");
-        let offline = crate::plugin_store::obtain(&context, "fish.magpie");
+        let offline = crate::plugin_store::obtain(&context, "atoll.magpie");
         match old_https { Some(value) => std::env::set_var("HTTPS_PROXY", value), None => std::env::remove_var("HTTPS_PROXY") }
         match old_http { Some(value) => std::env::set_var("HTTP_PROXY", value), None => std::env::remove_var("HTTP_PROXY") }
-        let offline_dirs = dirs(&manager, "fish.feishu");
+        let offline_dirs = dirs(&manager, "atoll.feishu");
         let offline_err = offline.as_ref().err().cloned().unwrap_or_default();
-        let offline_ok = offline.is_err() && offline_dirs == feishu_dirs_before && runner.is_running("fish.feishu");
+        let offline_ok = offline.is_err() && offline_dirs == feishu_dirs_before && runner.is_running("atoll.feishu");
         if !offline_ok { failures += 1; }
-        say(&log, &format!("[7] 断网安装 err={offline_err} dirs={offline_dirs:?} old_running={}", runner.is_running("fish.feishu")));
+        say(&log, &format!("[7] 断网安装 err={offline_err} dirs={offline_dirs:?} old_running={}", runner.is_running("atoll.feishu")));
         rows.push(json!({"scenario":"安装×断网（代理端口 9）","round":1,"failed":!offline_ok,"err":offline_err,"dirs":offline_dirs}));
         runner.stop_all();
         say(&log, &format!("[1] 真实 registry 总失败={failures}"));
@@ -258,12 +258,12 @@ fn t30_acceptance_matrix() {
     {
         let scenario = root_base.join("tree-update");
         let _ = std::fs::remove_dir_all(&scenario);
-        let root = scenario.join(".fish-dock");
+        let root = scenario.join(".atoll");
         let context = context(&root, "acme.tree", ".plugin.acme.tree", "1.0.0");
         let manager = Manager { context: &context };
         let mut runner = Runner::default();
         let log = scenario.join("rounds.log");
-        let backend = "import {spawn} from 'node:child_process';import {createServer} from 'node:net';import {createPlugin} from './sdk.mjs';const port=+process.env.FISH_T30_PORT||43130;const server=createServer(s=>s.end('ok')).listen(port);const child=spawn(process.execPath,['-e','setTimeout(()=>{},3600000)'],{stdio:'ignore'});createPlugin({id:'acme.tree',version:process.env.FISH_PLUGIN_VERSION||'1.0.0',commands:{childPid:()=>String(child.pid),port:()=>String(port)}});";
+        let backend = "import {spawn} from 'node:child_process';import {createServer} from 'node:net';import {createPlugin} from './sdk.mjs';const port=+process.env.FISH_T30_PORT||43130;const server=createServer(s=>s.end('ok')).listen(port);const child=spawn(process.execPath,['-e','setTimeout(()=>{},3600000)'],{stdio:'ignore'});createPlugin({id:'acme.tree',version:process.env.ATOLL_PLUGIN_VERSION||'1.0.0',commands:{childPid:()=>String(child.pid),port:()=>String(port)}});";
         let mut failures = 0u32;
         let (p, d) = package_with("acme.tree", "Tree", ".plugin.acme.tree", "1.0.0", 1, false, backend);
         manager.install(p, &d, false).unwrap();
@@ -306,13 +306,13 @@ fn t30_acceptance_matrix() {
     {
         let scenario = root_base.join("retry-chain");
         let _ = std::fs::remove_dir_all(&scenario);
-        let root = scenario.join(".fish-dock");
+        let root = scenario.join(".atoll");
         let context = context(&root, "acme.weather", ".plugin.acme.weather", "1.0.0");
         let manager = Manager { context: &context };
         let mut runner = Runner::default();
         let log = scenario.join("rounds.log");
         let mut failures = 0u32;
-        let backend_ok = "import {createPlugin} from './sdk.mjs';createPlugin({id:'acme.weather',version:process.env.FISH_PLUGIN_VERSION||'1.0.0',commands:{ping:()=> 'pong'}});";
+        let backend_ok = "import {createPlugin} from './sdk.mjs';createPlugin({id:'acme.weather',version:process.env.ATOLL_PLUGIN_VERSION||'1.0.0',commands:{ping:()=> 'pong'}});";
         let (p, d) = package_with("acme.weather", "Weather", ".plugin.acme.weather", "1.0.0", 1, false, backend_ok);
         manager.install(p, &d, false).unwrap();
         runner.set_enabled(&manager, "acme.weather", true, Some(&node)).unwrap();
@@ -345,7 +345,7 @@ fn t30_acceptance_matrix() {
     {
         let scenario = root_base.join("locked-file");
         let _ = std::fs::remove_dir_all(&scenario);
-        let root = scenario.join(".fish-dock");
+        let root = scenario.join(".atoll");
         let context = context(&root, "acme.lock", ".plugin.acme.lock", "1.0.0");
         let manager = Manager { context: &context };
         let log = scenario.join("rounds.log");
@@ -397,12 +397,12 @@ fn t30_acceptance_matrix() {
     {
         let scenario = root_base.join("a3-journal");
         let _ = std::fs::remove_dir_all(&scenario);
-        let root = scenario.join(".fish-dock");
+        let root = scenario.join(".atoll");
         let context = context(&root, "acme.journal", ".plugin.acme.journal", "1.0.0");
         let manager = Manager { context: &context };
         let mut runner = Runner::default();
         let log = scenario.join("rounds.log");
-        let ok = "import {createPlugin} from './sdk.mjs';createPlugin({id:'acme.journal',version:process.env.FISH_PLUGIN_VERSION||'1.0.0',commands:{ping:()=> 'pong'}});";
+        let ok = "import {createPlugin} from './sdk.mjs';createPlugin({id:'acme.journal',version:process.env.ATOLL_PLUGIN_VERSION||'1.0.0',commands:{ping:()=> 'pong'}});";
         let (p, d) = package_with("acme.journal", "Journal", ".plugin.acme.journal", "1.0.0", 1, false, ok);
         manager.install(p, &d, false).unwrap();
         let row = manager.list().unwrap().remove(0);
@@ -445,7 +445,7 @@ fn t30_acceptance_matrix() {
     {
         let scenario = root_base.join("b4-uninstall-locked");
         let _ = std::fs::remove_dir_all(&scenario);
-        let root = scenario.join(".fish-dock");
+        let root = scenario.join(".atoll");
         let context = context(&root, "acme.stuck", ".plugin.acme.stuck", "1.0.0");
         let manager = Manager { context: &context };
         let log = scenario.join("rounds.log");
@@ -485,12 +485,12 @@ fn t30_acceptance_matrix() {
     {
         let scenario = root_base.join("b1-start-failure");
         let _ = std::fs::remove_dir_all(&scenario);
-        let root = scenario.join(".fish-dock");
+        let root = scenario.join(".atoll");
         let context = context(&root, "acme.b1", ".plugin.acme.b1", "1.0.0");
         let manager = Manager { context: &context };
         let mut runner = Runner::default();
         let log = scenario.join("rounds.log");
-        let ok = "import {createPlugin} from './sdk.mjs';createPlugin({id:'acme.b1',version:process.env.FISH_PLUGIN_VERSION||'1.0.0',commands:{ping:()=> 'pong'}});";
+        let ok = "import {createPlugin} from './sdk.mjs';createPlugin({id:'acme.b1',version:process.env.ATOLL_PLUGIN_VERSION||'1.0.0',commands:{ping:()=> 'pong'}});";
         let (p, d) = package_with("acme.b1", "B1", ".plugin.acme.b1", "1.0.0", 1, false, ok);
         manager.install(p, &d, false).unwrap();
         runner.set_enabled(&manager, "acme.b1", true, Some(&node)).unwrap();
@@ -519,10 +519,10 @@ fn t30_a1_lock_order_50() {
     let root_base = base();
     let scenario = root_base.join("a1-concurrency");
     let _ = std::fs::remove_dir_all(&scenario);
-    let root = scenario.join(".fish-dock");
+    let root = scenario.join(".atoll");
     let context = context(&root, "acme.a1", ".plugin.acme.a1", "1.0.0");
     let manager = Manager { context: &context };
-    let backend = "import {createPlugin} from './sdk.mjs';createPlugin({id:'acme.a1',version:process.env.FISH_PLUGIN_VERSION||'1.0.0',commands:{ping:()=> 'pong'}});";
+    let backend = "import {createPlugin} from './sdk.mjs';createPlugin({id:'acme.a1',version:process.env.ATOLL_PLUGIN_VERSION||'1.0.0',commands:{ping:()=> 'pong'}});";
     let (p, d) = package_with("acme.a1", "A1", ".plugin.acme.a1", "1.0.0", 1, false, backend);
     manager.install(p, &d, false).unwrap();
     let log = scenario.join("rounds.log");
@@ -554,7 +554,7 @@ fn t30_prepare_restart_state() {
     let root_base = base();
     let scenario = root_base.join("restart-home");
     let _ = std::fs::remove_dir_all(&scenario);
-    let root = scenario.join(".fish-dock");
+    let root = scenario.join(".atoll");
     let context = context(&root, "acme.restart", ".plugin.acme.restart", "1.0.0");
     let manager = Manager { context: &context };
     let backend = "import {spawn} from 'node:child_process';import {createPlugin} from './sdk.mjs';const child=spawn(process.execPath,['-e','setTimeout(()=>{},3600000)'],{stdio:'ignore'});createPlugin({id:'acme.restart',version:'1.0.0',commands:{childPid:()=>String(child.pid)}});";

@@ -18,8 +18,8 @@ const script = path.join(root, 'scripts/build-release.ps1')
 const manifest = path.join(root, 'src-tauri/Cargo.toml')
 // 脚本自己从 manifest 推仓库根（app/src-tauri/.. = app，再上一层 = 仓库根），这里保持一致。
 const repo = path.resolve(root, '..')
-const pwsh = process.env.FISH_DOCK_PWSH || 'pwsh'
-const cargo = process.env.FISH_DOCK_CARGO || 'cargo'
+const pwsh = process.env.ATOLL_PWSH || 'pwsh'
+const cargo = process.env.ATOLL_CARGO || 'cargo'
 
 const PREFIX = Buffer.from('MZ')
 const PAD = Buffer.alloc(16) // 让偏移不是 0，顺便证明报的是真实偏移
@@ -34,10 +34,10 @@ function utf8Only(text) { return Buffer.concat([PREFIX, PAD, Buffer.from(text, '
 function clean() { return Buffer.concat([PREFIX, PAD, pad(64)]) }
 
 function run(fixture) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'fish-release-scan-'))
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'atoll-release-scan-'))
   const target = path.join(base, 'target')
   fs.mkdirSync(path.join(target, 'release'), { recursive: true })
-  const exe = path.join(target, 'release', 'FISH-Dock.exe')
+  const exe = path.join(target, 'release', 'Atoll.exe')
   fs.writeFileSync(exe, fixture)
   const out = path.join(base, 'out.txt')
   const fd = fs.openSync(out, 'w')

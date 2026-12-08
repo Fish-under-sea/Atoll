@@ -53,7 +53,7 @@ pub fn profile_directory() -> Result<PathBuf, String> {
 
 pub fn resolve_root(home: &Path, setting: Option<&Path>, environment: Option<&Path>) -> Result<PathBuf, String> {
     if !home.is_absolute() { return Err("用户目录必须是绝对路径".into()); }
-    let root = setting.or(environment).map(Path::to_path_buf).unwrap_or_else(|| home.join(".fish-dock"));
+    let root = setting.or(environment).map(Path::to_path_buf).unwrap_or_else(|| home.join(".atoll"));
     if !root.is_absolute() || root.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::CurDir)) {
         return Err("数据根必须是无上级跳转的绝对路径".into());
     }
@@ -67,17 +67,14 @@ pub fn namespace(root: &Path, plugin_id: &str, directory: &str, source: Source) 
     if !root.is_absolute() { return Err("插件数据根必须是绝对路径".into()); }
     let expected = match source {
         Source::OfficialCatalog => match plugin_id {
-            // 退役 OFM 的命名空间从 legacy_ofm 取：已装用户的数据目录必须继续可解析，
-            // 但新安装不再创建它，也不再新增其他退役业务的映射。
-            "fish.ofm" => crate::legacy_ofm::retired_namespace().to_owned(),
-            "fish.feishu" => ".fishplugin-feishu".to_owned(),
-            "fish.clash" => ".fishplugin-clash".to_owned(),
-            "fish.magpie" => ".fishplugin-magpie".to_owned(),
+            "atoll.feishu" => ".atoll-plugin-feishu".to_owned(),
+            "atoll.clash" => ".atoll-plugin-clash".to_owned(),
+            "atoll.magpie" => ".atoll-plugin-magpie".to_owned(),
             _ => return Err(format!("{plugin_id} 未在官方存储目录映射中登记")),
         },
         Source::ThirdParty => {
             let (publisher, name) = plugin_id.split_once('.').ok_or("第三方插件 ID 必须为 publisher.name")?;
-            if publisher == "fish" || !slug(publisher) || !slug(name) { return Err("第三方插件 ID 无效或使用了保留发布者 fish".into()); }
+            if publisher == "atoll" || !slug(publisher) || !slug(name) { return Err("第三方插件 ID 无效或使用了保留发布者 atoll".into()); }
             format!(".plugin.{publisher}.{name}")
         }
     };
@@ -156,7 +153,7 @@ fn purpose(category: &str) -> &'static str {
 pub fn initialize_root(root: &Path, version: &str) -> Result<(), String> {
     if !root.is_absolute() || version.is_empty() || !version.bytes().all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b)) { return Err("数据根版本说明参数无效".into()); }
     safe(root)?;
-    let text = format!("# FISH Dock 统一数据根\n\n宿主版本：{version}\n\n宿主资料位于 host；官方插件使用 .fishplugin-*，第三方插件使用 .plugin.<publisher>.<name>。插件未安装时不会提前创建其目录。\n\n凭据、账号花名册、密钥和配置分别保存在 credentials、roster、keys、config；导出、恢复备份与暂存分别使用 exports、backups、tmp。各目录说明记录实际版本。\n\n路径由 --data-root、FISH_DOCK_HOME、系统用户目录下 .fish-dock 依次解析，不依赖安装位置。旧资料只读保留；导入前先校验归属与摘要，再生成恢复副本。用户笔记请使用 USER-NOTES.md。\n");
+    let text = format!("# Atoll 统一数据根\n\n宿主版本：{version}\n\n宿主资料位于 host；官方插件使用 .atoll-plugin-*，第三方插件使用 .plugin.<publisher>.<name>。插件未安装时不会提前创建其目录。\n\n凭据、账号花名册、密钥和配置分别保存在 credentials、roster、keys、config；导出、恢复备份与暂存分别使用 exports、backups、tmp。各目录说明记录实际版本。\n\n路径由 --data-root、ATOLL_HOME、系统用户目录下 .atoll 依次解析，不依赖安装位置。旧资料只读保留；导入前先校验归属与摘要，再生成恢复副本。用户笔记请使用 USER-NOTES.md。\n");
     put(&root.join("README.md"), text.as_bytes())
 }
 pub fn initialize(root: &Path, owner: &str, version: &str, schema: u32) -> Result<(), String> {
@@ -185,7 +182,7 @@ pub fn initialize(root: &Path, owner: &str, version: &str, schema: u32) -> Resul
         #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; fs::set_permissions(directory, fs::Permissions::from_mode(0o700)).map_err(|_| "分类目录权限设置失败")?; }
     }
     for (index, (category, directory)) in directories.iter().enumerate() {
-        let text = format!("# FISH Dock 数据目录\n\n插件/宿主：{owner}  \n版本：{version}  \nschema: {schema}\n\n{}\n\n数据根由宿主启动设置、FISH_DOCK_HOME、系统用户目录依次解析。插件只使用宿主传入的命名空间。\n\n导出在 exports 中生成；导入先校验身份、类别、相对路径与摘要，再在 tmp 暂存并提交。恢复前副本放入 backups。各插件身份相互独立。\n\n本说明随发行版本生成，不包含账号或密钥实值。用户自有说明请存为 USER-NOTES.md，更新时保留。\n", purpose(category));
+        let text = format!("# Atoll 数据目录\n\n插件/宿主：{owner}  \n版本：{version}  \nschema: {schema}\n\n{}\n\n数据根由宿主启动设置、ATOLL_HOME、系统用户目录依次解析。插件只使用宿主传入的命名空间。\n\n导出在 exports 中生成；导入先校验身份、类别、相对路径与摘要，再在 tmp 暂存并提交。恢复前副本放入 backups。各插件身份相互独立。\n\n本说明随发行版本生成，不包含账号或密钥实值。用户自有说明请存为 USER-NOTES.md，更新时保留。\n", purpose(category));
         if let Err(error) = put(&directory.join("README.md"), text.as_bytes()) {
             let mut restored = true;
             for before in 0..index {
@@ -203,17 +200,17 @@ mod tests {
     use super::*;
     fn root() -> PathBuf {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        std::env::temp_dir().join(format!("fish-storage-{}-{stamp}", std::process::id())).join("中文 空格").join(".fish-dock")
+        std::env::temp_dir().join(format!("atoll-storage-{}-{stamp}", std::process::id())).join("中文 空格").join(".atoll")
     }
     #[test]
     fn root_precedence_is_independent_of_working_directory() {
         let home = root();
         let environment = root();
         let setting = root();
-        assert_eq!(resolve_root(&home, None, None).unwrap(), home.join(".fish-dock"));
+        assert_eq!(resolve_root(&home, None, None).unwrap(), home.join(".atoll"));
         assert_eq!(resolve_root(&home, None, Some(&environment)).unwrap(), environment);
         assert_eq!(resolve_root(&home, Some(&setting), Some(&environment)).unwrap(), setting);
-        assert!(resolve_root(&home, Some(Path::new("relative/.fish-dock")), None).is_err());
+        assert!(resolve_root(&home, Some(Path::new("relative/.atoll")), None).is_err());
         assert!(resolve_root(&home, Some(Path::new("")), None).is_err());
     }
     #[cfg(windows)]
@@ -247,10 +244,10 @@ mod tests {
     #[test]
     fn official_names_are_bound_to_catalog_identity() {
         let root = root();
-        assert_eq!(namespace(&root, "fish.ofm", ".fishplugin-ourfreemodel", Source::OfficialCatalog).unwrap(), root.join(".fishplugin-ourfreemodel"));
-        assert!(namespace(&root, "fish.ofm", ".fishplugin-magpie", Source::OfficialCatalog).is_err());
-        assert!(namespace(&root, "attacker.ofm", ".fishplugin-ourfreemodel", Source::ThirdParty).is_err());
-        assert!(namespace(&root, "fish.ofm", ".fishplugin-ourfreemodel", Source::ThirdParty).is_err());
+        assert_eq!(namespace(&root, "atoll.magpie", ".atoll-plugin-magpie", Source::OfficialCatalog).unwrap(), root.join(".atoll-plugin-magpie"));
+        assert!(namespace(&root, "atoll.magpie", ".atoll-plugin-feishu", Source::OfficialCatalog).is_err());
+        assert!(namespace(&root, "attacker.magpie", ".atoll-plugin-magpie", Source::ThirdParty).is_err());
+        assert!(namespace(&root, "atoll.magpie", ".atoll-plugin-magpie", Source::ThirdParty).is_err());
     }
     #[test]
     fn third_party_directory_must_match_publisher_and_name() {
@@ -264,16 +261,16 @@ mod tests {
     #[test]
     fn initialization_writes_real_version_readmes_and_keeps_user_notes() {
         let root = root();
-        let data = root.join(".fishplugin-ourfreemodel");
-        initialize(&data, "fish.ofm", "2.5.3", 1).unwrap();
+        let data = root.join(".atoll-plugin-magpie");
+        initialize(&data, "atoll.magpie", "3.0.0", 1).unwrap();
         for relative in std::iter::once("").chain(CATEGORIES.iter().copied()) {
             let text = fs::read_to_string(data.join(relative).join("README.md")).unwrap();
-            assert!(text.contains("2.5.3") && text.contains("fish.ofm") && text.contains("schema: 1"));
+            assert!(text.contains("3.0.0") && text.contains("atoll.magpie") && text.contains("schema: 1"));
             assert!(!text.contains(&root.to_string_lossy().to_string()));
         }
         fs::write(data.join("USER-NOTES.md"), "用户说明").unwrap();
-        initialize(&data, "fish.ofm", "2.5.4", 2).unwrap();
-        assert!(fs::read_to_string(data.join("keys/README.md")).unwrap().contains("2.5.4"));
+        initialize(&data, "atoll.magpie", "3.0.1", 2).unwrap();
+        assert!(fs::read_to_string(data.join("keys/README.md")).unwrap().contains("3.0.1"));
         assert_eq!(fs::read_to_string(data.join("USER-NOTES.md")).unwrap(), "用户说明");
         fs::remove_dir_all(root.parent().unwrap().parent().unwrap()).unwrap();
     }

@@ -1,4 +1,4 @@
-﻿# CI and pull requests in Wakuwaku's island, from GitHub: how the latest
+﻿# CI and pull requests in Atoll's island, from GitHub: how the latest
 # Actions run on a branch went, and (-Prs) the checks on the open pull
 # requests. The island opens when a run you saw going finishes.
 #
@@ -22,7 +22,7 @@ param(
 if (-not $Token -and (Get-Command gh -ErrorAction SilentlyContinue)) {
   $Token = (gh auth token 2>$null)
 }
-$headers = @{ 'User-Agent' = 'wakuwaku'; Accept = 'application/vnd.github+json' }
+$headers = @{ 'User-Agent' = 'atoll'; Accept = 'application/vnd.github+json' }
 if ($Token) { $headers.Authorization = "Bearer $Token" }
 $base = "https://api.github.com/repos/$Repo"
 $key = ($Repo.ToLower() -replace '[^a-z0-9_-]', '-')

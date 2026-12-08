@@ -63,7 +63,7 @@
     bar: [0, SCREEN[1] - STRIP, SCREEN[0], STRIP],
   }
   // The island's window at a top corner (islandPos: left, right), as
-  // island.rs puts it (zhoupengjie/Wakuwaku#59; anchor.js
+  // island.rs puts it (upstream #59; anchor.js
   // windowLeft): at the screen's side; the island in it 8 px from that side.
   // Windows' own taskbar at the bottom, not drawn: the work area's top and
   // sides are the screen's.
@@ -183,7 +183,7 @@
       world: F => ({ ...desktop(F), sessions: [F.session('error'), codex(F)], config: { endCue: 'ring' } }),
       play: turnEnds,
     },
-    // The hold setting (停留多久, zhoupengjie/Wakuwaku#65), for each way of telling.
+    // The hold setting (停留多久, upstream #65), for each way of telling.
     {
       id: 'hold-ring',
       title: '提醒停留',
@@ -519,7 +519,7 @@
       world: F => ({ ...home(F), sessions: [F.dsh({ key: 'detail.asksQuestion' })], asks: [F.DSH_QUESTION] }),
       settle: 900,
     },
-    // At a top corner (islandPos, zhoupengjie/Wakuwaku#59): closed 8 px in
+    // At a top corner (islandPos, upstream #59): closed 8 px in
     // from the screen's side, and open, grown toward the middle.
     ...[
       ['left', '左上', [0, 0, 640, 60], [0, 0, 560, 400]],
@@ -610,7 +610,7 @@
         p.freeze({ flow: 1100 })
       },
     },
-    // Held (停留多久 30 s, zhoupengjie/Wakuwaku#65): its turns over, lit and
+    // Held (停留多久 30 s, upstream #65): its turns over, lit and
     // still, nothing of it animated; on the taskbar, at the top, at a corner.
     ...[
       ['flow-held', '任务栏上', 'taskbar', 'center', CLOSED],
@@ -697,7 +697,7 @@
     // The Agent page: the agents found here (fake-tauri.js: Claude Code,
     // Codex and Reasonix, the others not on this computer), then Reasonix's
     // row opened to its details, and a Reasonix 0.x's, which she does not
-    // connect to (zhoupengjie/Wakuwaku#60; a page with no such row is shot
+    // connect to (upstream #60; a page with no such row is shot
     // as it is).
     ...[
       ['settings-agents', '设置 · Agent', null, null],
@@ -737,7 +737,7 @@
     },
 
     // General's 提醒: 她有事告诉你时, and just under it 停留多久, its note for
-    // the cue chosen (zhoupengjie/Wakuwaku#59, #65): a ring, Custom's 45 s
+    // the cue chosen (upstream #59, #65): a ring, Custom's 45 s
     // in its box; the dot alone, greyed.
     ...[
       ['settings-alerts', '流光，自定义 45 秒', { endCue: 'ring', hold: 45 }],
@@ -756,7 +756,7 @@
         await p.wait(1800)
       },
     })),
-    // Look's 位置 (zhoupengjie/Wakuwaku#59): at the top of the screen, three
+    // Look's 位置 (upstream #59): at the top of the screen, three
     // places (at the left here, as the island is); on the taskbar, a line
     // and the way to drag her capsule.
     {
@@ -806,10 +806,10 @@
     },
     // The Agent page, DeepSeek Harness's row open: its two ways (her plugin,
     // loaded; DSH's own hook bridge, its packages not installed yet), the
-    // way picker on top (zhoupengjie/Wakuwaku#61).
+    // way picker on top (upstream #61).
     ...[
-      ['plugin', 'Wakuwaku 插件，已加载', F => ({ hooks: 'ok', way: 'plugin', via: null, why: '', seen: true, load: { state: 'loaded', at: F.T0 - 600e3, version: 1, profile: 'desktop', pid: 4321 }, listShown: '~\\.dsh\\wakuwaku\\wakuwaku.js' })],
-      ['bridge', '官方钩子桥，包没装上', F => ({ hooks: 'stale', way: 'bridge', via: 'bridge', why: 'packages', seen: false, listShown: '~\\.dsh\\wakuwaku\\wakuwaku.js', hooksShown: '~\\AppData\\Roaming\\wakuwaku\\dsh-hooks.json' })],
+      ['plugin', 'Atoll 插件，已加载', F => ({ hooks: 'ok', way: 'plugin', via: null, why: '', seen: true, load: { state: 'loaded', at: F.T0 - 600e3, version: 1, profile: 'desktop', pid: 4321 }, listShown: '~\\.dsh\\atoll\\atoll.js' })],
+      ['bridge', '官方钩子桥，包没装上', F => ({ hooks: 'stale', way: 'bridge', via: 'bridge', why: 'packages', seen: false, listShown: '~\\.dsh\\atoll\\atoll.js', hooksShown: '~\\AppData\\Roaming\\Atoll\\dsh-hooks.json' })],
     ].map(([way, name, dsh]) => ({
       id: `settings-agents-dsh-${way}`,
       section: 'settings',

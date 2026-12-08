@@ -283,7 +283,7 @@ fn create(sh: &Arc<Shared>, label: String, area: Area, edge: Edge) {
         let thick = (island::TASKBAR_H * area.sf).round() as i32;
         let strip = edge.strip(area.mon, thick);
         let built = WebviewWindowBuilder::new(&sh.app, &label, WebviewUrl::App("pet/bar.html".into()))
-            .title("FISH Dock bar")
+            .title("Atoll bar")
             .inner_size(strip.2 as f64 / area.sf, strip.3 as f64 / area.sf)
             .additional_browser_args(crate::browser_args(&sh))
             .data_directory(crate::webview_dir(&sh))
@@ -543,7 +543,7 @@ fn make_pop(sh: &Arc<Shared>) {
     let sh = sh.clone();
     std::thread::spawn(move || {
         let built = WebviewWindowBuilder::new(&sh.app, POP, WebviewUrl::App("pet/barpop.html".into()))
-            .title("FISH Dock bar list")
+            .title("Atoll bar list")
             .inner_size(420.0, 300.0)
             .additional_browser_args(crate::browser_args(&sh))
             .data_directory(crate::webview_dir(&sh))

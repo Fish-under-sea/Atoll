@@ -1,13 +1,13 @@
-# 提交 issue 与 PR 的规则（FISH-Dock 宿主仓）
+# 提交 issue 与 PR 的规则（Atoll 宿主仓）
 
-> 插件业务问题请提到插件仓 `Fish-under-sea/FISH-DOCK-Plugins`；本仓只管桌面宿主、SDK、安装器、插件管理与 Windhawk。
+> 插件业务问题请提到插件仓 `Fish-under-sea/Atoll-Plugins`；本仓只管桌面宿主、SDK、安装器、插件管理与 Windhawk。
 > 模板见 `.github/ISSUE_TEMPLATE/`：通用 issue 用 `issue.yml`，崩溃用 `crash.md`。两条路都要过下面五关。
 
 ## 零、版本用 Milestone 表达（先说清这件事）
 
-- **版本 = 仓库的 Milestone**（右侧栏 Milestone 里选 `2.1.2` 这种），**不是标签**。
-- 标签只表达**类型**（`bug` / `performance` / `ui` / …），不表达版本；不要再造「2.2.0 修复」这类版本标签。
-- 一个 issue 只挂**一个** milestone；`2.x.y` 与 `tauri.conf.json`、`Cargo.toml` 的宿主版本号同口径。
+- **版本 = 仓库的 Milestone**（右侧栏 Milestone 里选 `3.0.0` 这种），**不是标签**。
+- 标签只表达**类型**（`bug` / `performance` / `ui` / …），不表达版本；不要再造「3.0.0 修复」这类版本标签。
+- 一个 issue 只挂**一个** milestone；`3.x.y` 与 `tauri.conf.json`、`Cargo.toml` 的宿主版本号同口径。
 
 ## 一、先查重（必做）
 
@@ -36,7 +36,7 @@
 ## 三、维护者身份 + Milestone 版本（必做）
 
 1. 模板里的「是否维护者」必须回答，不能空着。
-2. 选 **是**：必须在右侧栏挂上 **Milestone**（如 `2.1.2`），正文的「预修复版本」写同一个号。定不下来就写「待定」并保持 `help wanted`，不接受空着。
+2. 选 **是**：必须在右侧栏挂上 **Milestone**（如 `3.0.0`），正文的「预修复版本」写同一个号。定不下来就写「待定」并保持 `help wanted`，不接受空着。
 3. 选 **否**：在「预修复版本」里写「非维护者」，由维护者分诊时挂 Milestone。
 4. **维护者自己开的 issue 也走同一套**：查重、标签、Milestone 一个都不能省——发版清单就是按 milestone 拉出来的。
 

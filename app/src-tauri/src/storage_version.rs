@@ -44,7 +44,7 @@ fn finish(root: &Path, journal: Journal) -> Result<Namespace, String> {
     use sha2::{Digest,Sha256};
     crate::storage::safe(root)?;
     let before = &journal.before; let after = &journal.after;
-    let source = if before.plugin_id.starts_with("fish.") { crate::storage::Source::OfficialCatalog } else { crate::storage::Source::ThirdParty };
+    let source = if before.plugin_id.starts_with("atoll.") { crate::storage::Source::OfficialCatalog } else { crate::storage::Source::ThirdParty };
     let correct = if before.plugin_id == "host" { before.directory == "host" && root.file_name().and_then(|n| n.to_str()) == Some("host") } else { crate::storage::namespace(root.parent().ok_or("缺少数据根")?,&before.plugin_id,&before.directory,source)? == root };
     crate::plugin_manifest::version(&before.plugin_version)?; crate::plugin_manifest::version(&after.plugin_version)?;
     let names: std::collections::BTreeSet<String> = std::iter::once("README.md".to_owned()).chain(std::iter::once("storage.json".into())).chain(crate::storage::CATEGORIES.iter().map(|c|format!("{c}/README.md"))).collect();

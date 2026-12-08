@@ -215,7 +215,7 @@ pub fn create(sh: &Shared) -> tauri::Result<()> {
     };
 
     let win = WebviewWindowBuilder::new(&sh.app, "pet", WebviewUrl::App("pet/index.html?role=pet".into()))
-        .title("FISH Dock")
+        .title("Atoll")
         .inner_size(size.0 as f64 / sf, size.1 as f64 / sf)
         .additional_browser_args(crate::browser_args(sh))
         .data_directory(crate::webview_dir(sh))

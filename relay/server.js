@@ -4,7 +4,7 @@
 // wants it). Counts and which issue each crash has are kept in memory: an
 // instance started anew looks an issue up on Gitee again.
 //
-//   FORGE=gitee REPO=zhoupengjie/Wakuwaku GITEE_TOKEN=… SALT=… node server.js
+//   FORGE=gitee REPO=Fish-under-sea/Atoll GITEE_TOKEN=… SALT=… node server.js
 //
 // Behind a proxy (FC is one), the address is the first of X-Forwarded-For;
 // TRUST_PROXY=0 to take the connection's own instead.
@@ -52,4 +52,4 @@ http
       }
     })
   })
-  .listen(port, () => console.log(`wakuwaku crash relay on port ${port}, issues on ${env.FORGE || 'github'} ${env.REPO || '(REPO not set)'}`))
+  .listen(port, () => console.log(`atoll crash relay on port ${port}, issues on ${env.FORGE || 'github'} ${env.REPO || '(REPO not set)'}`))

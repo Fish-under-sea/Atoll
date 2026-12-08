@@ -107,7 +107,7 @@
 
   // Over her capsule on the strip (beside a side bar's), under the island
   // at the top (at a top corner, lined up with its side there: anchor.js,
-  // zhoupengjie/Wakuwaku#59); kept on the screen.
+  // upstream #59); kept on the screen.
   function place() {
     const w = panel.offsetWidth
     const h = panel.offsetHeight

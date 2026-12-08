@@ -38,7 +38,7 @@ function page() {
     document: { hasFocus: () => true, activeElement: null },
     layer: { focus() {}, contains: () => false },
     extensionPage: { park() {} },
-    extensionPanel: { pages:()=>[{key:'fish.ofm/main'}], load:async()=>{} },
+    extensionPanel: { pages:()=>[{key:'atoll.magpie/main'}], load:async()=>{} },
     draw: () => calls.push('draw'), relayout() {}, showPart() {}, loadGallery() {},
     cardShows: () => false, openLetter() {},
     window: { pet: {
@@ -58,7 +58,7 @@ function page() {
     const pauseCalls = [];
     const setRecording = key => { if (key === recordingShortcut) return; recordingShortcut = key; window.pet.shortcutsPause?.(key !== null) };
     const toastSettings = () => {};
-    const PART_OF = {}, TABS = ['now', 'fish.ofm/main', 'mail'], tick = () => {};
+    const PART_OF = {}, TABS = ['now', 'atoll.magpie/main', 'mail'], tick = () => {};
     ${lifecycle}
     this.controls = { open, close, setTab, patch, currentTab: () => tab, pauseCalls };`, context)
   return { ...context.controls, calls, replies, saved }
@@ -80,20 +80,20 @@ test('重开时恢复上次页面，迟到恢复不覆盖新选择', async () =>
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(p.currentTab(), 'now')
 })
-test('进入 OFM 和重复打开均保留手动锁定置顶选择', () => {
+test('进入插件页和重复打开均保留手动锁定置顶选择', () => {
   const p = page()
-  p.open('fish.ofm/main')
-  p.open('fish.ofm/main')
+  p.open('atoll.magpie/main')
+  p.open('atoll.magpie/main')
   assert.deepEqual(p.calls, [])
 })
 test('切换插件页和关闭重开均不覆盖窗口状态', () => {
   const p = page()
-  p.open('fish.ofm/main'); p.setTab('mail'); p.setTab('fish.ofm/main'); p.close(); p.open('fish.ofm/main')
+  p.open('atoll.magpie/main'); p.setTab('mail'); p.setTab('atoll.magpie/main'); p.close(); p.open('atoll.magpie/main')
   assert.deepEqual(p.calls.filter(x => typeof x === 'boolean'), [])
 })
-test('OFM 快速关闭后的迟到快照不再重绘或恢复焦点', async () => {
+test('插件页快速关闭后的迟到快照不再重绘或恢复焦点', async () => {
   const p = page()
-  p.open('fish.ofm/main'); p.close(); p.replies[0]()
+  p.open('atoll.magpie/main'); p.close(); p.replies[0]()
   await Promise.resolve()
   assert.equal(p.calls.includes('draw'), false)
 })

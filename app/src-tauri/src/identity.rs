@@ -31,18 +31,18 @@ pub fn resolve(home: &Path, new: Option<OsString>, old: Option<OsString>) -> Res
         return Ok(Location {
             root: path,
             legacy: None,
-            warning: old.map(|_| "FISH_DOCK_DATA 优先于旧 DSH_FISH_DATA"),
+            warning: old.map(|_| "ATOLL_DATA 优先于旧 DSH_FISH_DATA"),
         });
     }
     if let Some(path) = old {
         return Ok(Location {
             root: absolute(path)?,
             legacy: None,
-            warning: Some("DSH_FISH_DATA 已弃用；请迁移至 .fish-dock"),
+            warning: Some("DSH_FISH_DATA 已弃用；请迁移至 .atoll"),
         });
     }
     Ok(Location {
-        root: home.join(".fish-dock"),
+        root: home.join(".atoll"),
         legacy: Some(home.join(".dsh-fish")),
         warning: None,
     })
@@ -86,7 +86,7 @@ pub fn from_environment() -> Result<Location, String> {
         .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)
         .ok_or("找不到用户主目录")?;
-    resolve(&home, std::env::var_os("FISH_DOCK_DATA"), std::env::var_os("DSH_FISH_DATA"))
+    resolve(&home, std::env::var_os("ATOLL_DATA"), std::env::var_os("DSH_FISH_DATA"))
 }
 
 /// Create the canonical root or copy the legacy default into a sibling staging
@@ -395,7 +395,7 @@ fn unique_stage(root: &Path) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    root.with_file_name(format!(".fish-dock-migration-{}-{stamp}-{serial}", std::process::id()))
+    root.with_file_name(format!(".atoll-migration-{}-{stamp}-{serial}", std::process::id()))
 }
 
 fn copy_tree_verified(source: &Path, stage: &Path) -> Result<(usize, u64), String> {
@@ -484,14 +484,14 @@ mod tests {
     fn fixture() -> PathBuf {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        std::env::temp_dir().join(format!("fish-dock-identity-test-{}-{id}", std::process::id()))
+        std::env::temp_dir().join(format!("atoll-identity-test-{}-{id}", std::process::id()))
     }
 
     #[test]
-    fn default_is_fish_dock_not_other_products() {
+    fn default_is_atoll_not_other_products() {
         let h = fixture();
         let location = resolve(&h, None, None).unwrap();
-        assert_eq!(location.root, h.join(".fish-dock"));
+        assert_eq!(location.root, h.join(".atoll"));
         assert_eq!(location.legacy, Some(h.join(".dsh-fish")));
     }
 
@@ -530,10 +530,10 @@ mod tests {
         fs::write(h.join(".dsh-fish/service.lock"), br#"{"product":"our-free-model-standalone","pid":4294967295}"#).unwrap();
         let location = resolve(&h, None, None).unwrap();
         assert_eq!(prepare_fixture(&location), Ok(Prepared::Migrated { files: 2, bytes: 11 }));
-        assert_eq!(fs::read(h.join(".fish-dock/channel-pack/token-ledger.json")).unwrap(), b"ledger");
-        assert_eq!(fs::read(h.join(".fish-dock/stats.json")).unwrap(), b"stats");
+        assert_eq!(fs::read(h.join(".atoll/channel-pack/token-ledger.json")).unwrap(), b"ledger");
+        assert_eq!(fs::read(h.join(".atoll/stats.json")).unwrap(), b"stats");
         assert!(h.join(".dsh-fish/stats.json").exists());
-        assert!(!h.join(".fish-dock/service.lock").exists());
+        assert!(!h.join(".atoll/service.lock").exists());
         fs::remove_dir_all(h).unwrap();
     }
 
@@ -541,13 +541,13 @@ mod tests {
     fn existing_destination_is_never_merged_or_overwritten() {
         let h = fixture();
         fs::create_dir_all(h.join(".dsh-fish")).unwrap();
-        fs::create_dir_all(h.join(".fish-dock")).unwrap();
+        fs::create_dir_all(h.join(".atoll")).unwrap();
         fs::write(h.join(".dsh-fish/old.json"), b"old").unwrap();
-        fs::write(h.join(".fish-dock/current.json"), b"current").unwrap();
+        fs::write(h.join(".atoll/current.json"), b"current").unwrap();
         let location = resolve(&h, None, None).unwrap();
         assert_eq!(prepare_fixture(&location), Ok(Prepared::Existing));
-        assert!(!h.join(".fish-dock/old.json").exists());
-        assert_eq!(fs::read(h.join(".fish-dock/current.json")).unwrap(), b"current");
+        assert!(!h.join(".atoll/old.json").exists());
+        assert_eq!(fs::read(h.join(".atoll/current.json")).unwrap(), b"current");
         fs::remove_dir_all(h).unwrap();
     }
 

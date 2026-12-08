@@ -9,10 +9,10 @@ body:
         1. **查重**：先搜标题关键词 / 现象 / 版本号，同问题的证据补到原 issue，不新开；
         2. **类型标签**：至少 1 个（`bug` / `performance` / `ui` / `accessibility` / `enhancement` / `documentation` / `question`）——**标签不表达版本**；
         3. **是否维护者**：必答；
-        4. **版本**：用右侧栏 **Milestone** 表达（如 `2.1.2`），维护者必挂；非维护者写「非维护者」；
+        4. **版本**：用右侧栏 **Milestone** 表达（如 `3.0.0`），维护者必挂；非维护者写「非维护者」；
         5. **侧边栏六项**：Assignees / Labels / Projects / Milestone / Relationships / Development 提交后逐项补齐（见表单末尾的自查）。
 
-        规则全文见 [CONTRIBUTING.md](../blob/main/.github/CONTRIBUTING.md)。插件业务问题提到 `Fish-under-sea/FISH-DOCK-Plugins`。
+        规则全文见 [CONTRIBUTING.md](../blob/main/.github/CONTRIBUTING.md)。插件业务问题提到 `Fish-under-sea/Atoll-Plugins`。
 
   - type: checkboxes
     id: duplicate-search
@@ -75,8 +75,8 @@ body:
     id: fix-version
     attributes:
       label: 预修复版本（维护者必填）
-      description: 与右侧栏 **Milestone** 同一个号（版本用 Milestone 表达，不用标签），形如 `2.1.2`；定不下来写「待定」。非维护者写「非维护者」。
-      placeholder: 2.1.2
+      description: 与右侧栏 **Milestone** 同一个号（版本用 Milestone 表达，不用标签），形如 `3.0.0`；定不下来写「待定」。非维护者写「非维护者」。
+      placeholder: 3.0.0
     validations:
       required: true
 
@@ -135,7 +135,7 @@ body:
           required: true
         - label: Projects —— 本仓未启用，已在正文写「无」
           required: true
-        - label: Milestone —— 已挂版本位（如 2.1.2），与「预修复版本」同号
+        - label: Milestone —— 已挂版本位（如 3.0.0），与「预修复版本」同号
           required: true
         - label: Relationships —— 已写明关联/依赖/并入的 issue 编号
           required: true

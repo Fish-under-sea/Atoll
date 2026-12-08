@@ -6,11 +6,11 @@ import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 const root=fileURLToPath(new URL('../..',import.meta.url))
-const browser=process.env.FISH_DOCK_TEST_BROWSER||'C:/Program Files/Google/Chrome/Application/chrome.exe'
+const browser=process.env.ATOLL_TEST_BROWSER||'C:/Program Files/Google/Chrome/Application/chrome.exe'
 async function eventually(job){const end=Date.now()+15000;let error;while(Date.now()<end){try{const value=await job();if(value)return value}catch(e){error=e}await new Promise(r=>setTimeout(r,80))}throw error||Error('浏览器等待超时')}
 async function connect(url){const socket=new WebSocket(url),pending=new Map();let seq=0;await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true})});socket.addEventListener('message',e=>{const row=JSON.parse(e.data),p=pending.get(row.id);if(p){pending.delete(row.id);row.error?p.reject(Error(JSON.stringify(row.error))):p.resolve(row.result)}});return{socket,call:(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}))})}}
 test('真实浏览器校验 Dock 弹窗尺寸、透明遮罩、长文本滚动和 Escape 焦点恢复',{timeout:60000},async t=>{
- try{await access(browser)}catch{t.skip('设置 FISH_DOCK_TEST_BROWSER');return}
+ try{await access(browser)}catch{t.skip('设置 ATOLL_TEST_BROWSER');return}
  const src=await readFile(path.join(root,'app/src/pet/settings.js'),'utf8'),css=await readFile(path.join(root,'app/src/pet/settings.css'),'utf8')
  const markup=src.match(/<dialog class="s-confirm-dialog"[\s\S]*?<\/dialog>/)[0]
  const behavior=src.slice(src.indexOf("  const confirmDialog ="),src.indexOf("  const body = layer.querySelector('.s-body')"))

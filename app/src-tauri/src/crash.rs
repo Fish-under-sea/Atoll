@@ -37,8 +37,8 @@
 // crashes/refused. Sent: crashes/sent, with the issue. Twenty of each at most.
 // A build from the source tree keeps them, and never sends.
 //
-// For tests: FISH_DOCK_CRASH_URL, relays elsewhere (comma-separated; a build
-// from the source tree sends then too); FISH_DOCK_CRASH_TEST=<kind>[:<s>], a
+// For tests: ATOLL_CRASH_URL, relays elsewhere (comma-separated; a build
+// from the source tree sends then too); ATOLL_CRASH_TEST=<kind>[:<s>], a
 // crash of that kind so many seconds in (10 unless said): panic, native (a
 // write through null), exit (ended with 0xC0000374, nothing written),
 // webview (the renderer killed: reported though killed), or hang (her main
@@ -67,10 +67,10 @@ pub use redact::Redactor;
 // nothing is sent.
 const GITHUB_RELAY: &str = "";
 const GITEE_RELAY: &str = "";
-const TEST_URL: &str = "FISH_DOCK_CRASH_URL";
-const TEST_CRASH: &str = "FISH_DOCK_CRASH_TEST";
+const TEST_URL: &str = "ATOLL_CRASH_URL";
+const TEST_CRASH: &str = "ATOLL_CRASH_TEST";
 
-// 阈值/保留份数走 crate::config（FISH_DOCK_LOG_TAIL_BYTES / FISH_DOCK_CRASH_KEEP），不写死。
+// 阈值/保留份数走 crate::config（ATOLL_LOG_TAIL_BYTES / ATOLL_CRASH_KEEP），不写死。
 // The line each run begins with in recent.log ("start: pid 1234, v0.2.2").
 const START_LINE: &str = "start: pid ";
 const TAIL_WINDOW_MS: u64 = 5 * 60 * 1000;
@@ -284,7 +284,7 @@ fn is_frame(f: &str) -> bool {
 fn is_ours_frame(f: &str) -> bool {
     let f = f.to_ascii_lowercase();
     let own = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()));
-    own.is_some_and(|own| f.starts_with(&own)) || f.starts_with("fish-dock") || f.starts_with("wakuwaku")
+    own.is_some_and(|own| f.starts_with(&own)) || f.starts_with("atoll") || f.starts_with("fish-dock")
 }
 
 // What pid left: its records (a panic's, a native crash's), or else its
@@ -551,8 +551,8 @@ fn post(url: &str, body: &str) -> Result<Value, Fail> {
         let sent = agent
             .post(url)
             .header("content-type", "application/json")
-            .header("user-agent", &format!("fish-dock/{}", crate::updates::current()))
-            .header("x-wakuwaku", "1")
+            .header("user-agent", &format!("atoll/{}", crate::updates::current()))
+            .header("x-atoll", "1")
             .send(body);
         match sent {
             Ok(mut res) => return Ok(res.body_mut().read_json::<Value>().unwrap_or(json!({}))),
@@ -673,14 +673,14 @@ pub fn guard_said(data: &Path, line: &str) {
 // two whose hang leaves the screen without a taskbar (shell.rs HangBack,
 // upstream cdb0270b).
 fn holds_the_strip(class: &str) -> bool {
-    matches!(class, "Tauri Window" | "Tao Thread Event Target" | "tray_icon_app" | "FISH-DockTaskbarHost" | "WakuwakuTaskbarHost" | "Shell_TrayWnd" | "FISH-DockThumbs" | "WakuwakuThumbs")
+    matches!(class, "Tauri Window" | "Tao Thread Event Target" | "tray_icon_app" | "AtollTaskbarHost" | "Shell_TrayWnd" | "AtollThumbs")
 }
 
 // Which thread of hers a window's class says it is.
 fn thread_said(class: &str) -> String {
     match class {
         "Tauri Window" | "Tao Thread Event Target" | "tray_icon_app" => "her main thread".to_string(),
-        "FISH-DockTaskbarHost" | "WakuwakuTaskbarHost" | "Shell_TrayWnd" | "FISH-DockThumbs" | "WakuwakuThumbs" => "her taskbar's thread".to_string(),
+        "AtollTaskbarHost" | "Shell_TrayWnd" | "AtollThumbs" => "her taskbar's thread".to_string(),
         "" => "a thread of hers".to_string(),
         other => format!("a thread of hers ({})", other.chars().filter(|c| c.is_ascii_alphanumeric() || " _-".contains(*c)).take(40).collect::<String>()),
     }
@@ -764,7 +764,7 @@ pub fn after_exit(data: &Path, pid: u32, code: Option<u32>, started: Option<u64>
             {
                 let lang = crate::i18n::lang(settings.get("lang").and_then(Value::as_str).unwrap_or("auto"));
                 let text = crate::i18n::t(lang, "crash.box").replace("{n}", &recent.to_string());
-                if win::ask("Wakuwaku", &text) {
+                if win::ask("Atoll", &text) {
                     set_mode_in_file(data, "auto");
                     log("asked in a box: send, from now on");
                     send_waiting(data, &log);
@@ -948,7 +948,7 @@ pub fn open_last(sh: &Shared) -> Option<String> {
     sent.sort();
     let v: Value = serde_json::from_str(&fs::read_to_string(sent.last()?).ok()?).ok()?;
     let url = v["answer"]["url"].as_str()?.to_string();
-    let ours = ["https://github.com/Fish-under-sea/FISH-Dock/issues/"];
+    let ours = ["https://github.com/Fish-under-sea/Atoll/issues/"];
     (ours.iter().any(|p| url.starts_with(p)) || test_urls().is_some()).then_some(url)
 }
 
@@ -958,7 +958,7 @@ pub fn open_last(sh: &Shared) -> Option<String> {
 // GitHub issue 预填地址交给用户自己在浏览器审阅、提交；不携带 token、不部署
 // relay、不代提交。relay 常量只作历史材料保留，不再是活动入口（方案 §8.7）。
 
-const ISSUE_NEW: &str = "https://github.com/Fish-under-sea/FISH-Dock/issues/new";
+const ISSUE_NEW: &str = "https://github.com/Fish-under-sea/Atoll/issues/new";
 /// 最终编码 URL 的保守上限（ASCII 字节）：浏览器对过长 URL 会回 414（审计 A13）。
 const ISSUE_URL_LIMIT: usize = 6000;
 
@@ -982,7 +982,7 @@ fn issue_title(report: &Value) -> String {
 
 fn issue_body(report: &Value, log_lines: usize, frames: usize) -> String {
     let mut lines = Vec::new();
-    lines.push(format!("### FISH Dock 崩溃报告 · v{}", report["app"].as_str().unwrap_or("?")));
+    lines.push(format!("### Atoll 崩溃报告 · v{}", report["app"].as_str().unwrap_or("?")));
     lines.push(String::new());
     lines.push(format!("- 类型：{}", report["kind"].as_str().unwrap_or("?")));
     if let Some(code) = report["code"].as_str().filter(|s| !s.is_empty()) {
@@ -1119,7 +1119,7 @@ pub fn export_report_dialog(sh: &Shared, owner: isize) -> Result<Option<String>,
     let path = waiting.last().ok_or("没有待发送的崩溃报告")?;
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let dir = crate::identity_dialog::export_directory(sh.setting("identityExportDirectory").as_str())?;
-    let name = format!("FISH-Dock-crash-{}.txt", crate::now_ms());
+    let name = format!("Atoll-crash-{}.txt", crate::now_ms());
     save_report_with(&text, &dir, &name, |dir, name| crate::identity_dialog::save_text(owner, dir, name))
 }
 
@@ -1354,7 +1354,7 @@ mod tests {
             webview_action(2, 1, 0, false, false, Some(120_000)),
             WebviewAction { report: true, restart: false, reload: true }
         );
-        // 崩溃自测开关（FISH_DOCK_CRASH_TEST=webview）在正常运行时照常上报。
+        // 崩溃自测开关（ATOLL_CRASH_TEST=webview）在正常运行时照常上报。
         assert_eq!(
             webview_action(1, 2, 1, true, false, Some(120_000)),
             WebviewAction { report: true, restart: false, reload: true }
@@ -1411,15 +1411,15 @@ mod tests {
 
     #[test]
     fn hang_records_read() {
-        let dir = std::env::temp_dir().join(format!("fish-dock-hang-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("atoll-hang-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
-        let record = "seen=50000\nthread=12\nwindow=Tauri Window\nframe=ntdll.dll+0xa1b4\nframe=win32u.dll+0x1c\nframe=FISH-Dock.exe+0x4c1d\nframe=C:\\bad+0x1\n";
+        let record = "seen=50000\nthread=12\nwindow=Tauri Window\nframe=ntdll.dll+0xa1b4\nframe=win32u.dll+0x1c\nframe=Atoll.exe+0x4c1d\nframe=C:\\bad+0x1\n";
         // Closed by Windows' "not responding" box.
         std::fs::write(dir.join("hang-81.txt"), record).unwrap();
         let f = found_for(&dir, 81, Some(0xCFFF_FFFF), Some(1000), 61_000).unwrap();
         assert_eq!((f.kind, f.code.as_deref(), f.uptime), ("exit", Some("0xCFFFFFFF"), Some(60)));
-        assert_eq!(f.place.as_deref(), Some("FISH-Dock.exe+0x4c1d"));
-        assert_eq!(f.frames, vec!["ntdll.dll+0xa1b4", "win32u.dll+0x1c", "FISH-Dock.exe+0x4c1d"]);
+        assert_eq!(f.place.as_deref(), Some("Atoll.exe+0x4c1d"));
+        assert_eq!(f.frames, vec!["ntdll.dll+0xa1b4", "win32u.dll+0x1c", "Atoll.exe+0x4c1d"]);
         assert_eq!(f.detail.as_deref(), Some("hang: her main thread not answering, 16 s and more before she ended"));
         assert!(!dir.join("hang-81.txt").exists());
         // Ended by Task Manager while not answering: a hang's report too.
@@ -1463,7 +1463,7 @@ mod tests {
         held.join().unwrap();
         assert!(frames.len() >= 10, "{frames:?}");
 
-        let dir = std::env::temp_dir().join(format!("fish-dock-hang-report-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("atoll-hang-report-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let mut text = format!("seen=1000000\nthread={thread}\nwindow=Tauri Window\n");
         for frame in &frames {
@@ -1487,7 +1487,7 @@ mod tests {
     #[test]
     fn hung_threads_named() {
         assert_eq!(thread_said("Tauri Window"), "her main thread");
-        assert_eq!(thread_said("FISH-DockTaskbarHost"), "her taskbar's thread");
+        assert_eq!(thread_said("AtollTaskbarHost"), "her taskbar's thread");
         assert_eq!(thread_said(""), "a thread of hers");
         assert_eq!(thread_said("Odd/Class‹x›"), "a thread of hers (OddClassx)");
     }
@@ -1498,7 +1498,7 @@ mod tests {
     #[test]
     fn the_best_class_of_a_thread() {
         assert_eq!(super::win::rank("Tauri Window"), 2);
-        assert_eq!(super::win::rank("FISH-DockTaskbarHost"), 2);
+        assert_eq!(super::win::rank("AtollTaskbarHost"), 2);
         assert_eq!(super::win::rank("Chrome_WidgetWin_0"), 1);
         assert_eq!(super::win::rank("IME"), 0);
         assert_eq!(super::win::rank("MSCTFIME UI"), 0);
@@ -1511,7 +1511,7 @@ mod tests {
     // thread's windows and her taskbar's (shell.rs HangBack), no other.
     #[test]
     fn the_strips_threads() {
-        for class in ["Tauri Window", "Tao Thread Event Target", "tray_icon_app", "FISH-DockTaskbarHost", "WakuwakuTaskbarHost", "Shell_TrayWnd", "FISH-DockThumbs", "WakuwakuThumbs"] {
+        for class in ["Tauri Window", "Tao Thread Event Target", "tray_icon_app", "AtollTaskbarHost", "Shell_TrayWnd", "AtollThumbs"] {
             assert!(holds_the_strip(class), "{class}");
         }
         for class in ["", "IME", "MSCTFIME UI", "Chrome_WidgetWin_0", "Notepad"] {
@@ -1597,7 +1597,7 @@ mod tests {
     // 导出：最新一份待发报告（已脱敏）写成 .txt，路径返回；没有报告时明确报错。
     #[test]
     fn export_writes_the_redacted_report_to_a_txt() {
-        let dir = std::env::temp_dir().join(format!("fish-crash-export-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("atoll-crash-export-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let folder = super::folder(&dir);
         std::fs::create_dir_all(&folder).unwrap();
@@ -1614,13 +1614,13 @@ mod tests {
     #[test]
     fn export_creates_atomically_and_never_overwrites_existing_bytes() {
         let _guard = EXPORT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let base = std::env::temp_dir().join(format!("fish-crash-atomic-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("atoll-crash-atomic-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let chosen = base.join("FISH-Dock-crash.txt");
+        let chosen = base.join("Atoll-crash.txt");
         std::fs::write(&chosen, b"KEEP-ORIGINAL").unwrap();
         let text = "redacted report body";
-        let got = super::save_report_with(text, &base, "FISH-Dock-crash.txt", |_d, _n| Ok(Some(chosen.clone()))).unwrap().unwrap();
+        let got = super::save_report_with(text, &base, "Atoll-crash.txt", |_d, _n| Ok(Some(chosen.clone()))).unwrap().unwrap();
         assert_eq!(std::fs::read_to_string(&chosen).unwrap(), "KEEP-ORIGINAL", "已有文件必须一字不改");
         assert_ne!(std::path::Path::new(&got), chosen, "不得写进已有文件");
         assert_eq!(std::fs::read_to_string(&got).unwrap(), text);
@@ -1643,7 +1643,7 @@ mod tests {
     #[test]
     fn cancelling_the_chooser_writes_nothing_and_keeps_exported() {
         let _guard = EXPORT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let base = std::env::temp_dir().join(format!("fish-crash-cancel-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("atoll-crash-cancel-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         *super::EXPORTED.lock().unwrap() = Some("previous-path".into());
@@ -1659,7 +1659,7 @@ mod tests {
     #[test]
     fn a_failed_write_leaves_no_half_file_and_keeps_exported() {
         let _guard = EXPORT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let base = std::env::temp_dir().join(format!("fish-crash-fail-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("atoll-crash-fail-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         *super::EXPORTED.lock().unwrap() = Some("previous-path".into());
@@ -1676,7 +1676,7 @@ mod tests {
     // 默认导出（数据根 exports/）同样原子：已有同名文件不被覆盖，改写到后缀。
     #[test]
     fn the_default_export_also_never_overwrites() {
-        let dir = std::env::temp_dir().join(format!("fish-crash-default-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("atoll-crash-default-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let folder = super::folder(&dir);
         std::fs::create_dir_all(&folder).unwrap();

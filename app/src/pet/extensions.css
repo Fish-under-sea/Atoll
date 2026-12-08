@@ -277,7 +277,7 @@ body[data-dock-mode='glass'] .extension-frame { color-scheme: dark; }
 #island-settings .extension-card-actions .pbtn.hook:hover:not(:disabled) { background: var(--g2); }
 #island-settings .extension-card-actions .pbtn.hook[data-hook='none'] { border-color: transparent; color: var(--g5); cursor: default; }
 #island-settings .extension-card-actions .pbtn.hook[data-hook='none']:hover { background: transparent; }
-/* 目录条目的一行说明（OFM 的「此插件于 10 月 25 日暂停维护」）。 */
+/* 目录条目的一行说明（作者或维护状态提示）。 */
 #island-settings .extension-card .extension-note { color: var(--g4); font-size: 12px; }
 
 /* 插件下载进度弹窗（t29 的 DOM / t42 的样式）。与 settings.css 的确认弹窗

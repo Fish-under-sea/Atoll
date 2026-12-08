@@ -254,7 +254,7 @@ function serve(socket) {
         return socket.end()
       case 'ID':
         c.idOk = true
-        line('* ID ("name" "fake-imap" "vendor" "wakuwaku tests")')
+        line('* ID ("name" "fake-imap" "vendor" "atoll tests")')
         return line(`${tag} OK ID completed`)
       case 'LOGIN':
         return signIn(tag, str(rest[0]), str(rest[1]))

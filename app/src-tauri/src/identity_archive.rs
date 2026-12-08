@@ -31,10 +31,10 @@ fn counts(files: &BTreeMap<String, Vec<u8>>, full: bool) -> Result<(usize, Optio
     if let Some(eac) = document(files, "eac-user.json")? { if eac["token"].as_str().is_none_or(|s| s.is_empty() || s.len() > 1024 * 1024) { return Err("EAC 授权格式无效".into()); } }
     let mail_count = if full {
         let mail = document(files, "mail-accounts.json")?.ok_or("完整身份包缺少邮件账号快照")?;
-        if mail["format"] != "fish-dock/mail-accounts" || mail["version"] != 1 { return Err("邮件账号快照版本无效".into()); }
+        if mail["format"] != "atoll/mail-accounts" || mail["version"] != 1 { return Err("邮件账号快照版本无效".into()); }
         let mail = crate::mail_identity::validate(&mail["accounts"])?;
         let secrets = document(files, "mail-secrets.json")?.ok_or("完整身份包缺少邮件凭据快照")?;
-        if secrets["format"] != "fish-dock/mail-secrets" || secrets["version"] != 1 { return Err("邮件凭据快照版本无效".into()); }
+        if secrets["format"] != "atoll/mail-secrets" || secrets["version"] != 1 { return Err("邮件凭据快照版本无效".into()); }
         let entries = secrets["entries"].as_object().ok_or("邮件凭据映射格式无效")?;
         let ids: HashSet<&str> = mail.iter().map(|a| a["id"].as_str().unwrap()).collect();
         if entries.iter().any(|(id, secret)| !ids.contains(id.as_str()) || secret.as_str().is_none_or(|s| s.is_empty() || s.len() > 16384)) { return Err("邮件凭据包含无效或未关联的账号".into()); }
@@ -47,7 +47,7 @@ fn counts(files: &BTreeMap<String, Vec<u8>>, full: bool) -> Result<(usize, Optio
     Ok((accounts.len(), mail_count, missing))
 }
 fn manifest(files: &BTreeMap<String, Vec<u8>>, format: &str, missing: usize) -> Value {
-    json!({"format":format,"version":1,"product":"FISH Dock","exportedAtUnixMs":crate::now_ms(),"encrypted":false,"missingCredentialCount":missing,"files":files.iter().map(|(name,bytes)|json!({"path":name,"bytes":bytes.len(),"sha256":sha(bytes)})).collect::<Vec<_>>()})
+    json!({"format":format,"version":1,"product":"Atoll","exportedAtUnixMs":crate::now_ms(),"encrypted":false,"missingCredentialCount":missing,"files":files.iter().map(|(name,bytes)|json!({"path":name,"bytes":bytes.len(),"sha256":sha(bytes)})).collect::<Vec<_>>()})
 }
 pub fn export(root: &Path) -> Result<Archive, String> {
     if let Some(namespace) = crate::storage_context::Namespace::existing(root)? {
@@ -62,16 +62,16 @@ pub fn export(root: &Path) -> Result<Archive, String> {
         if let Some(bytes) = crate::identity_store::read_optional(&root.join(name))? { files.insert((*name).into(), bytes); }
     }
     let secrets = crate::mail_secrets::snapshot(root)?;
-    files.insert("mail-secrets.json".into(), encoded(&json!({"format":"fish-dock/mail-secrets","version":1,"entries":secrets}))?);
+    files.insert("mail-secrets.json".into(), encoded(&json!({"format":"atoll/mail-secrets","version":1,"entries":secrets}))?);
     let (_, _, missing) = counts(&files, true)?;
-    files.insert("manifest.json".into(), encoded(&manifest(&files, "fish-dock/identity-backup", missing))?);
+    files.insert("manifest.json".into(), encoded(&manifest(&files, "atoll/identity-backup", missing))?);
     Ok(Archive { bytes: zip(&files)?, missing })
 }
 pub fn inspect(bytes: &[u8]) -> Result<Preview, String> {
     let files = unzip(bytes)?;
     let manifest = document(&files, "manifest.json")?.ok_or("备份缺少清单")?;
     let format = manifest["format"].as_str().ok_or("备份格式标识无效")?;
-    let full = match format { "fish-dock/identity-backup" => true, other if crate::legacy_ofm::is_legacy_format(other) => false, _ => return Err("不支持的身份备份格式".into()) };
+    let full = match format { "atoll/identity-backup" => true, other if crate::legacy_ofm::is_legacy_format(other) => false, _ => return Err("不支持的身份备份格式".into()) };
     if manifest["version"] != 1 || manifest["encrypted"] != false { return Err("不支持的身份备份版本或加密格式".into()); }
     if !files.contains_key("README.md") && !files.contains_key("README.txt") { return Err("备份缺少说明文件".into()); }
     if !full && files.values().map(Vec::len).sum::<usize>() > FILE_LIMIT { return Err("旧 OFM 包超过 16 MiB".into()); }
@@ -95,13 +95,13 @@ pub fn inspect_for(root: &Path, bytes: &[u8]) -> Result<Preview, String> {
         ["credentials", "roster", "keys", "config"].contains(&category) && (relative == "README.md" || namespace.file(category, relative).is_ok())
     })?;
     let meta = document(&files, "manifest.json")?.ok_or("备份缺少清单")?;
-    if meta["format"] == "fish-dock/plugin-backup" {
+    if meta["format"] == "atoll/plugin-backup" {
         let changes = crate::storage_archive::inspect(&namespace, bytes)?;
         let roster = document(&files, "roster/mail-accounts.json")?;
         let mail = roster.as_ref().map(|v| crate::mail_identity::validate(&v["accounts"])).transpose()?;
         let secrets = document(&files, "credentials/mail-secrets.json")?;
         let missing = mail.as_ref().map(|accounts| accounts.iter().filter(|a| a["id"].as_str().is_some_and(|id| secrets.as_ref().and_then(|s| s["entries"].get(id)).is_none())).count()).unwrap_or(0);
-        return Ok(Preview { format: "fish-dock/plugin-backup".into(), legacy_accounts: 0, mail_accounts: mail.map(|a| a.len()), missing, files, classified_changes: Some(changes) });
+        return Ok(Preview { format: "atoll/plugin-backup".into(), legacy_accounts: 0, mail_accounts: mail.map(|a| a.len()), missing, files, classified_changes: Some(changes) });
     }
     let mut preview = inspect(bytes)?;
     if namespace.identity().plugin_id == "host" {
@@ -215,7 +215,7 @@ mod tests {
     fn root() -> std::path::PathBuf {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!("fish-dock-archive-{}-{}-{next}", std::process::id(), crate::now_ms()));
+        let p = std::env::temp_dir().join(format!("atoll-archive-{}-{}-{next}", std::process::id(), crate::now_ms()));
         fs::create_dir(&p).unwrap(); p
     }
     fn account() -> Value { json!({"id":"fixture-mail","address":"fixture@example.test","host":"imap.example.test","port":993,"security":"ssl","username":"fixture@example.test","on":false,"smtp":null,"name":"合成邮件"}) }
@@ -231,7 +231,7 @@ mod tests {
         crate::mail_identity::initialize(&root, &json!([account()]), |_| Ok(Some("fixture-password".into()))).unwrap();
         let archive = export(&root).unwrap();
         let parsed = inspect(&archive.bytes).unwrap();
-        assert_eq!(parsed.format, "fish-dock/identity-backup");
+        assert_eq!(parsed.format, "atoll/identity-backup");
         assert_eq!(parsed.legacy_accounts, 1);
         assert_eq!(parsed.mail_accounts, Some(1));
         assert!(parsed.files.contains_key("README.md"));
@@ -255,7 +255,7 @@ mod tests {
             ("channel-pack/state.json".into(), br#"{"accounts":[]}"#.to_vec()),
             ("channel-credentials.json".into(), br#"{}"#.to_vec()),
         ]);
-        files.insert("manifest.json".into(), encoded(&manifest(&files,"fish-dock/ofm-backup",0)).unwrap());
+        files.insert("manifest.json".into(), encoded(&manifest(&files,"atoll/ofm-backup",0)).unwrap());
         let preview = inspect(&zip(&files).unwrap()).unwrap();
         assert_eq!(preview.mail_accounts,None);
         let changes = preview.changes().unwrap();
@@ -284,7 +284,7 @@ mod tests {
         corrupt[30+"README.md".len()]^=1;
         assert!(unzip(&corrupt).is_err());
         let mut listed=BTreeMap::from([("README.md".into(),b"original".to_vec())]);
-        listed.insert("manifest.json".into(),encoded(&manifest(&listed,"fish-dock/ofm-backup",0)).unwrap());
+        listed.insert("manifest.json".into(),encoded(&manifest(&listed,"atoll/ofm-backup",0)).unwrap());
         listed.insert("README.md".into(),b"modified".to_vec());
         assert!(inspect(&zip(&listed).unwrap()).err().unwrap().contains("SHA-256"));
     }

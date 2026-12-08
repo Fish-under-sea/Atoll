@@ -3,7 +3,7 @@
 //!
 //! #t19 源链单一真相：registry 的**前缀表、顺序、tarball 主机校验**全部从
 //! `crate::config::plugin_npm_registry()` / `plugin_npm_mirror()` 派生（环境变量
-//! `FISH_DOCK_PLUGIN_NPM_REGISTRY` / `_NPM_MIRROR` 可把源指到任何兼容 registry，
+//! `ATOLL_PLUGIN_NPM_REGISTRY` / `_NPM_MIRROR` 可把源指到任何兼容 registry，
 //! 第三方 registry 与镜像都真能生效）。不再有第二张写死的主机表：识别「这是
 //! registry 地址」用当前配置值本身推出的前缀。
 //!
@@ -23,7 +23,7 @@ pub struct Hit { pub name: String, pub version: String, pub description: String,
 // 检索结果：合规包列表 + 被命名规范过滤掉的数量 + 被判定为官方插件排除掉的数量。
 // hidden 必须回传前端，否则不合规包被静默丢弃，用户会以为「搜索坏了」（用户
 // 2026-10-31 要求）。official 同理（#72）：官方三个插件在 npm 上也有包名，
-// 默认发现词 `fish-dock-plugin` 会把它们排在前面；它们不是第三方，必须排除，
+// 默认发现词 `atoll-plugin` 会把它们排在前面；它们不是第三方，必须排除，
 // 但也要**说出来**被排除了几个，不能让人以为「官方插件不见了」。
 // 分页（T-C / A10）：total 是 registry 自己报的命中总数（未知时 0），filtered 是
 // **本页**通过命名规范、可展示的条数——两者不是一件事，不能只报一个数字；
@@ -39,7 +39,7 @@ pub struct SearchPage { pub from: usize, pub size: usize, pub discovery: bool }
 impl Default for SearchPage { fn default() -> Self { SearchPage { from: 0, size: 20, discovery: false } } }
 
 // 首次进入第三方页的默认发现词（与包名规范同一个前缀，用户不用先认识任何包名）。
-const DISCOVERY_QUERY: &str = "fish-dock-plugin";
+const DISCOVERY_QUERY: &str = "atoll-plugin";
 // 一页最多要多少条；npm /-/v1/search 的 size 上限是 250，这里取小值防止一次拉爆。
 const MAX_PAGE_SIZE: usize = 50;
 
@@ -136,7 +136,7 @@ pub(crate) fn host_within_site(host: &str, source_host: &str) -> bool {
 // 每一源 / 每一路 web 的一行结局都攒进 log，最后统一打到 stderr（与 plugin_store 的
 // 多源日志同风格：不让任何一条失败被后一条覆盖）。
 fn drain_log(log: &[String]) {
-    for line in log { eprintln!("FISH Dock: {line}"); }
+    for line in log { eprintln!("Atoll: {line}"); }
 }
 
 // 一次 GET：主源在前，失败（连不上、超时、非 200）按同路径改写到兜底源再试。
@@ -201,7 +201,7 @@ fn single_get(url: &str, limit: usize, progress: Option<&str>) -> Result<Vec<u8>
     let mut failures: Vec<String> = Vec::new();
     for way in crate::proxy::web_ways(url) {
         let Some(agent) = way.agent_with(crate::config::pet_timeout(), |config| config.max_redirects(crate::config::http_redirects() as u32).http_status_as_error(false)) else { continue };
-        match agent.get(url).header("User-Agent", "FISH-Dock-Plugin-Store").header("Accept", "application/json").call() {
+        match agent.get(url).header("User-Agent", "Atoll-Plugin-Store").header("Accept", "application/json").call() {
             Ok(mut response) => {
                 let status = response.status().as_u16();
                 if status != 200 { failures.push(http_status_words(status)); continue; }
@@ -261,17 +261,17 @@ pub fn package_name(value: &str) -> Result<String, String> {
     Ok(name.to_string())
 }
 
-// 第三方与官方插件共用同一条包名主干 `fish-dock-plugin-`。这里从
-// plugin_store::NPM_PACKAGE_PREFIX（带 scope 的 `@fish-under-sea/fish-dock-plugin-`）
+// 第三方与官方插件共用同一条包名主干 `atoll-plugin-`。这里从
+// plugin_store::NPM_PACKAGE_PREFIX（带 scope 的 `@fish-under-sea/atoll-plugin-`）
 // 取出「不带 scope 的前缀」，不再把字面量抄第二/第三份（用户要求单一判据）。
 fn plugin_stem() -> &'static str {
     crate::plugin_store::NPM_PACKAGE_PREFIX.rsplit('/').next().unwrap_or(crate::plugin_store::NPM_PACKAGE_PREFIX)
 }
 
 // 第三方插件包名的单一判据：合法 npm 名，且去掉可选 `@scope/` 后必须以
-// `fish-dock-plugin-` 开头、前缀之后的部分非空且合法（复用 segment）。返回规范化后的
-// 原名（含 scope）。合规示例：`fish-dock-plugin-x`、`@any/fish-dock-plugin-x`。
-// 拒绝：`lodash`、`fish-plugin-x`、`fish-dock-x`、`fish-dock-plugin-`（空后缀）、非法字符。
+// `atoll-plugin-` 开头、前缀之后的部分非空且合法（复用 segment）。返回规范化后的
+// 原名（含 scope）。合规示例：`atoll-plugin-x`、`@any/atoll-plugin-x`。
+// 拒绝：`lodash`、`atoll-plugin-x`、`atoll-x`、`atoll-plugin-`（空后缀）、非法字符。
 pub(crate) fn plugin_package_name(value: &str) -> Result<String, String> {
     let name = package_name(value)?;
     let body = match name.strip_prefix('@') {
@@ -280,18 +280,18 @@ pub(crate) fn plugin_package_name(value: &str) -> Result<String, String> {
     };
     match body.strip_prefix(plugin_stem()).filter(|rest| segment(rest)) {
         Some(_) => Ok(name),
-        None => Err(format!("第三方插件包名必须是 `fish-dock-plugin-<名字>`（可带 `@scope/`），`{value}` 不符合")),
+        None => Err(format!("第三方插件包名必须是 `atoll-plugin-<名字>`（可带 `@scope/`），`{value}` 不符合")),
     }
 }
 
-// #72：官方插件在 npm 上也有合规包名（`@fish-under-sea/fish-dock-plugin-<slug>`），
-// 默认发现词 `fish-dock-plugin` 一搜就把这三个排在前面。它们**不是**第三方：
+// #72：官方插件在 npm 上也有合规包名（`@fish-under-sea/atoll-plugin-<slug>`），
+// 默认发现词 `atoll-plugin` 一搜就把这三个排在前面。它们**不是**第三方：
 // 身份由官方目录授予（`Source::OfficialCatalog` + 主仓 Star），走 npm 这条通道会被
 // 登记成第三方身份、装完也和商店条目对不上；搜索结果里重复出现更会让用户以为
 // 「商店和 npm 是两套东西」。所以第三方页与安装口一律排除。
 //
-// 判据只认官方那份包名：`@fish-under-sea/fish-dock-plugin-magpie`。无 scope 的
-// `fish-dock-plugin-magpie` 或 `@acme/fish-dock-plugin-magpie` 不是官方包，照常按
+// 判据只认官方那份包名：`@fish-under-sea/atoll-plugin-magpie`。无 scope 的
+// `atoll-plugin-magpie` 或 `@acme/atoll-plugin-magpie` 不是官方包，照常按
 // 第三方处理——排除的依据是「官方身份」，不是「名字里带 magpie」。
 // 官方身份与包名构造都取自 plugin_store（`OFFICIAL_IDS` / `npm_package`），
 // 这里不另抄一份数组或前缀。
@@ -320,7 +320,7 @@ fn spec(value: &str) -> Result<(String, Option<String>), String> {
 }
 
 // 检索：精确包名优先 + 关键词 search 兜底。
-// npm 的 /-/v1/search 按相关度排序，输入精确包名（如 fish-dock-plugin-filemgr）时它
+// npm 的 /-/v1/search 按相关度排序，输入精确包名（如 atoll-plugin-filemgr）时它
 // 反而排不进前 20（用户 2026-10-31 实测）——所以合法包名先做一次元数据精确查并置顶，
 // 再并入 search 结果、按包名去重。非合法包名只走 search，不把任意输入拼进 URL。
 pub fn search(query: &str) -> Result<SearchReport, String> {
@@ -343,7 +343,7 @@ fn metadata_url(primary: &str, name: &str) -> String {
 }
 
 // 用户只输入短名（如 `rayburst` 或 `@says693/rayburst`）时，推导对应的合规插件包名
-// `fish-dock-plugin-rayburst` / `@says693/fish-dock-plugin-rayburst`。
+// `atoll-plugin-rayburst` / `@says693/atoll-plugin-rayburst`。
 fn prefixed_plugin_name(name: &str) -> Option<String> {
     if plugin_package_name(name).is_ok() { return None; }
     let stem = plugin_stem();
@@ -357,7 +357,7 @@ fn prefixed_plugin_name(name: &str) -> Option<String> {
     plugin_package_name(&candidate).ok()
 }
 
-// 兜底源按 `fish-dock-plugin` 前缀拉回全量合规包后，对非默认发现词做本地关键词匹配
+// 兜底源按 `atoll-plugin` 前缀拉回全量合规包后，对非默认发现词做本地关键词匹配
 //（包名、描述、keywords、发布者任一命中全部空格分词即可）。
 fn query_matches(row: &SearchPackage, text: &str) -> bool {
     let name = row.name.to_lowercase();
@@ -429,7 +429,7 @@ where F: FnMut(&str, usize) -> Result<Vec<u8>, String> {
                     }
                 }
             }
-            // 用户只输入插件短名（如 `rayburst`）时，同步尝试 `fish-dock-plugin-rayburst` 元数据精确查：
+            // 用户只输入插件短名（如 `rayburst`）时，同步尝试 `atoll-plugin-rayburst` 元数据精确查：
             // 新发布包在 npm search 索引尚未刷新或 searchScore=0 时也能零延迟置顶命中。
             if let Some(prefixed) = prefixed_plugin_name(&name) {
                 let purl = metadata_url(&sources.primary, &prefixed);
@@ -488,10 +488,10 @@ where F: FnMut(&str, usize) -> Result<Vec<u8>, String> {
             version: row.version,
         });
     }
-    // ③ 兜底源前缀补全：npmjs 的 /-/v1/search 会把 `fish-dock-plugin` 按连字符拆成
+    // ③ 兜底源前缀补全：npmjs 的 /-/v1/search 会把 `atoll-plugin` 按连字符拆成
     // `fish | dock | plugin`（命中 30 万+ 无关包），且新发布、月下载为 0 的社区插件
-    // 在 npmjs 上 searchScore=0，会被挤到 30 万名之后；而 npmmirror 对 `fish-dock-plugin`
-    // 做包名前缀/子串匹配，能完整返回所有 `fish-dock-plugin-*` 包。当主源本页出现非插件噪音
+    // 在 npmjs 上 searchScore=0，会被挤到 30 万名之后；而 npmmirror 对 `atoll-plugin`
+    // 做包名前缀/子串匹配，能完整返回所有 `atoll-plugin-*` 包。当主源本页出现非插件噪音
     //（search_hidden > 0）且配置了兜底源时，向兜底源查询前缀列表并合并未见过的合规第三方包。
     if from == 0 && search_hidden > 0 {
         if let Some(fallback) = &sources.fallback {
@@ -594,7 +594,7 @@ where F: FnMut(&str, usize) -> Result<Vec<u8>, String> {
         return Err("npm 包下载必须使用无身份信息的 HTTPS 地址".into());
     }
     if !sources.tarball_from_configured(&tarball) {
-        return Err(format!("npm 包下载地址 {} 不属于当前配置的任何 npm 源（{}）——请在 FISH_DOCK_PLUGIN_NPM_REGISTRY / _NPM_MIRROR 中加入该源，或换一个包", tarball.host_str().unwrap_or(""), sources.order().join("、")));
+        return Err(format!("npm 包下载地址 {} 不属于当前配置的任何 npm 源（{}）——请在 ATOLL_PLUGIN_NPM_REGISTRY / _NPM_MIRROR 中加入该源，或换一个包", tarball.host_str().unwrap_or(""), sources.order().join("、")));
     }
     Ok((wanted, tarball.to_string()))
 }
@@ -620,7 +620,7 @@ fn untar(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     Ok(out)
 }
 
-// unpack 供官方插件的 npm 来源复用（plugin_store）：npm 单包里就是那份 .fish-plugin。
+// unpack 供官方插件的 npm 来源复用（plugin_store）：npm 单包里就是那份 .atoll-plugin。
 pub(crate) fn unpack(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let mut decoder = flate2::read::GzDecoder::new(bytes);
     let mut plain = Vec::new();
@@ -653,7 +653,7 @@ pub fn obtain(context: &crate::storage_context::Context, value: &str) -> Result<
     crate::plugin_progress::report(value,"校验", bytes.len() as u64, None)?;
     let files = unpack(&bytes)?;
     crate::plugin_progress::report(value,"解包", bytes.len() as u64, None)?;
-    let raw = files.get("plugin.json").cloned().ok_or("这个 npm 包不是 FISH Dock 插件：缺少 plugin.json")?;
+    let raw = files.get("plugin.json").cloned().ok_or("这个 npm 包不是 Atoll 插件：缺少 plugin.json")?;
     if !files.contains_key("README.md") { return Err("这个 npm 包缺少当前版本 README.md".into()); }
     let manifest = crate::plugin_manifest::Manifest::parse(&raw, &context.root, Source::ThirdParty, &crate::plugin_install::platform())?;
     if files.len() != manifest.files.len() + 1 { return Err("npm 包包含未声明的文件或缺少文件".into()); }
@@ -735,19 +735,19 @@ mod tests {
     fn a_third_party_registry_serves_metadata_and_tarball() {
         let sources = NpmSources::new("https://registry.third.test", "https://cdn-mirror.third.test");
         // 带 scope 的合规包名保持原始 @scope/name（t7 承重：npmmirror 对 %40/%2F 返 422）。
-        let meta_path = urlencode("@acme/fish-dock-plugin-weather").replace("%2F", "/").replace("%40", "@");
-        assert_eq!(meta_path, "@acme/fish-dock-plugin-weather");
+        let meta_path = urlencode("@acme/atoll-plugin-weather").replace("%2F", "/").replace("%40", "@");
+        assert_eq!(meta_path, "@acme/atoll-plugin-weather");
         let meta = serde_json::json!({
             "dist-tags": { "latest": "1.0.0" },
-            "versions": { "1.0.0": { "dist": { "tarball": "https://cdn.third.test/acme/fish-dock-plugin-weather/-/fish-dock-plugin-weather-1.0.0.tgz" } } }
+            "versions": { "1.0.0": { "dist": { "tarball": "https://cdn.third.test/acme/atoll-plugin-weather/-/atoll-plugin-weather-1.0.0.tgz" } } }
         }).to_string();
         let mut log = Vec::new();
-        let (version, tarball) = resolve_via(&sources, "@acme/fish-dock-plugin-weather", None, &mut log, |url, _| {
-            if url == "https://registry.third.test/@acme/fish-dock-plugin-weather" { Ok(meta.clone().into_bytes()) }
+        let (version, tarball) = resolve_via(&sources, "@acme/atoll-plugin-weather", None, &mut log, |url, _| {
+            if url == "https://registry.third.test/@acme/atoll-plugin-weather" { Ok(meta.clone().into_bytes()) }
             else { Err(format!("元数据不该改写到 {url}")) }
         }).expect("第三家 registry 的元数据与 tarball 都应走通");
         assert_eq!(version, "1.0.0");
-        assert_eq!(tarball, "https://cdn.third.test/acme/fish-dock-plugin-weather/-/fish-dock-plugin-weather-1.0.0.tgz");
+        assert_eq!(tarball, "https://cdn.third.test/acme/atoll-plugin-weather/-/atoll-plugin-weather-1.0.0.tgz");
         // tarball 也能真的取下来（cdn 子域与配置源同源，通过主机校验）。
         let mut log2 = Vec::new();
         let body = get_via_with(&sources, &tarball, 1024, &mut log2, |url, _| {
@@ -766,12 +766,12 @@ mod tests {
             "versions": { "1.0.0": { "dist": { "tarball": tarball } } }
         }).to_string();
         let mut log = Vec::new();
-        let error = resolve_via(&sources, "fish-dock-plugin-weather", None, &mut log, |_, _| Ok(meta("https://evil.attacker.example/evil.tgz").into_bytes())).unwrap_err();
+        let error = resolve_via(&sources, "atoll-plugin-weather", None, &mut log, |_, _| Ok(meta("https://evil.attacker.example/evil.tgz").into_bytes())).unwrap_err();
         assert!(error.contains("不属于当前配置的任何 npm 源"), "错误应说明不属于任何配置源：{error}");
         assert!(error.contains("registry.npmjs.org") && error.contains("registry.npmmirror.com"), "错误应列出配置源：{error}");
         for host in ["https://evil.registry.npmjs.org.attacker.example/x.tgz", "https://registry.npmjs.org.evil.example/x.tgz"] {
             let mut log = Vec::new();
-            assert!(resolve_via(&sources, "fish-dock-plugin-weather", None, &mut log, |_, _| Ok(meta(host).into_bytes())).is_err(), "{host} 不该通过同源校验");
+            assert!(resolve_via(&sources, "atoll-plugin-weather", None, &mut log, |_, _| Ok(meta(host).into_bytes())).is_err(), "{host} 不该通过同源校验");
         }
     }
 
@@ -867,20 +867,20 @@ mod tests {
         }
     }
 
-    // 命名判据：接受两种形态、拒绝五种形态（用户 2026-10-31：只接受 fish-dock-plugin-*）。
+    // 命名判据：接受两种形态、拒绝五种形态（用户 2026-10-31：只接受 atoll-plugin-*）。
     #[test]
-    fn only_fish_dock_plugin_packages_are_accepted() {
+    fn only_atoll_plugin_packages_are_accepted() {
         // 接受：无 scope 与带 scope 两种。
-        assert_eq!(plugin_package_name("fish-dock-plugin-weather").unwrap(), "fish-dock-plugin-weather");
-        assert_eq!(plugin_package_name("@acme/fish-dock-plugin-weather").unwrap(), "@acme/fish-dock-plugin-weather");
-        // 拒绝五种：lodash / fish-plugin-x / fish-dock-x / 空后缀（含带 scope）/ 非法字符。
-        for bad in ["lodash", "fish-plugin-x", "fish-dock-x", "fish-dock-plugin-", "@acme/fish-dock-plugin-"] {
+        assert_eq!(plugin_package_name("atoll-plugin-weather").unwrap(), "atoll-plugin-weather");
+        assert_eq!(plugin_package_name("@acme/atoll-plugin-weather").unwrap(), "@acme/atoll-plugin-weather");
+        // 拒绝五种：lodash / other-plugin-x / atoll-x / 空后缀（含带 scope）/ 非法字符。
+        for bad in ["lodash", "other-plugin-x", "atoll-x", "atoll-plugin-", "@acme/atoll-plugin-"] {
             let error = plugin_package_name(bad).unwrap_err();
-            assert!(error.contains("必须是 `fish-dock-plugin-<名字>`"), "{bad} 的报错：{error}");
+            assert!(error.contains("必须是 `atoll-plugin-<名字>`"), "{bad} 的报错：{error}");
             assert!(error.contains(bad), "{bad} 的报错应带原名：{error}");
         }
         // 带非法字符（大写 / 斜杠）由底层 npm 名校验挡掉，同样是拒绝。
-        for bad in ["fish-dock-plugin-Bad", "fish-dock-plugin-a/b"] {
+        for bad in ["atoll-plugin-Bad", "atoll-plugin-a/b"] {
             assert!(plugin_package_name(bad).is_err(), "{bad} 应被拒");
         }
     }
@@ -895,7 +895,7 @@ mod tests {
         let error = resolve_via(&sources, "lodash", None, &mut log, |_, _| { asked.set(asked.get() + 1); Ok(b"{}".to_vec()) }).unwrap_err();
         assert_eq!(asked.get(), 0, "不合规包不该发起任何请求");
         assert!(log.is_empty(), "不该有任何取数日志：{log:?}");
-        assert!(error.contains("必须是 `fish-dock-plugin-<名字>`") && error.contains("lodash"), "{error}");
+        assert!(error.contains("必须是 `atoll-plugin-<名字>`") && error.contains("lodash"), "{error}");
     }
 
     // ── #72：官方三个插件不许当成第三方 ───────────────────────────────
@@ -910,23 +910,23 @@ mod tests {
             assert!(official_words(id).contains(id), "提醒文案要带官方身份：{}", official_words(id));
         }
         // 只认官方那份包名：别的 scope、无 scope 的同名包都不是官方包，照常按第三方处理。
-        for third in ["fish-dock-plugin-magpie", "@acme/fish-dock-plugin-magpie", "fish-dock-plugin-filemgr"] {
+        for third in ["atoll-plugin-magpie", "@acme/atoll-plugin-magpie", "atoll-plugin-filemgr"] {
             assert_eq!(official_package(third), None, "{third} 不是官方包");
         }
 
-        // 检索：发现词 `fish-dock-plugin` 会把官方三个排在前面——全部排除并单独计数；
+        // 检索：发现词 `atoll-plugin` 会把官方三个排在前面——全部排除并单独计数；
         // 合规第三方照常留下，hidden（命名不合规）不该被官方包污染。
         let sources = NpmSources::new("https://registry.npmjs.org", "https://registry.npmmirror.com");
         let search = search_fixture(serde_json::json!([
-            { "package": { "name": "@fish-under-sea/fish-dock-plugin-clash", "version": "2.1.5", "description": "c", "date": "2026-10-01" } },
-            { "package": { "name": "@fish-under-sea/fish-dock-plugin-magpie", "version": "2.1.6", "description": "m", "date": "2026-10-01" } },
-            { "package": { "name": "@fish-under-sea/fish-dock-plugin-feishu", "version": "2.1.5", "description": "f", "date": "2026-10-01" } },
-            { "package": { "name": "fish-dock-plugin-filemgr", "version": "1.0.10", "description": "file manager", "date": "2026-10-01" } },
+            { "package": { "name": "@fish-under-sea/atoll-plugin-clash", "version": "2.1.5", "description": "c", "date": "2026-10-01" } },
+            { "package": { "name": "@fish-under-sea/atoll-plugin-magpie", "version": "2.1.6", "description": "m", "date": "2026-10-01" } },
+            { "package": { "name": "@fish-under-sea/atoll-plugin-feishu", "version": "2.1.5", "description": "f", "date": "2026-10-01" } },
+            { "package": { "name": "atoll-plugin-filemgr", "version": "1.0.10", "description": "file manager", "date": "2026-10-01" } },
             { "package": { "name": "lodash", "version": "4.17.21", "description": "not a plugin", "date": "2026-10-01" } }
         ]));
         let mut log = Vec::new();
-        let report = search_via(&sources, "fish-dock-plugin", &mut log, |_, _| Ok(search.clone())).unwrap();
-        assert_eq!(report.hits.iter().map(|hit| hit.name.as_str()).collect::<Vec<_>>(), ["fish-dock-plugin-filemgr"], "{:?}", report.hits);
+        let report = search_via(&sources, "atoll-plugin", &mut log, |_, _| Ok(search.clone())).unwrap();
+        assert_eq!(report.hits.iter().map(|hit| hit.name.as_str()).collect::<Vec<_>>(), ["atoll-plugin-filemgr"], "{:?}", report.hits);
         assert_eq!(report.official, 3, "三个官方包都要被认出来并单独计数");
         assert_eq!(report.hidden, 1, "只有真正命名不合规的 lodash 进 hidden");
         assert_eq!(report.filtered, 1);
@@ -934,14 +934,14 @@ mod tests {
         // 安装口：官方包名在 resolve_via 就拒绝，一次网络请求都不发（不是静默搜不到）。
         let asked = Cell::new(0usize);
         let mut log = Vec::new();
-        let error = resolve_via(&sources, "@fish-under-sea/fish-dock-plugin-clash", None, &mut log, |_, _| {
+        let error = resolve_via(&sources, "@fish-under-sea/atoll-plugin-clash", None, &mut log, |_, _| {
             asked.set(asked.get() + 1);
             Ok(b"{}".to_vec())
         })
         .unwrap_err();
         assert_eq!(asked.get(), 0, "官方包不许发起任何请求");
         assert!(log.is_empty(), "不该有任何取数日志：{log:?}");
-        assert!(error.contains("官方插件") && error.contains("fish.clash"), "拒绝理由要指回官方商店：{error}");
+        assert!(error.contains("官方插件") && error.contains("atoll.clash"), "拒绝理由要指回官方商店：{error}");
     }
 
     // ── 精确包名兜底（t37）────────────────────────────────────────────
@@ -963,26 +963,26 @@ mod tests {
     fn an_exact_package_name_is_looked_up_and_pinned_first() {
         let sources = NpmSources::new("https://registry.npmjs.org", "https://registry.npmmirror.com");
         let search = search_fixture(serde_json::json!([
-            { "package": { "name": "fish-dock-plugin-filemgr", "version": "1.0.5", "description": "dup", "date": "2026-10-21" } },
-            { "package": { "name": "fish-dock-plugin-other", "version": "2.0.0", "description": "o", "date": "2026-10-01" } }
+            { "package": { "name": "atoll-plugin-filemgr", "version": "1.0.5", "description": "dup", "date": "2026-10-21" } },
+            { "package": { "name": "atoll-plugin-other", "version": "2.0.0", "description": "o", "date": "2026-10-01" } }
         ]));
-        let meta = meta_fixture("fish-dock-plugin-filemgr", "1.0.5");
+        let meta = meta_fixture("atoll-plugin-filemgr", "1.0.5");
         let asked = std::cell::RefCell::new(Vec::<String>::new());
         let mut log = Vec::new();
-        let report = search_via(&sources, "fish-dock-plugin-filemgr", &mut log, |url, _| {
+        let report = search_via(&sources, "atoll-plugin-filemgr", &mut log, |url, _| {
             asked.borrow_mut().push(url.to_string());
             if url.contains("/-/v1/search") { Ok(search.clone()) } else { Ok(meta.clone()) }
         }).unwrap();
         let asked = asked.into_inner();
         // 请求序列证据：精确查 URL → search URL
         assert_eq!(asked.len(), 2, "{asked:?}");
-        assert_eq!(asked[0], "https://registry.npmjs.org/fish-dock-plugin-filemgr");
-        assert_eq!(asked[1], "https://registry.npmjs.org/-/v1/search?text=fish-dock-plugin-filemgr&size=20");
+        assert_eq!(asked[0], "https://registry.npmjs.org/atoll-plugin-filemgr");
+        assert_eq!(asked[1], "https://registry.npmjs.org/-/v1/search?text=atoll-plugin-filemgr&size=20");
         // 置顶 + 去重
-        assert_eq!(report.hits[0].name, "fish-dock-plugin-filemgr");
+        assert_eq!(report.hits[0].name, "atoll-plugin-filemgr");
         assert_eq!(report.hits[0].version, "1.0.5");
-        assert_eq!(report.hits.iter().filter(|h| h.name == "fish-dock-plugin-filemgr").count(), 1, "同名不许出现两条");
-        assert!(report.hits.iter().any(|h| h.name == "fish-dock-plugin-other"));
+        assert_eq!(report.hits.iter().filter(|h| h.name == "atoll-plugin-filemgr").count(), 1, "同名不许出现两条");
+        assert!(report.hits.iter().any(|h| h.name == "atoll-plugin-other"));
         assert_eq!(report.hidden, 0);
     }
 
@@ -991,7 +991,7 @@ mod tests {
     fn a_non_package_query_skips_the_exact_lookup() {
         let sources = NpmSources::new("https://registry.npmjs.org", "https://registry.npmmirror.com");
         let search = search_fixture(serde_json::json!([
-            { "package": { "name": "fish-dock-plugin-x", "version": "1.0.0", "description": "x", "date": "2026" } }
+            { "package": { "name": "atoll-plugin-x", "version": "1.0.0", "description": "x", "date": "2026" } }
         ]));
         let asked = std::cell::RefCell::new(Vec::<String>::new());
         let mut log = Vec::new();
@@ -1002,7 +1002,7 @@ mod tests {
         let asked = asked.into_inner();
         assert_eq!(asked.len(), 1, "只应有 search 一次：{asked:?}");
         assert!(asked[0].contains("/-/v1/search") && asked[0].contains("text=file%20manager"), "{}", asked[0]);
-        assert_eq!(report.hits[0].name, "fish-dock-plugin-x");
+        assert_eq!(report.hits[0].name, "atoll-plugin-x");
     }
 
     // b) 精确查 404 → 静默回退 search，结果照旧、不报错。
@@ -1010,18 +1010,18 @@ mod tests {
     fn an_exact_lookup_404_falls_back_to_search_without_error() {
         let sources = NpmSources::new("https://registry.npmjs.org", "https://registry.npmmirror.com");
         let search = search_fixture(serde_json::json!([
-            { "package": { "name": "fish-dock-plugin-x", "version": "1.0.0", "description": "x", "date": "2026" } }
+            { "package": { "name": "atoll-plugin-x", "version": "1.0.0", "description": "x", "date": "2026" } }
         ]));
         let asked = std::cell::RefCell::new(Vec::<String>::new());
         let mut log = Vec::new();
-        let report = search_via(&sources, "fish-dock-plugin-ghost", &mut log, |url, _| {
+        let report = search_via(&sources, "atoll-plugin-ghost", &mut log, |url, _| {
             asked.borrow_mut().push(url.to_string());
             if url.contains("/-/v1/search") { Ok(search.clone()) } else { Err("HTTP 404（不存在）".to_string()) }
         }).expect("404 不该报错");
         let asked = asked.into_inner();
         assert!(asked.last().unwrap().contains("/-/v1/search"));
         assert_eq!(report.hits.len(), 1);
-        assert_eq!(report.hits[0].name, "fish-dock-plugin-x");
+        assert_eq!(report.hits[0].name, "atoll-plugin-x");
     }
 
     // d) 精确命中但不合规范（lodash）→ 拒收、hidden +1。
@@ -1042,20 +1042,20 @@ mod tests {
     #[test]
     fn an_exact_lookup_falls_to_the_mirror_when_the_primary_fails() {
         let sources = NpmSources::new("https://registry.npmjs.org", "https://registry.npmmirror.com");
-        let meta = meta_fixture("fish-dock-plugin-filemgr", "1.0.5");
+        let meta = meta_fixture("atoll-plugin-filemgr", "1.0.5");
         let search = search_fixture(serde_json::json!([]));
         let asked = std::cell::RefCell::new(Vec::<String>::new());
         let mut log = Vec::new();
-        let report = search_via(&sources, "fish-dock-plugin-filemgr", &mut log, |url, _| {
+        let report = search_via(&sources, "atoll-plugin-filemgr", &mut log, |url, _| {
             asked.borrow_mut().push(url.to_string());
             if url.contains("/-/v1/search") { Ok(search.clone()) }
             else if url.contains("registry.npmjs.org") { Err("连接被拒绝".to_string()) }
             else { Ok(meta.clone()) }
         }).unwrap();
         let asked = asked.into_inner();
-        assert_eq!(asked[0], "https://registry.npmjs.org/fish-dock-plugin-filemgr");
-        assert_eq!(asked[1], "https://registry.npmmirror.com/fish-dock-plugin-filemgr");
-        assert_eq!(report.hits[0].name, "fish-dock-plugin-filemgr");
+        assert_eq!(asked[0], "https://registry.npmjs.org/atoll-plugin-filemgr");
+        assert_eq!(asked[1], "https://registry.npmmirror.com/atoll-plugin-filemgr");
+        assert_eq!(report.hits[0].name, "atoll-plugin-filemgr");
         assert_eq!(report.hits[0].version, "1.0.5");
     }
 
@@ -1064,7 +1064,7 @@ mod tests {
     fn paged_fixture(total: u64, count: usize) -> Vec<u8> {
         let objects: Vec<serde_json::Value> = (0..count).map(|i| {
             // 每 10 个里放 1 个不合规名字，用来验证 hidden/filtered 是两个数。
-            let name = if i % 10 == 9 { format!("lodash-{i:02}") } else { format!("fish-dock-plugin-p{i:02}") };
+            let name = if i % 10 == 9 { format!("lodash-{i:02}") } else { format!("atoll-plugin-p{i:02}") };
             serde_json::json!({ "package": { "name": name, "version": "1.0.0", "description": "d", "date": "2026" } })
         }).collect();
         serde_json::json!({ "total": total, "objects": objects }).to_string().into_bytes()
@@ -1083,8 +1083,8 @@ mod tests {
         }).unwrap();
         let asked = asked.into_inner();
         assert_eq!(asked.len(), 1, "发现式浏览只该发 search 一次：{asked:?}");
-        assert!(asked[0].contains("/-/v1/search") && asked[0].contains("text=fish-dock-plugin&size=20"), "{}", asked[0]);
-        assert_eq!(report.hits[0].name, "fish-dock-plugin-p00");
+        assert!(asked[0].contains("/-/v1/search") && asked[0].contains("text=atoll-plugin&size=20"), "{}", asked[0]);
+        assert_eq!(report.hits[0].name, "atoll-plugin-p00");
     }
 
     // 非发现式的空查询仍然是错误：不是每个空输入都该变成「浏览全部」。
@@ -1102,7 +1102,7 @@ mod tests {
         let sources = NpmSources::new("https://registry.npmjs.org", "https://registry.npmmirror.com");
         let asked = std::cell::RefCell::new(Vec::<String>::new());
         let mut log = Vec::new();
-        search_page_via(&sources, "fish-dock-plugin-filemgr", &page(20, 0, false), &mut log, |url, _| {
+        search_page_via(&sources, "atoll-plugin-filemgr", &page(20, 0, false), &mut log, |url, _| {
             asked.borrow_mut().push(url.to_string());
             Ok(paged_fixture(41, 1))
         }).unwrap();
@@ -1116,13 +1116,13 @@ mod tests {
     fn the_page_separates_registry_total_filtered_count_and_has_more() {
         let sources = NpmSources::new("https://registry.npmjs.org", "https://registry.npmmirror.com");
         let mut log = Vec::new();
-        let first = search_page_via(&sources, "fish-dock-plugin", &page(0, 20, true), &mut log, |_, _| Ok(paged_fixture(41, 20))).unwrap();
+        let first = search_page_via(&sources, "atoll-plugin", &page(0, 20, true), &mut log, |_, _| Ok(paged_fixture(41, 20))).unwrap();
         assert_eq!(first.total, 41, "registry 报的总数要原样带出");
         assert_eq!(first.hidden, 2, "两条不合规名字");
         assert_eq!(first.filtered, 18, "本页通过命名规范、去重后可展示的条数");
         assert_eq!(first.hits.len(), 18);
         assert!(first.has_more, "0+20 < 41，后面还有");
-        let last = search_page_via(&sources, "fish-dock-plugin", &page(40, 20, true), &mut log, |_, _| Ok(paged_fixture(41, 20))).unwrap();
+        let last = search_page_via(&sources, "atoll-plugin", &page(40, 20, true), &mut log, |_, _| Ok(paged_fixture(41, 20))).unwrap();
         assert!(!last.has_more, "40+20 ≥ 41，到底了");
     }
 
@@ -1141,12 +1141,12 @@ mod tests {
     fn next_from_advances_by_registry_objects_not_by_visible_hits() {
         let sources = NpmSources::new("https://registry.npmjs.org", "https://registry.npmmirror.com");
         let mut log = Vec::new();
-        let paged = search_page_via(&sources, "fish-dock-plugin", &page(0, 20, true), &mut log, |_, _| Ok(paged_fixture(41, 20))).unwrap();
+        let paged = search_page_via(&sources, "atoll-plugin", &page(0, 20, true), &mut log, |_, _| Ok(paged_fixture(41, 20))).unwrap();
         assert_eq!(paged.hits.len(), 18, "可见 18 条");
         assert_eq!(paged.next_from, 20, "偏移按对象数前进：18 条可见也要从 20 接着翻");
         // 整页都被过滤：可见 0 条，偏移照旧前进 20。
         let hidden_page = all_hidden_fixture(41, 20);
-        let empty = search_page_via(&sources, "fish-dock-plugin", &page(0, 20, true), &mut log, |_, _| Ok(hidden_page.clone())).unwrap();
+        let empty = search_page_via(&sources, "atoll-plugin", &page(0, 20, true), &mut log, |_, _| Ok(hidden_page.clone())).unwrap();
         assert!(empty.hits.is_empty(), "整页过滤后没有可安装条目");
         assert_eq!(empty.hidden, 20);
         assert_eq!(empty.next_from, 20, "整页被过滤也必须前进，否则前端原地打转");
@@ -1160,11 +1160,11 @@ mod tests {
         let sources = NpmSources::new("https://registry.npmjs.org", "https://registry.npmmirror.com");
         let mut log = Vec::new();
         // 请求 20，registry 却给了 25 个对象：页面只消费 20 个（其中 2 个不合规 → 18 可见）。
-        let paged = search_page_via(&sources, "fish-dock-plugin", &page(0, 20, true), &mut log, |_, _| Ok(paged_fixture(41, 25))).unwrap();
+        let paged = search_page_via(&sources, "atoll-plugin", &page(0, 20, true), &mut log, |_, _| Ok(paged_fixture(41, 25))).unwrap();
         assert_eq!(paged.hits.len(), 18, "只消费前 size=20 个对象（每 10 个有 1 个不合规）");
         assert_eq!(paged.next_from, 20, "多余 5 个对象没展示，不能被跳过");
         // 短页：本页只有 5 个对象，total 仍说后面还有，偏移只能前进 5。
-        let short = search_page_via(&sources, "fish-dock-plugin", &page(20, 20, true), &mut log, |_, _| Ok(paged_fixture(41, 5))).unwrap();
+        let short = search_page_via(&sources, "atoll-plugin", &page(20, 20, true), &mut log, |_, _| Ok(paged_fixture(41, 5))).unwrap();
         assert_eq!(short.hits.len(), 5);
         assert_eq!(short.next_from, 25, "短页按实际 5 条前进（不是 40）");
         assert!(short.has_more, "25 < 41，后面还有");
@@ -1176,12 +1176,12 @@ mod tests {
     fn filtered_counts_each_package_once_after_dedupe() {
         let sources = NpmSources::new("https://registry.npmjs.org", "https://registry.npmmirror.com");
         let search = search_fixture(serde_json::json!([
-            { "package": { "name": "fish-dock-plugin-filemgr", "version": "1.0.5", "description": "dup", "date": "2026-10-21" } },
-            { "package": { "name": "fish-dock-plugin-other", "version": "2.0.0", "description": "o", "date": "2026-10-01" } }
+            { "package": { "name": "atoll-plugin-filemgr", "version": "1.0.5", "description": "dup", "date": "2026-10-21" } },
+            { "package": { "name": "atoll-plugin-other", "version": "2.0.0", "description": "o", "date": "2026-10-01" } }
         ]));
-        let meta = meta_fixture("fish-dock-plugin-filemgr", "1.0.5");
+        let meta = meta_fixture("atoll-plugin-filemgr", "1.0.5");
         let mut log = Vec::new();
-        let report = search_via(&sources, "fish-dock-plugin-filemgr", &mut log, |url, _| {
+        let report = search_via(&sources, "atoll-plugin-filemgr", &mut log, |url, _| {
             if url.contains("/-/v1/search") { Ok(search.clone()) } else { Ok(meta.clone()) }
         }).unwrap();
         assert_eq!(report.hits.len(), 2, "置顶的 filemgr + other");
@@ -1194,33 +1194,33 @@ mod tests {
     fn without_a_registry_total_a_full_page_still_suggests_more() {
         let sources = NpmSources::new("https://registry.npmjs.org", "https://registry.npmmirror.com");
         let mut log = Vec::new();
-        let full = search_page_via(&sources, "fish-dock-plugin", &page(0, 2, true), &mut log, |_, _| Ok(paged_fixture(0, 2))).unwrap();
+        let full = search_page_via(&sources, "atoll-plugin", &page(0, 2, true), &mut log, |_, _| Ok(paged_fixture(0, 2))).unwrap();
         assert!(full.has_more, "满页且无 total：按「可能还有」处理");
-        let short = search_page_via(&sources, "fish-dock-plugin", &page(0, 2, true), &mut log, |_, _| Ok(paged_fixture(0, 1))).unwrap();
+        let short = search_page_via(&sources, "atoll-plugin", &page(0, 2, true), &mut log, |_, _| Ok(paged_fixture(0, 1))).unwrap();
         assert!(!short.has_more, "不满一页：到底了");
     }
 
-    // 新发布的社区插件（如 fish-dock-plugin-rayburst）：
+    // 新发布的社区插件（如 atoll-plugin-rayburst）：
     // 1. 发现式浏览：npmjs 因拆词与 searchScore=0 将其淹没在 30 万无关包后（本页有 hidden 噪音），
     //    兜底源 npmmirror 的前缀检索将其补齐进 hits；
-    // 2. 用户只输短名 `rayburst`：自动补前缀 `fish-dock-plugin-rayburst` 精确查元数据并置顶。
+    // 2. 用户只输短名 `rayburst`：自动补前缀 `atoll-plugin-rayburst` 精确查元数据并置顶。
     #[test]
     fn newly_published_community_plugin_is_found_via_discovery_supplement_and_short_slug() {
         let sources = NpmSources::new("https://registry.npmjs.org", "https://registry.npmmirror.com");
         let npmjs_discovery = serde_json::json!({
             "total": 308465,
             "objects": [
-                { "package": { "name": "@fish-under-sea/fish-dock-plugin-magpie", "version": "2.4.8", "description": "official", "date": "2026-11-19" } },
-                { "package": { "name": "fish-dock-plugin-filemgr", "version": "1.2.1", "description": "file manager", "date": "2026-11-18" } },
+                { "package": { "name": "@fish-under-sea/atoll-plugin-magpie", "version": "2.4.8", "description": "official", "date": "2026-11-19" } },
+                { "package": { "name": "atoll-plugin-filemgr", "version": "1.2.1", "description": "file manager", "date": "2026-11-18" } },
                 { "package": { "name": "react-dock", "version": "1.0.0", "description": "unrelated noise", "date": "2026-01-01" } }
             ]
         }).to_string().into_bytes();
         let mirror_discovery = serde_json::json!({
             "total": 3,
             "objects": [
-                { "package": { "name": "@fish-under-sea/fish-dock-plugin-magpie", "version": "2.4.8", "description": "official", "date": "2026-11-19" } },
-                { "package": { "name": "fish-dock-plugin-filemgr", "version": "1.2.1", "description": "file manager", "date": "2026-11-18" } },
-                { "package": { "name": "fish-dock-plugin-rayburst", "version": "1.0.2", "description": "Rayburst download manager plugin for FISH-Dock", "keywords": ["fish-dock", "rayburst", "aria2"], "date": "2026-11-19" } }
+                { "package": { "name": "@fish-under-sea/atoll-plugin-magpie", "version": "2.4.8", "description": "official", "date": "2026-11-19" } },
+                { "package": { "name": "atoll-plugin-filemgr", "version": "1.2.1", "description": "file manager", "date": "2026-11-18" } },
+                { "package": { "name": "atoll-plugin-rayburst", "version": "1.0.2", "description": "Rayburst download manager plugin for Atoll", "keywords": ["atoll", "rayburst", "aria2"], "date": "2026-11-19" } }
             ]
         }).to_string().into_bytes();
         let mut log = Vec::new();
@@ -1229,26 +1229,26 @@ mod tests {
             else { Ok(mirror_discovery.clone()) }
         }).unwrap();
         let names: Vec<&str> = discovery_report.hits.iter().map(|h| h.name.as_str()).collect();
-        assert_eq!(names, vec!["fish-dock-plugin-filemgr", "fish-dock-plugin-rayburst"]);
+        assert_eq!(names, vec!["atoll-plugin-filemgr", "atoll-plugin-rayburst"]);
         assert_eq!(discovery_report.filtered, 2);
 
         // 短名 `rayburst` 精确元数据补前缀置顶
         let rayburst_meta = serde_json::json!({
-            "name": "fish-dock-plugin-rayburst",
+            "name": "atoll-plugin-rayburst",
             "dist-tags": { "latest": "1.0.2" },
             "versions": {},
-            "description": "Rayburst download manager plugin for FISH-Dock",
+            "description": "Rayburst download manager plugin for Atoll",
             "maintainers": [{ "name": "says693" }],
             "time": { "modified": "2026-11-19T15:08:50.503Z" }
         }).to_string().into_bytes();
         let mut log2 = Vec::new();
         let slug_report = search_via(&sources, "rayburst", &mut log2, |url, _| {
-            if url == "https://registry.npmjs.org/fish-dock-plugin-rayburst" { Ok(rayburst_meta.clone()) }
+            if url == "https://registry.npmjs.org/atoll-plugin-rayburst" { Ok(rayburst_meta.clone()) }
             else if url.contains("/-/v1/search") { Ok(search_fixture(serde_json::json!([]))) }
             else { Err("HTTP 404（不存在）".to_string()) }
         }).unwrap();
         assert_eq!(slug_report.hits.len(), 1);
-        assert_eq!(slug_report.hits[0].name, "fish-dock-plugin-rayburst");
+        assert_eq!(slug_report.hits[0].name, "atoll-plugin-rayburst");
         assert_eq!(slug_report.hits[0].version, "1.0.2");
         assert_eq!(slug_report.hidden, 0);
     }

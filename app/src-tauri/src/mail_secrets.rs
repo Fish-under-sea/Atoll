@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn current_user_dpapi_roundtrip_writes_no_plaintext() {
-        let root = std::env::temp_dir().join(format!("fish-dock-mail-vault-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("atoll-mail-vault-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let synthetic = "synthetic-only-test-secret";
         write(&root, "test-account", synthetic).unwrap();

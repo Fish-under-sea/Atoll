@@ -57,7 +57,7 @@ impl TryFrom<ManifestWire> for Manifest {
 }
 // Behaviors 是插件声明接的宿主钩子。autostart：接受「随 Dock 启动就拉起本机
 // 服务」——宿主在它的插件卡上画那颗气泡开关，并在拉起后台时把
-// FISH_PLUGIN_AUTOSTART=1 传下去。以后再加别的行为也往这里长。
+// ATOLL_PLUGIN_AUTOSTART=1 传下去。以后再加别的行为也往这里长。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Behaviors { #[serde(default)] pub autostart: bool }
@@ -130,14 +130,14 @@ mod tests {
     use super::*;
     fn fixture() -> Manifest { Manifest { schema: 1, id: "acme.weather".into(), name: "合成天气".into(), version: "1.2.3".into(), host_api: 1, platforms: vec!["windows-x86_64".into()], storage: Storage { directory: ".plugin.acme.weather".into(), data_schema: 1 }, backend: Backend { runtime: "node".into(), entry: "backend.mjs".into(), args: vec![] }, capabilities: vec!["storage".into()], pages: vec![Page { id: "weather".into(), title: "天气".into(), entry: "page.html".into() }], behaviors: Behaviors::default(), files: BTreeMap::from([("backend.mjs".into(), "0".repeat(64)), ("page.html".into(), "1".repeat(64))]) } }
     #[test] fn valid_manifest_and_paths_are_portable() {
-        let root = std::env::temp_dir().join("fish-manifest-contract");
+        let root = std::env::temp_dir().join("atoll-manifest-contract");
         let manifest = fixture();
         assert!(manifest.validate(&root, Source::ThirdParty, "windows-x86_64").is_ok());
         for bad in ["../escape", "a/../b", "/absolute", "C:/data", "CON.txt", "a\\b", "file.", "a//b"] { assert!(package_path(&root, bad).is_err(), "{bad}"); }
     }
     #[test] fn forged_official_names_and_incompatible_versions_fail_before_creation() {
-        let root = std::env::temp_dir().join(format!("fish-manifest-{}", crate::now_ms()));
-        let mut manifest = fixture(); manifest.storage.directory = ".fishplugin-ourfreemodel".into();
+        let root = std::env::temp_dir().join(format!("atoll-manifest-{}", crate::now_ms()));
+        let mut manifest = fixture(); manifest.storage.directory = ".atoll-plugin-ourfreemodel".into();
         assert!(manifest.validate(&root, Source::ThirdParty, "windows-x86_64").is_err());
         manifest = fixture(); manifest.host_api = 2;
         assert!(manifest.validate(&root, Source::ThirdParty, "windows-x86_64").is_err());
@@ -152,9 +152,9 @@ mod tests {
     // 插件列表为空、所有插件都不启动。已安装的旧插件不能因为宿主升级就失效。
     #[test] fn retired_2_1_island_fields_do_not_break_the_manifest() {
         let json = serde_json::json!({
-            "schema": 1, "id": "fish.clash", "name": "Clash", "version": "2.2.0", "hostApi": 1,
+            "schema": 1, "id": "atoll.clash", "name": "Clash", "version": "2.2.0", "hostApi": 1,
             "platforms": ["windows-x86_64"],
-            "storage": {"directory": ".fishplugin-clash", "dataSchema": 1},
+            "storage": {"directory": ".atoll-plugin-clash", "dataSchema": 1},
             "backend": {"runtime": "node", "entry": "backend.mjs"},
             "capabilities": ["storage"],
             "files": {"backend.mjs": "0".repeat(64)},
@@ -162,7 +162,7 @@ mod tests {
             "islandPanel": null
         });
         let manifest: Manifest = serde_json::from_value(json).expect("2.1.x 留下的退役字段不该让清单读不出来");
-        assert_eq!(manifest.id, "fish.clash");
+        assert_eq!(manifest.id, "atoll.clash");
         assert_eq!(manifest.capabilities, vec!["storage".to_string()], "其余字段照常读入");
         // 写回去时不再带这两个键：留下它们只会让下一版再踩一次。
         let written = serde_json::to_value(&manifest).unwrap();
@@ -185,7 +185,7 @@ mod tests {
 
     // 2.3.4 DLG-1：新增 `dialogs` 能力，与 storage 等平级、不捆绑；拼错仍拒绝。
     #[test] fn dialogs_capability_is_allowed_and_misspellings_are_not() {
-        let root = std::env::temp_dir().join(format!("fish-manifest-dialogs-{}", crate::now_ms()));
+        let root = std::env::temp_dir().join(format!("atoll-manifest-dialogs-{}", crate::now_ms()));
         let mut manifest = fixture(); manifest.capabilities = vec!["storage".into(), "dialogs".into()];
         assert!(manifest.validate(&root, Source::ThirdParty, "windows-x86_64").is_ok(), "storage+dialogs 应通过");
         manifest.capabilities = vec!["dialogues".into()];

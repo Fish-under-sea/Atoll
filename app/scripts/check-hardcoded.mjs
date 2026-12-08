@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// 源码根（app/）以脚本自身位置为准，不再依赖 cwd：目录改名 Wakuwaku/→app/ 后，
+// 源码根（app/）以脚本自身位置为准，不再依赖 cwd：
 // 无论从仓库根、中立目录还是哪里调用，都要能定位到 app/src-* 与 app/scripts/hardcoded-allowlist.json。
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROOTS = ['src-tauri/src', 'src/pet', 'src/shared'];
@@ -76,16 +76,16 @@ const CATEGORIES = [
   },
   {
     // 第二个配置入口：config.rs 之外出现「看着就是本项目部署配置的环境变量名字面量」。
-    // 覆盖三种写法（t7 指出的盲区）：
-    //   a) 同一行 std::env::var("FISH_DOCK_…") / var_os(...)
-    //   b) option_env!("FISH_DOCK_…")  —— 编译期读取
-    //   c) 名字先存进数组/表，循环时 var_os(key) 再读（如 dsh_bridge.rs 的 "FISH_DOCK_DSH_APP"）
+    // 覆盖三种写法：
+    //   a) 同一行 std::env::var("ATOLL_…") / var_os(...)
+    //   b) option_env!("ATOLL_…")  —— 编译期读取
+    //   c) 名字先存进数组/表，循环时 var_os(key) 再读（如 dsh_bridge.rs 的 "ATOLL_DSH_APP"）
     // 只要行里出现这种字面量就算命中（DEBUG/TRACE/REDACT/TEST/FORCE 是排障/测试开关，不算）。
     // 必须走 src-tauri/src/config.rs，否则进白名单并写理由。
     id: 'ENV_SECOND_ENTRY',
     label: '绕过 config 的环境读取',
     test: (line) => {
-      const names = [...line.matchAll(/"((?:FISH_DOCK_|WAKUWAKU_|DSH_FISH_)[A-Z0-9_]+)"/g)].map((m) => m[1]);
+      const names = [...line.matchAll(/"(ATOLL_[A-Z0-9_]+)"/g)].map((m) => m[1]);
       return names.some(
         (n) =>
           !/(DEBUG|TRACE|REDACT|TEST|FORCE)/.test(n) &&

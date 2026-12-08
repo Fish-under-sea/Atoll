@@ -14,12 +14,12 @@ pub const MAX_DOWNLOAD:u64=crate::plugin_package::TOTAL_LIMIT as u64;
 // 三条路拿到的是同一份发行归档，摘要一律用官方目录里的 sha256 —— 所以今天从 npm
 // 装、明天从 GitHub 装，落地的摘要完全一样：重装幂等、不会多出一份版本目录。
 // 地址/超时默认值与 env 覆盖都在 crate::config 的 url.* / timeout.* 键里。
-pub const NPM_PACKAGE_PREFIX:&str="@fish-under-sea/fish-dock-plugin-";
+pub const NPM_PACKAGE_PREFIX:&str="@fish-under-sea/atoll-plugin-";
 // ── 官方身份白名单（唯一一份字面量）──────────────────────────────────────
 // 目录里允许出现的身份就是这三个：插件仓目前维护的三个官方插件。目录校验读它，
 // 第三方页的「排除官方」也读它（#72）——两处各抄一份数组就等于把「官方」定义了
 // 两次，迟早有一天不一致。
-pub const OFFICIAL_IDS:[&str;3]=["fish.feishu","fish.clash","fish.magpie"];
+pub const OFFICIAL_IDS:[&str;3]=["atoll.feishu","atoll.clash","atoll.magpie"];
 /// 一条下载来源的记录：哪条路成了、每条路花了多久、失败的那条为什么失败。
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
@@ -126,7 +126,7 @@ fn secure_url(value:&str)->Result<tauri::Url,String>{
 }
 fn release_url(value:&str)->Result<(),String>{
     let url=secure_url(value)?;
-    if url.host_str()!=Some("github.com")||!url.path().starts_with("/Fish-under-sea/FISH-DOCK-Plugins/releases/download/")||!url.path().ends_with(".fish-plugin")||url.query().is_some(){return Err("插件包必须来自官方插件仓的固定发行资源".into());}Ok(())
+    if url.host_str()!=Some("github.com")||!url.path().starts_with("/Fish-under-sea/Atoll-Plugins/releases/download/")||!url.path().ends_with(".atoll-plugin")||url.query().is_some(){return Err("插件包必须来自官方插件仓的固定发行资源".into());}Ok(())
 }
 // setting 是「配置优先、内置默认兜底」的唯一入口：环境变量空串视为没设。
 // updates.rs 的公告源地址也从这里读（一处配置读取，不各写一份）。
@@ -174,7 +174,7 @@ fn download_with(agent:&ureq::Agent,url:&str,limit:u64,id:Option<&str>)->Result<
     let mut current=secure_url(url)?;
     for _ in 0..crate::config::plugin_redirect_hops(){
         let accept=if current.host_str()==Some("api.github.com"){"application/vnd.github.raw+json"}else{"application/octet-stream"};
-        let mut response=agent.get(current.as_str()).header("User-Agent","FISH-Dock-Plugin-Store").header("Accept",accept).call().map_err(|_|"官方商店连接失败，请检查网络后重试")?;
+        let mut response=agent.get(current.as_str()).header("User-Agent","Atoll-Plugin-Store").header("Accept",accept).call().map_err(|_|"官方商店连接失败，请检查网络后重试")?;
         let status=response.status().as_u16();
         if matches!(status,301|302|303|307|308){
             current=hop(&current,response.headers().get("Location").and_then(|v|v.to_str().ok()))?;continue;
@@ -196,7 +196,7 @@ fn download_with(agent:&ureq::Agent,url:&str,limit:u64,id:Option<&str>)->Result<
 fn head_with(agent:&ureq::Agent,url:&str)->Result<u16,String>{
     let mut current=secure_url(url)?;
     for _ in 0..crate::config::plugin_redirect_hops(){
-        let response=agent.head(current.as_str()).header("User-Agent","FISH-Dock-Plugin-Store").call().map_err(|_|"官方商店连接失败，请检查网络后重试")?;
+        let response=agent.head(current.as_str()).header("User-Agent","Atoll-Plugin-Store").call().map_err(|_|"官方商店连接失败，请检查网络后重试")?;
         let status=response.status().as_u16();
         if matches!(status,301|302|303|307|308){
             current=hop(&current,response.headers().get("Location").and_then(|v|v.to_str().ok()))?;continue;
@@ -235,7 +235,7 @@ pub fn refresh(context:&crate::storage_context::Context)->Result<serde_json::Val
         }
     }
 }
-// npm 单包名：官方插件 fish.magpie → @fish-under-sea/fish-dock-plugin-magpie
+// npm 单包名：官方插件 atoll.magpie → @fish-under-sea/atoll-plugin-magpie
 // （plugins/tools/build-npm-packages.mjs 发布的就是这个名字）。第三方页的「官方
 // 包排除」也调这一处（#72）：同一份构造，不另数一份前缀。
 pub(crate) fn npm_package(id:&str)->String{
@@ -263,24 +263,24 @@ fn npm_tarball(base:&str,id:&str,version:&str)->Result<String,String>{
 // 表里只存 (id, version, 摘要, 字节数)：地址由 release_asset() 按固定前缀拼，既不把
 // 同一段前缀重复 12 遍，也让「发行地址只可能来自官方基址」由代码保证而不是靠抄写。
 static KNOWN_GOOD:&[(&str,&str,&str,u64)]=&[
-    ("fish.magpie","2.2.0","6bdd24353fa015b951cb859bf7d8ceb597e47c5e5b36a730bd8df391145584ec",33861986),
-    ("fish.magpie","2.1.9","6f7addd5187839261704d5a0c7aac84c46aaf8006f01a7fe8c8209e3aee85f2c",33739638),
-    ("fish.magpie","2.1.8","dad2735add920918f79c203c65596856d7a592aa986ce0398b927d4a5fc75d6b",33574926),
-    ("fish.magpie","2.1.7","81d9308d3964f9d89ba7635ce738a8ef11edaa24438b37ef675686ccd7efd0b1",33307148),
-    ("fish.magpie","2.1.6","7ed3dcad28ae5cbb20dbaeb6bead96fd4f20916c096b0b09854b7d8e19614057",33279603),
-    ("fish.clash","2.2.0","df71fd3f1a4bf950f2c2aac99fb88ad3371164839f49af7d94dafb071038547b",17178572),
-    ("fish.clash","2.1.9","51a4671bfaea989203352114c1ff8d58b77d189c5a65aff80496f3061c810a28",17178570),
-    ("fish.clash","2.1.8","eea1f3f222f45b9c554dd4b5cd73ed44bbdb7ce4ea36dc816a19c5fd2e0c2e56",17177667),
-    ("fish.clash","2.1.5","61f69e416155e365b8986bbd6705a80da747536ec18b50de0ac7beeb818a918e",17173401),
-    ("fish.feishu","2.2.0","39aeda0afb7cc945dcfb7ea0eacb969672f10d2d69b6c6410fe73faef59f0bd8",36368),
-    ("fish.feishu","2.1.9","a5735cbf6f24057471617ceed73f00ef67f883eae0517c4506ed00a9f8bc9605",36370),
-    ("fish.feishu","2.1.5","227163f29521285b75200dd85691a68b0c0def6c560b46b188e46b0a8c68c2af",33530),
+    ("atoll.magpie","2.2.0","6bdd24353fa015b951cb859bf7d8ceb597e47c5e5b36a730bd8df391145584ec",33861986),
+    ("atoll.magpie","2.1.9","6f7addd5187839261704d5a0c7aac84c46aaf8006f01a7fe8c8209e3aee85f2c",33739638),
+    ("atoll.magpie","2.1.8","dad2735add920918f79c203c65596856d7a592aa986ce0398b927d4a5fc75d6b",33574926),
+    ("atoll.magpie","2.1.7","81d9308d3964f9d89ba7635ce738a8ef11edaa24438b37ef675686ccd7efd0b1",33307148),
+    ("atoll.magpie","2.1.6","7ed3dcad28ae5cbb20dbaeb6bead96fd4f20916c096b0b09854b7d8e19614057",33279603),
+    ("atoll.clash","2.2.0","df71fd3f1a4bf950f2c2aac99fb88ad3371164839f49af7d94dafb071038547b",17178572),
+    ("atoll.clash","2.1.9","51a4671bfaea989203352114c1ff8d58b77d189c5a65aff80496f3061c810a28",17178570),
+    ("atoll.clash","2.1.8","eea1f3f222f45b9c554dd4b5cd73ed44bbdb7ce4ea36dc816a19c5fd2e0c2e56",17177667),
+    ("atoll.clash","2.1.5","61f69e416155e365b8986bbd6705a80da747536ec18b50de0ac7beeb818a918e",17173401),
+    ("atoll.feishu","2.2.0","39aeda0afb7cc945dcfb7ea0eacb969672f10d2d69b6c6410fe73faef59f0bd8",36368),
+    ("atoll.feishu","2.1.9","a5735cbf6f24057471617ceed73f00ef67f883eae0517c4506ed00a9f8bc9605",36370),
+    ("atoll.feishu","2.1.5","227163f29521285b75200dd85691a68b0c0def6c560b46b188e46b0a8c68c2af",33530),
 ];
-/// 官方发行资产地址：`<PLUGIN_RELEASE_BASE>/v<version>/<slug>.fish-plugin`。
+/// 官方发行资产地址：`<PLUGIN_RELEASE_BASE>/v<version>/<slug>.atoll-plugin`。
 /// 基址是 crate::config 里的唯一常量（红线 5），这里只拼版本与插件名。
 fn release_asset(id:&str,version:&str)->String{
-    let slug=id.strip_prefix("fish.").unwrap_or(id);
-    format!("{}/v{version}/{slug}.fish-plugin",crate::config::PLUGIN_RELEASE_BASE)
+    let slug=id.strip_prefix("atoll.").unwrap_or(id);
+    format!("{}/v{version}/{slug}.atoll-plugin",crate::config::PLUGIN_RELEASE_BASE)
 }
 // 本机已装的这个插件版本（没装过就 None）。回退只允许停在这一档以上；
 // 读注册表失败也不拦着装——把「读不到」变成「装不了」是更糟的错。
@@ -322,7 +322,7 @@ fn version_candidates(catalog:&Catalog,id:&str,platform:&str,floor:Option<[u32;3
 fn package_from_npm(bytes:&[u8],entry:&Entry,root:&Path)->Result<(crate::plugin_package::Package,String),String>{
     use sha2::{Digest,Sha256};
     let files=crate::plugin_thirdparty::unpack(bytes)?;
-    let name=files.keys().find(|name|name.ends_with(".fish-plugin")&&!name.contains('/')).cloned().ok_or("npm 包不含插件归档（*.fish-plugin），不是 FISH Dock 官方插件包")?;
+    let name=files.keys().find(|name|name.ends_with(".atoll-plugin")&&!name.contains('/')).cloned().ok_or("npm 包不含插件归档（*.atoll-plugin），不是 Atoll 官方插件包")?;
     let archive=files.get(&name).ok_or("npm 包里的插件归档读取失败")?;
     if archive.len() as u64!=entry.bytes{return Err(format!("npm 包里的插件归档大小与官方目录不一致（{} ≠ {}）",archive.len(),entry.bytes));}
     if !format!("{:x}",Sha256::digest(archive)).eq_ignore_ascii_case(&entry.sha256){return Err("npm 包里的插件归档摘要与官方目录不一致".into());}
@@ -368,14 +368,14 @@ fn fetch_from(candidates:&[Entry],registry:&str,mirror:&str,root:&Path,
                     let error=format!("官方商店请求失败（HTTP {status}）");
                     // 与下面失败路径同款的一行 stderr：探活判死的来源也要在控制台看得见，
                     // 否则「哪一源哪一版被跳过」只活在 JSON 里。
-                    eprintln!("FISH Dock: 官方插件探活判死（{} {} HTTP {status}）：{url}",origin.slug(),entry.version);
+                    eprintln!("Atoll: 官方插件探活判死（{} {} HTTP {status}）：{url}",origin.slug(),entry.version);
                     attempts.push(Attempt{origin,url:url.clone(),ok:false,elapsed_ms:began.elapsed().as_millis() as u64,http_status:Some(status),phase:crate::plugin_failure::phase(&error).into(),error:Some(error.clone())});
                     if !reported { reported=true; failures.push(source_failure(origin,entry,&url,Some(status),&error)); }
                     continue;
                 }
             }
             let outcome=match origin {
-                // GitHub 资产就是一个 .fish-plugin：按该候选目录里的大小与摘要校验。
+                // GitHub 资产就是一个 .atoll-plugin：按该候选目录里的大小与摘要校验。
                 Origin::GithubRelease=>fetch(&url,entry.bytes+1).and_then(|bytes|{
                     if bytes.len() as u64!=entry.bytes{return Err("下载的插件包大小与官方目录不一致".to_string());}
                     crate::plugin_package::inspect(&bytes,&entry.sha256,root,crate::storage::Source::OfficialCatalog,&crate::plugin_install::platform())
@@ -395,7 +395,7 @@ fn fetch_from(candidates:&[Entry],registry:&str,mirror:&str,root:&Path,
                     return Ok((package,digest,record,entry.version.clone()));
                 }
                 Err(error)=>{
-                    eprintln!("FISH Dock: 官方插件下载来源失败（{} {} {}）：{error}",origin.slug(),entry.version,url);
+                    eprintln!("Atoll: 官方插件下载来源失败（{} {} {}）：{error}",origin.slug(),entry.version,url);
                     let status=crate::plugin_failure::http_status(&error);
                     attempts.push(Attempt{origin,url:url.clone(),ok:false,elapsed_ms,http_status:status,phase:crate::plugin_failure::phase(&error).into(),error:Some(error.clone())});
                     if !reported { reported=true; failures.push(source_failure(origin,entry,&url,status,&error)); }
@@ -454,13 +454,13 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
     let (package,digest,record,effective)=fetch_from(&candidates,&registry,&mirror,&context.root,fetch_head,|url,limit|download(url,limit,Some(id)))?;
     let installed=candidates.iter().find(|row|row.version==effective).map_or(latest.bytes,|row|row.bytes);
     crate::plugin_progress::report(id,"提交",0,Some(installed))?;
-    if let Err(error)=save_fetch(context,&record){eprintln!("FISH Dock: 插件下载来源记录写入失败（{}）：{error}",record.id);}
+    if let Err(error)=save_fetch(context,&record){eprintln!("Atoll: 插件下载来源记录写入失败（{}）：{error}",record.id);}
     Ok((package,digest,record))
 }
 #[cfg(test)]mod tests{
     use super::*;
-    fn entry()->serde_json::Value{serde_json::json!({"id":"fish.magpie","name":"Magpie","description":"网关","author":"FISH","maintainer":"FISH","version":"2.5.3","hostApi":1,"platform":crate::plugin_install::platform(),"url":"https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/magpie-v2.5.3/magpie.fish-plugin","sha256":"a".repeat(64),"bytes":4096,"dependencies":["Node 24"]})}
-    fn new_entry()->serde_json::Value{serde_json::json!({"id":"fish.magpie","name":"Magpie","description":"网关","authors":["Elysia395","FISH"],"note":"此插件于 10 月 25 日暂停维护","version":"2.5.3","hostApi":1,"platform":crate::plugin_install::platform(),"url":"https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/magpie-v2.5.3/magpie.fish-plugin","sha256":"a".repeat(64),"bytes":4096,"dependencies":["Node 24"]})}
+    fn entry()->serde_json::Value{serde_json::json!({"id":"atoll.magpie","name":"Magpie","description":"网关","author":"FISH","maintainer":"FISH","version":"2.5.3","hostApi":1,"platform":crate::plugin_install::platform(),"url":"https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/magpie-v2.5.3/magpie.atoll-plugin","sha256":"a".repeat(64),"bytes":4096,"dependencies":["Node 24"]})}
+    fn new_entry()->serde_json::Value{serde_json::json!({"id":"atoll.magpie","name":"Magpie","description":"网关","authors":["Elysia395","FISH"],"note":"此插件于 10 月 25 日暂停维护","version":"2.5.3","hostApi":1,"platform":crate::plugin_install::platform(),"url":"https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/magpie-v2.5.3/magpie.atoll-plugin","sha256":"a".repeat(64),"bytes":4096,"dependencies":["Node 24"]})}
     fn bytes(entries:Vec<serde_json::Value>)->Vec<u8>{serde_json::to_vec(&serde_json::json!({"schema":1,"plugins":entries})).unwrap()}
     #[test]fn catalog_uses_another_official_source_after_network_or_invalid_content(){
         for invalid in [false,true]{
@@ -468,15 +468,15 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
             let result=fetch_catalog_with(|url|{asked.push(url.to_string());if asked.len()==1{if invalid{Ok(b"not json".to_vec())}else{Err("fixture network failure".into())}}else{Ok(bytes(vec![entry()]))}});
             assert!(result.is_ok(),"首源失败后应读取其余官方源");
             assert_eq!(asked.len(),2);
-            assert!(asked[1].starts_with("https://api.github.com/repos/Fish-under-sea/FISH-DOCK-Plugins/"));
+            assert!(asked[1].starts_with("https://api.github.com/repos/Fish-under-sea/Atoll-Plugins/"));
         }
     }
     #[test]fn official_catalog_accepts_empty_and_versioned_entries(){
         assert!(parse(&bytes(vec![])).unwrap().plugins.is_empty());
-        let catalog=parse(&bytes(vec![entry()])).unwrap();assert_eq!(catalog.plugins[0].id,"fish.magpie");
+        let catalog=parse(&bytes(vec![entry()])).unwrap();assert_eq!(catalog.plugins[0].id,"atoll.magpie");
     }
     #[test]fn official_catalog_rejects_forgery_duplicates_and_foreign_downloads(){
-        for (key,value) in [("id","acme.weather"),("id","fish.ofm"),("version","latest"),("url","https://example.test/magpie.fish-plugin"),("url","https://github.com/other/repo/releases/download/v1/p.fish-plugin"),("url","http://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v1/p.fish-plugin"),("url","https://user@github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v1/p.fish-plugin")] {
+        for (key,value) in [("id","acme.weather"),("id","fish.ofm"),("version","latest"),("url","https://example.test/magpie.atoll-plugin"),("url","https://github.com/other/repo/releases/download/v1/p.atoll-plugin"),("url","http://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v1/p.atoll-plugin"),("url","https://user@github.com/Fish-under-sea/Atoll-Plugins/releases/download/v1/p.atoll-plugin")] {
             let mut row=entry();row[key]=value.into();assert!(parse(&bytes(vec![row])).is_err(),"{key}: {value}");
         }
         assert!(parse(&bytes(vec![entry(),entry()])).is_err());
@@ -487,12 +487,12 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
     #[test]fn official_catalog_no_longer_lists_or_accepts_a_retired_ofm(){
         let mut retired=entry(); retired["id"]="fish.ofm".into();
         assert!(parse(&bytes(vec![retired])).is_err(),"退役的 fish.ofm 不再是官方条目（白名单已同步移除）");
-        let mut feishu=entry(); feishu["id"]="fish.feishu".into();
-        let mut clash=entry(); clash["id"]="fish.clash".into();
+        let mut feishu=entry(); feishu["id"]="atoll.feishu".into();
+        let mut clash=entry(); clash["id"]="atoll.clash".into();
         let magpie=entry();
         let catalog=parse(&bytes(vec![feishu,clash,magpie])).unwrap();
         let ids:Vec<&str>=catalog.plugins.iter().map(|row|row.id.as_str()).collect();
-        assert_eq!(ids,vec!["fish.feishu","fish.clash","fish.magpie"],"商店只剩仍在维护的三个");
+        assert_eq!(ids,vec!["atoll.feishu","atoll.clash","atoll.magpie"],"商店只剩仍在维护的三个");
         assert!(!ids.contains(&"fish.ofm"),"商店列表里不再出现 OFM");
     }
     #[test]fn plugin_store_parses_authors_array_and_note(){
@@ -516,27 +516,27 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
     }
     // ── 官方插件下载来源（#f3）────────────────────────────────────────────
     use sha2::{Digest,Sha256};
-    // 一份真实的 .fish-plugin（zip）与装它的 npm tarball，用来跑三条来源的真实校验。
+    // 一份真实的 .atoll-plugin（zip）与装它的 npm tarball，用来跑三条来源的真实校验。
     fn plugin_archive_at(version:&str)->Vec<u8>{
         let backend=format!("console.log('magpie fixture {version}')").into_bytes();
         let readme=format!("# Magpie {version}").into_bytes();
-        let raw=serde_json::json!({"schema":1,"id":"fish.magpie","name":"Magpie 网关","version":version,"hostApi":1,"platforms":[crate::plugin_install::platform()],"storage":{"directory":".fishplugin-magpie","dataSchema":1},"backend":{"runtime":"node","entry":"backend.mjs"},"behaviors":{"autostart":true},"files":{"backend.mjs":format!("{:x}",Sha256::digest(&backend)),"README.md":format!("{:x}",Sha256::digest(&readme))}});
+        let raw=serde_json::json!({"schema":1,"id":"atoll.magpie","name":"Magpie 网关","version":version,"hostApi":1,"platforms":[crate::plugin_install::platform()],"storage":{"directory":".atoll-plugin-magpie","dataSchema":1},"backend":{"runtime":"node","entry":"backend.mjs"},"behaviors":{"autostart":true},"files":{"backend.mjs":format!("{:x}",Sha256::digest(&backend)),"README.md":format!("{:x}",Sha256::digest(&readme))}});
         crate::identity_archive::zip(&BTreeMap::from([("plugin.json".into(),serde_json::to_vec(&raw).unwrap()),("backend.mjs".into(),backend),("README.md".into(),readme)])).unwrap()
     }
     fn plugin_archive()->Vec<u8>{plugin_archive_at("2.0.0")}
     // 目录条目走真实的 parse：下载地址、摘要、字节数与历史条目都按官方目录的规矩校验一遍。
     fn catalog_entry_at(archive:&[u8],version:&str,history:Vec<serde_json::Value>)->Entry{
-        let mut row=serde_json::json!({"id":"fish.magpie","name":"Magpie","description":"网关","authors":["FISH"],"version":version,"hostApi":1,"platform":crate::plugin_install::platform(),
-            "url":format!("https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v{version}/magpie.fish-plugin"),"sha256":format!("{:x}",Sha256::digest(archive)),"bytes":archive.len()});
+        let mut row=serde_json::json!({"id":"atoll.magpie","name":"Magpie","description":"网关","authors":["FISH"],"version":version,"hostApi":1,"platform":crate::plugin_install::platform(),
+            "url":format!("https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v{version}/magpie.atoll-plugin"),"sha256":format!("{:x}",Sha256::digest(archive)),"bytes":archive.len()});
         if !history.is_empty(){row["versions"]=serde_json::Value::Array(history);}
         parse(&bytes(vec![row])).unwrap().plugins.remove(0)
     }
     fn catalog_entry(archive:&[u8])->Entry{catalog_entry_at(archive,"2.0.0",Vec::new())}
     // 一条历史版本条目：版本/地址/摘要/大小，宿主只会从这种「官方目录形状」里取候选。
     fn history_of(archive:&[u8],version:&str)->serde_json::Value{
-        serde_json::json!({"version":version,"url":format!("https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v{version}/magpie.fish-plugin"),"sha256":format!("{:x}",Sha256::digest(archive)),"bytes":archive.len()})
+        serde_json::json!({"version":version,"url":format!("https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v{version}/magpie.atoll-plugin"),"sha256":format!("{:x}",Sha256::digest(archive)),"bytes":archive.len()})
     }
-    fn candidates(entry:&Entry)->Vec<Entry>{version_candidates(&Catalog{schema:1,plugins:vec![entry.clone()]},"fish.magpie",&crate::plugin_install::platform(),None).unwrap()}
+    fn candidates(entry:&Entry)->Vec<Entry>{version_candidates(&Catalog{schema:1,plugins:vec![entry.clone()]},"atoll.magpie",&crate::plugin_install::platform(),None).unwrap()}
     // npm 的 tarball：ustar（512 字节头 + 内容）+ gzip，内容都在 package/ 下。
     fn tarball(files:&[(&str,Vec<u8>)])->Vec<u8>{
         let mut plain=Vec::new();
@@ -557,7 +557,7 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
         std::io::Write::write_all(&mut encoder,&plain).unwrap();
         encoder.finish().unwrap()
     }
-    fn npm_package_of(archive:&[u8])->Vec<u8>{tarball(&[("magpie.fish-plugin",archive.to_vec()),("package.json",b"{\"name\":\"@fish-under-sea/fish-dock-plugin-magpie\"}".to_vec())])}
+    fn npm_package_of(archive:&[u8])->Vec<u8>{tarball(&[("magpie.atoll-plugin",archive.to_vec()),("package.json",b"{\"name\":\"@fish-under-sea/atoll-plugin-magpie\"}".to_vec())])}
     const REGISTRY:&str="https://registry.npmjs.org";
     const MIRROR:&str="https://registry.npmmirror.com";
     fn fixture_root(tag:&str)->std::path::PathBuf{std::env::temp_dir().join(format!("fish-source-{tag}-{}-{}",std::process::id(),crate::now_ms()))}
@@ -577,7 +577,7 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
         assert_eq!(record.attempts[0].http_status,Some(200));
         assert_eq!(record.attempts[0].phase,"完成");
         assert!(record.attempts[0].url.contains("registry.npmjs.org"));
-        assert_eq!((package.manifest.id.as_str(),package.manifest.version.as_str()),("fish.magpie","2.0.0"));
+        assert_eq!((package.manifest.id.as_str(),package.manifest.version.as_str()),("atoll.magpie","2.0.0"));
         assert_eq!(digest,entry.sha256.to_ascii_lowercase(),"npm 与 GitHub 装出来的摘要必须一模一样（重装才幂等）");
         assert_eq!(record.catalog_latest.as_deref(),Some("2.0.0"));
         assert!(record.fell_back().is_none(),"装的就是目录最新版，不该报回退");
@@ -597,7 +597,7 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
         assert!(!record.attempts[0].ok&&record.attempts[0].error.as_deref().is_some_and(|error|error.contains("官方源")));
         assert_eq!(record.attempts[0].phase,"连接","连不上是连接阶段");
         assert!(record.attempts[1].ok);
-        assert_eq!((package.manifest.id.as_str(),digest.as_str()),("fish.magpie",entry.sha256.to_ascii_lowercase().as_str()));
+        assert_eq!((package.manifest.id.as_str(),digest.as_str()),("atoll.magpie",entry.sha256.to_ascii_lowercase().as_str()));
         let _=std::fs::remove_dir_all(root);
     }
     // 两条 npm 都不通：回落 GitHub Release 资产，三条尝试都留在记录里。
@@ -609,7 +609,7 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
         assert_eq!(asked.len(),3,"npm 官方源、镜像、GitHub 各试一次");
         assert_eq!(record.origin,Origin::GithubRelease);
         assert_eq!(record.attempts.iter().filter(|attempt|attempt.ok).count(),1);
-        assert_eq!(package.manifest.id,"fish.magpie");
+        assert_eq!(package.manifest.id,"atoll.magpie");
         assert_eq!(digest,entry.sha256.to_ascii_lowercase());
         let _=std::fs::remove_dir_all(root);
     }
@@ -698,7 +698,7 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
     #[test]fn a_three_source_404_failure_reaches_recent_log_with_urls(){
         let (entry,_young,_old)=drift_catalog();
         let root=fixture_root("recent-log");
-        let data=std::env::temp_dir().join(format!("fish-store-log-{}-{}",std::process::id(),crate::now_ms()));
+        let data=std::env::temp_dir().join(format!("atoll-store-log-{}-{}",std::process::id(),crate::now_ms()));
         std::fs::create_dir_all(&data).unwrap();
         let error=match fetch_from(&candidates(&entry),REGISTRY,MIRROR,&root,|url|Ok(if url.contains("2.0.1"){404}else{200}),|url,_limit|Err(format!("fixture: 没有制品（{url}）"))){Ok(_)=>panic!("三源全 404 必须报错"),Err(error)=>error};
         crate::plugin_failure::log_structured(&data,"download",&error);
@@ -746,8 +746,8 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
     // 更不许拿下载到的包自算摘要顶上；同一批里 2.0.0 仍按目录摘要装上。
     #[test]fn a_wrong_catalog_digest_never_becomes_the_installed_digest(){
         let young=plugin_archive_at("2.0.1"); let old=plugin_archive_at("2.0.0");
-        let mut row=serde_json::json!({"id":"fish.magpie","name":"Magpie","description":"网关","authors":["FISH"],"version":"2.0.1","hostApi":1,"platform":crate::plugin_install::platform(),
-            "url":"https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.0.1/magpie.fish-plugin","sha256":"b".repeat(64),"bytes":young.len(),"versions":[history_of(&old,"2.0.0")]});
+        let mut row=serde_json::json!({"id":"atoll.magpie","name":"Magpie","description":"网关","authors":["FISH"],"version":"2.0.1","hostApi":1,"platform":crate::plugin_install::platform(),
+            "url":"https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.0.1/magpie.atoll-plugin","sha256":"b".repeat(64),"bytes":young.len(),"versions":[history_of(&old,"2.0.0")]});
         let entry=parse(&bytes(vec![row.clone()])).unwrap().plugins.remove(0);
         let tgz=npm_package_of(&young);
         let root=fixture_root("wrong-digest");
@@ -776,14 +776,14 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
     #[test]fn version_candidates_prefer_the_catalog_history_then_the_builtin_table(){
         let prev=plugin_archive_at("2.4.0"); let entry=catalog_entry_at(&plugin_archive_at("2.5.0"),"2.5.0",vec![history_of(&prev,"2.4.0")]);
         let catalog=Catalog{schema:1,plugins:vec![entry.clone()]};
-        let rows=version_candidates(&catalog,"fish.magpie",&crate::plugin_install::platform(),None).unwrap();
+        let rows=version_candidates(&catalog,"atoll.magpie",&crate::plugin_install::platform(),None).unwrap();
         let versions:Vec<&str>=rows.iter().map(|row|row.version.as_str()).collect();
         assert_eq!(versions,vec!["2.5.0","2.4.0"],"目录历史条目在手时不再叠内置表（内置表最高的 2.2.0 都不该出现）");
         assert_eq!(rows[1].sha256,format!("{:x}",Sha256::digest(&prev)),"历史条目的摘要原样带过来");
         assert!(rows[1].versions.is_empty(),"候选不再带着整份历史（避免递归）");
         // 目录没有 versions 字段（当前 stable.json 的形态）→ 内置已验证表顶上。
         let catalog=Catalog{schema:1,plugins:vec![catalog_entry_at(&plugin_archive_at("2.3.0"),"2.3.0",Vec::new())]};
-        let rows=version_candidates(&catalog,"fish.magpie",&crate::plugin_install::platform(),None).unwrap();
+        let rows=version_candidates(&catalog,"atoll.magpie",&crate::plugin_install::platform(),None).unwrap();
         assert_eq!(rows[0].version,"2.3.0");
         let builtin:Vec<&str>=rows[1..].iter().map(|row|row.version.as_str()).collect();
         assert!(builtin.contains(&"2.2.0")&&builtin.contains(&"2.1.6"),"内置表要有上一可用版本：{builtin:?}");
@@ -797,10 +797,10 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
     #[test]fn the_builtin_known_good_table_only_holds_official_artifacts(){
         assert!(!KNOWN_GOOD.is_empty());
         for (id,version,sha,_bytes) in KNOWN_GOOD{
-            assert!(["fish.feishu","fish.clash","fish.magpie"].contains(id),"内置表只收官方插件：{id}");
+            assert!(["atoll.feishu","atoll.clash","atoll.magpie"].contains(id),"内置表只收官方插件：{id}");
             let url=release_asset(id,version);
             assert!(url.starts_with(crate::config::PLUGIN_RELEASE_BASE),"地址必须从 config 的基址拼：{url}");
-            assert!(url.contains(&format!("/v{version}/{}.fish-plugin",id.trim_start_matches("fish."))),"{url}");
+            assert!(url.contains(&format!("/v{version}/{}.atoll-plugin",id.trim_start_matches("atoll."))),"{url}");
             release_url(&url).unwrap_or_else(|error|panic!("{id} {version} 的地址不是官方发行资源：{error}"));
             assert_eq!(sha.len(),64,"{id} {version} 的摘要长度不对");
             assert!(sha.bytes().all(|b|b.is_ascii_hexdigit()),"{id} {version} 的摘要不是十六进制");
@@ -816,11 +816,11 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
     #[test]fn a_redirect_may_only_land_on_the_same_site_or_a_release_asset_host(){
         let from=|url:&str|tauri::Url::parse(url).unwrap();
         // ① 镜像源自有 CDN：registry.npmmirror.com → cdn.npmmirror.com 放行（#68 的真实断点）
-        let host=from("https://registry.npmmirror.com/@fish-under-sea/fish-dock-plugin-magpie/-/fish-dock-plugin-magpie-2.1.7.tgz");
-        let next=hop(&host,Some("https://cdn.npmmirror.com/packages/@fish-under-sea/fish-dock-plugin-magpie/-/fish-dock-plugin-magpie-2.1.7.tgz")).expect("同站点域必须放行");
+        let host=from("https://registry.npmmirror.com/@fish-under-sea/atoll-plugin-magpie/-/atoll-plugin-magpie-2.1.7.tgz");
+        let next=hop(&host,Some("https://cdn.npmmirror.com/packages/@fish-under-sea/atoll-plugin-magpie/-/atoll-plugin-magpie-2.1.7.tgz")).expect("同站点域必须放行");
         assert_eq!(next.host_str(),Some("cdn.npmmirror.com"));
         // ② GitHub 发行资产：github.com → release-assets / objects 仍然放行
-        let github=from("https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.1.7/magpie.fish-plugin");
+        let github=from("https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.1.7/magpie.atoll-plugin");
         for asset in ["https://release-assets.githubusercontent.com/x","https://objects.githubusercontent.com/y"] {
             assert_eq!(hop(&github,Some(asset)).unwrap().host_str(),tauri::Url::parse(asset).unwrap().host_str(),"{asset}");
         }
@@ -838,19 +838,19 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
     // 目录的历史条目同样要过一遍官方校验：地址、摘要、大小、数量都按当前条目的规矩。
     #[test]fn catalog_history_entries_are_validated_like_the_current_one(){
         let old=plugin_archive_at("2.0.0");
-        for (key,value) in [("url",serde_json::json!("https://example.test/magpie.fish-plugin")),
-            ("url",serde_json::json!("https://github.com/other/repo/releases/download/v2.0.0/magpie.fish-plugin")),
+        for (key,value) in [("url",serde_json::json!("https://example.test/magpie.atoll-plugin")),
+            ("url",serde_json::json!("https://github.com/other/repo/releases/download/v2.0.0/magpie.atoll-plugin")),
             ("sha256",serde_json::json!("not-a-digest")),
             ("bytes",serde_json::json!(0)),
             ("version",serde_json::json!("latest"))] {
             let mut history=history_of(&old,"2.0.0"); history[key]=value.clone();
-            let row=serde_json::json!({"id":"fish.magpie","name":"Magpie","description":"网关","authors":["FISH"],"version":"2.0.1","hostApi":1,"platform":crate::plugin_install::platform(),
-                "url":"https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.0.1/magpie.fish-plugin","sha256":"a".repeat(64),"bytes":4096,"versions":[history]});
+            let row=serde_json::json!({"id":"atoll.magpie","name":"Magpie","description":"网关","authors":["FISH"],"version":"2.0.1","hostApi":1,"platform":crate::plugin_install::platform(),
+                "url":"https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.0.1/magpie.atoll-plugin","sha256":"a".repeat(64),"bytes":4096,"versions":[history]});
             assert!(parse(&bytes(vec![row])).is_err(),"历史条目 {key}={value} 必须被拒");
         }
         let mut many:Vec<serde_json::Value>=(0..17).map(|index|history_of(&old,&format!("2.0.{index}"))).collect();
-        let mut row=serde_json::json!({"id":"fish.magpie","name":"Magpie","description":"网关","authors":["FISH"],"version":"3.0.0","hostApi":1,"platform":crate::plugin_install::platform(),
-            "url":"https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v3.0.0/magpie.fish-plugin","sha256":"a".repeat(64),"bytes":4096,"versions":many.clone()});
+        let mut row=serde_json::json!({"id":"atoll.magpie","name":"Magpie","description":"网关","authors":["FISH"],"version":"3.0.0","hostApi":1,"platform":crate::plugin_install::platform(),
+            "url":"https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v3.0.0/magpie.atoll-plugin","sha256":"a".repeat(64),"bytes":4096,"versions":many.clone()});
         assert!(parse(&bytes(vec![row.clone()])).is_err(),"历史条目过多要拒");
         many.truncate(2);
         row["versions"].clone_from(&serde_json::json!(many));
@@ -858,13 +858,13 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
     }
     // 地址与超时不许写死：环境变量优先，空串视为没设；npm 包名/下载路径按约定拼。
     #[test]fn source_addresses_come_from_configuration_not_literals(){
-        std::env::set_var("FISH_DOCK_TEST_PLUGIN_SOURCE","https://mirror.fixture/");
-        assert_eq!(setting("FISH_DOCK_TEST_PLUGIN_SOURCE","https://default.fixture"),"https://mirror.fixture","末尾斜杠要去掉");
-        std::env::set_var("FISH_DOCK_TEST_PLUGIN_SOURCE","   ");
-        assert_eq!(setting("FISH_DOCK_TEST_PLUGIN_SOURCE","https://default.fixture"),"https://default.fixture","空串或空白视为没设");
-        std::env::remove_var("FISH_DOCK_TEST_PLUGIN_SOURCE");
-        assert_eq!(npm_package("fish.magpie"),"@fish-under-sea/fish-dock-plugin-magpie");
-        assert_eq!(npm_tarball("https://registry.npmjs.org","fish.magpie","2.0.0").unwrap(),"https://registry.npmjs.org/@fish-under-sea/fish-dock-plugin-magpie/-/fish-dock-plugin-magpie-2.0.0.tgz");
+        std::env::set_var("ATOLL_TEST_PLUGIN_SOURCE","https://mirror.fixture/");
+        assert_eq!(setting("ATOLL_TEST_PLUGIN_SOURCE","https://default.fixture"),"https://mirror.fixture","末尾斜杠要去掉");
+        std::env::set_var("ATOLL_TEST_PLUGIN_SOURCE","   ");
+        assert_eq!(setting("ATOLL_TEST_PLUGIN_SOURCE","https://default.fixture"),"https://default.fixture","空串或空白视为没设");
+        std::env::remove_var("ATOLL_TEST_PLUGIN_SOURCE");
+        assert_eq!(npm_package("atoll.magpie"),"@fish-under-sea/atoll-plugin-magpie");
+        assert_eq!(npm_tarball("https://registry.npmjs.org","atoll.magpie","2.0.0").unwrap(),"https://registry.npmjs.org/@fish-under-sea/atoll-plugin-magpie/-/atoll-plugin-magpie-2.0.0.tgz");
         assert!(npm_tarball("https://registry.npmjs.org","fish.OFM","2.0.0").is_err(),"插件 ID 的末段必须能当 npm 文件名片");
         assert_eq!(Origin::NpmMirror.slug(),"npm-mirror","日志里的来源名要稳定");
     }

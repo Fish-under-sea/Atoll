@@ -8,8 +8,8 @@
 //   node test/fake-release.js --exe <a release exe> [--version 0.2.2] [--port 47390]
 //
 // Start an older exe (outside the source tree) with
-//   WAKUWAKU_UPDATE_URL=http://127.0.0.1:47390/github/latest
-//   WAKUWAKU_UPDATE_GITEE_URL=http://127.0.0.1:47390/gitee/
+//   ATOLL_UPDATE_URL=http://127.0.0.1:47390/github/latest
+//   ATOLL_UPDATE_GITEE_URL=http://127.0.0.1:47390/gitee/
 // (or only one of them: then only that place is asked).
 //
 // What goes wrong is set while it runs, GET /mode?<name>=1 (0 to undo; /mode
@@ -46,7 +46,7 @@ const bad = Buffer.from(exe)
 bad[bad.length - 1] ^= 1
 const sha = buf => crypto.createHash('sha256').update(buf).digest('hex')
 const digest = sha(exe)
-const name = `wakuwaku-v${version}-windows-x64.exe`
+const name = `Atoll-Setup-${version}.exe`
 const base = `http://127.0.0.1:${port}`
 
 const mode = {}
@@ -54,9 +54,9 @@ const MODES = ['githubDown', 'giteeDown', 'githubEmpty', 'giteeEmpty', 'githubOl
 
 function github() {
   const v = mode.githubOld ? '0.0.1' : version
-  const file = `wakuwaku-v${v}-windows-x64.exe`
+  const file = `Atoll-Setup-${v}.exe`
   return {
-    tag_name: `v${v}`, name: `Wakuwaku v${v}`, draft: false, prerelease: false,
+    tag_name: `v${v}`, name: `Atoll v${v}`, draft: false, prerelease: false,
     html_url: `${base}/github/page/v${v}`,
     body: 'Fake release notes.',
     assets: [{ name: file, size: exe.length, digest: mode.noDigest ? null : `sha256:${digest}`, browser_download_url: `${base}/github/dl/${file}` }],
@@ -137,6 +137,6 @@ http
   })
   .listen(port, '127.0.0.1', () => {
     console.log(`fake GitHub and Gitee on ${base}: v${version}, ${name}, SHA-256 ${digest}`)
-    console.log(`  WAKUWAKU_UPDATE_URL=${base}/github/latest`)
-    console.log(`  WAKUWAKU_UPDATE_GITEE_URL=${base}/gitee/`)
+    console.log(`  ATOLL_UPDATE_URL=${base}/github/latest`)
+    console.log(`  ATOLL_UPDATE_GITEE_URL=${base}/gitee/`)
   })

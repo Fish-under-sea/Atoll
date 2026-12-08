@@ -1,6 +1,6 @@
 // 插件外部窗口的宿主容器（2.2.0 §5）。只做三件事：
 //   ① 把一个**已授权**的插件页面装进沙箱 iframe（票据由宿主在建窗时签发）；
-//   ② 把页面桥（fish:call / fish:ready / fish:escape）转给 Rust，把结果与宿主事件转回页面；
+//   ② 把页面桥（atoll:call / atoll:ready / atoll:escape）转给 Rust，把结果与宿主事件转回页面；
 //   ③ 页面上报 ready 之前窗口是隐藏的；Escape 走宿主出口真正销毁窗口。
 // 这里不画任何业务 UI，也不认识任何插件 ID：票据才是身份。
 ;(function () {
@@ -16,7 +16,7 @@
   const pending = new Set()
 
   function validateCall(row) {
-    if (!row || row.type !== 'fish:call' || !Number.isSafeInteger(row.id) || row.id < 1) return '插件页面请求编号无效（错误码 INVALID_REQUEST）'
+    if (!row || row.type !== 'atoll:call' || !Number.isSafeInteger(row.id) || row.id < 1) return '插件页面请求编号无效（错误码 INVALID_REQUEST）'
     if (typeof row.method !== 'string' || !/^[a-zA-Z0-9_.-]{1,100}$/.test(row.method) || /^(host|plugin)\./.test(row.method)) return '插件页面请求方法无效（错误码 INVALID_METHOD）'
     let length = 0
     try {
@@ -72,7 +72,7 @@
     // 只认这个 iframe、沙箱来源（opaque 的 'null'）和本窗口票据发来的消息。
     if (!frame.contentWindow || event.source !== frame.contentWindow || event.origin !== 'null') return
     if (!row || row.ticket !== ticket) return
-    if (row.type === 'fish:ready') {
+    if (row.type === 'atoll:ready') {
       if (ready) return
       ready = true
       say('')
@@ -83,20 +83,20 @@
       }
       return
     }
-    if (row.type === 'fish:escape') {
+    if (row.type === 'atoll:escape') {
       void invoke('plugin_window_close').catch(() => {})
       return
     }
-    if (row.type !== 'fish:call') return
+    if (row.type !== 'atoll:call') return
     const validId = Number.isSafeInteger(row.id) && row.id >= 1
     const rejected = validateCall(row)
     if (rejected || !accepts(row)) {
-      if (validId) toPage({ type: 'fish:result', ticket, id: row.id, error: rejected })
+      if (validId) toPage({ type: 'atoll:result', ticket, id: row.id, error: rejected })
       return
     }
     if (pending.has(row.id)) return
     if (pending.size >= 16) {
-      toPage({ type: 'fish:result', ticket, id: row.id, error: '插件页面并发请求过多（上限 16）（错误码 TOO_MANY_REQUESTS）' })
+      toPage({ type: 'atoll:result', ticket, id: row.id, error: '插件页面并发请求过多（上限 16）（错误码 TOO_MANY_REQUESTS）' })
       return
     }
     pending.add(row.id)
@@ -108,7 +108,7 @@
     } finally {
       pending.delete(row.id)
     }
-    toPage({ type: 'fish:result', ticket, id: row.id, ...answer })
+    toPage({ type: 'atoll:result', ticket, id: row.id, ...answer })
   })
 
   // 宿主事件（ready/closed/anchorChanged/fileDrop/dock）交给插件页。2.3.4（#88 B3）：
@@ -119,7 +119,7 @@
       window.__TAURI__.event.listen('plugin:window-event', event => {
         const payload = event && event.payload
         if (!payload || !ticket || payload.generation !== generation) return
-        toPage({ type: 'fish:window-event', ticket, ...payload })
+        toPage({ type: 'atoll:window-event', ticket, ...payload })
       })
     }
   } catch {
@@ -132,5 +132,5 @@
   })
 
   void start()
-  window.FishContainer = { start }
+  window.AtollContainer = { start }
 })()

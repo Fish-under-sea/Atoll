@@ -1,4 +1,4 @@
-﻿# New mail in Wakuwaku's island, over IMAP: the unread count, and for each
+﻿# New mail in Atoll's island, over IMAP: the unread count, and for each
 # new letter the island opens with who it is from and what about. Sender and
 # subject are private: while the settings' 显示具体内容 is off, only the
 # count shows.
@@ -9,7 +9,7 @@
 # The password: QQ, 163, 126, Gmail, iCloud and Yahoo take an app password
 # (授权码, app-specific password) for IMAP, not the one you log in with;
 # -Setup says where each gives one. It is kept encrypted for your Windows
-# account (DPAPI) under %LOCALAPPDATA%\wakuwaku\secrets, never on the command
+# account (DPAPI) under %LOCALAPPDATA%\Atoll\secrets, never on the command
 # line. Outlook.com, Hotmail and Microsoft 365 take no passwords any more:
 # use mail-microsoft.ps1 (or Thunderbird and its extension).
 #
@@ -90,11 +90,11 @@ function Find-Server($address) {
 
 # --- The password, kept for this Windows account (DPAPI) ---------------------------
 
-$secrets = Join-Path $env:LOCALAPPDATA 'wakuwaku\secrets'
+$secrets = Join-Path $env:LOCALAPPDATA 'Atoll\secrets'
 $secretFile = Join-Path $secrets ("imap-" + ($Address.ToLower() -replace '[^a-z0-9._@-]', '_') + '.txt')
 
 function Get-Password {
-  if ($env:WAKUWAKU_MAIL_PASSWORD) { return $env:WAKUWAKU_MAIL_PASSWORD }
+  if ($env:ATOLL_MAIL_PASSWORD) { return $env:ATOLL_MAIL_PASSWORD }
   if (-not (Test-Path $secretFile)) { throw "还没有 $Address 的授权码：先运行一次，加上 -Setup" }
   [Net.NetworkCredential]::new('', (Get-Content $secretFile | ConvertTo-SecureString)).Password
 }
@@ -225,7 +225,7 @@ function Read-Inbox($box, $password) {
   try {
     # Some servers (163, 126, yeah.net) want to know the client before they
     # open a folder; before and after logging in, as servers differ in when.
-    $id = 'ID ("name" "Wakuwaku" "version" "1.0" "vendor" "Wakuwaku")'
+    $id = 'ID ("name" "Atoll" "version" "3.0" "vendor" "Atoll")'
     $imap.Run($id) | Out-Null
     $login = $imap.Run("LOGIN $(Quote $(if ($User) { $User } else { $Address })) $(Quote $password)")
     if (-not $login.Ok) { throw "登录失败：$($login.Status)" }

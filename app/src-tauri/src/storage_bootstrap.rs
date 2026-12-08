@@ -44,7 +44,7 @@ mod tests {
     #[test]
     fn copies_host_only_and_restarts_without_touching_legacy_ofm_or_existing_target() {
         let root: PathBuf = std::env::temp_dir().join(format!("fish-bootstrap-{}-{}", std::process::id(), crate::now_ms()));
-        let host_root = root.join(".fish-dock/host");
+        let host_root = root.join(".atoll/host");
         crate::storage::initialize(&host_root, "host", "1.0.2", 1).unwrap();
         let owner = crate::storage_context::Identity { plugin_id:"host".into(), directory:"host".into(), plugin_version:"1.0.2".into(), data_schema:1 };
         fs::write(host_root.join("storage.json"), serde_json::to_vec(&owner).unwrap()).unwrap();

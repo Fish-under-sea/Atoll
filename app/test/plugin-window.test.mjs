@@ -38,12 +38,12 @@ function sdk() {
   const context = { window, document, parent, location: { pathname: `/${TICKET}/page.html` }, setTimeout, clearTimeout, console, Map, Set, Object, Error, String, Number, RegExp, JSON, TypeError, Promise }
   vm.createContext(context)
   vm.runInContext(read('..', 'sdk', 'browser', 'bridge.js'), context)
-  const api = window.FishDock
+  const api = window.Atoll
   const fromParent = row => { for (const fn of listeners.message) fn({ data: row, source: parent }) }
   const escape = () => { for (const fn of listeners.keydown) fn({ key: 'Escape' }) }
-  const answer = (id, result) => fromParent({ type: 'fish:result', ticket: TICKET, id, result })
-  // 只看「页面请求」：bridge.js 启动时还会发一条 fish:ready，别混进请求计数。
-  const calls = () => posted.filter(row => row.type === 'fish:call')
+  const answer = (id, result) => fromParent({ type: 'atoll:result', ticket: TICKET, id, result })
+  // 只看「页面请求」：bridge.js 启动时还会发一条 atoll:ready，别混进请求计数。
+  const calls = () => posted.filter(row => row.type === 'atoll:call')
   return { api, posted, calls, fromParent, answer, escape, listeners }
 }
 
@@ -102,11 +102,11 @@ test('浏览器 SDK：事件只按票据接收并分发给对应监听器', asyn
   f.api.windows.onEvent(row => seen.push(row))
   f.api.fileDrop.onEvent(row => dropped.push(row))
   // 别的票据发来的事件必须被忽略。
-  f.fromParent({ type: 'fish:window-event', ticket: 'b'.repeat(64), event: 'ready', handle: 'h' })
+  f.fromParent({ type: 'atoll:window-event', ticket: 'b'.repeat(64), event: 'ready', handle: 'h' })
   assert.equal(seen.length, 0)
-  f.fromParent({ type: 'fish:window-event', ticket: TICKET, event: 'ready', handle: 'h-1' })
+  f.fromParent({ type: 'atoll:window-event', ticket: TICKET, event: 'ready', handle: 'h-1' })
   assert.equal(seen.length, 1)
-  f.fromParent({ type: 'fish:window-event', ticket: TICKET, event: 'fileDrop', phase: 'drop', paths: ['x'] })
+  f.fromParent({ type: 'atoll:window-event', ticket: TICKET, event: 'fileDrop', phase: 'drop', paths: ['x'] })
   assert.equal(seen.length, 2, '窗口监听器也收到 fileDrop（插件自己分辨）')
   assert.equal(dropped.length, 1)
   assert.deepEqual(dropped[0].paths, ['x'])
@@ -115,7 +115,7 @@ test('浏览器 SDK：事件只按票据接收并分发给对应监听器', asyn
 test('浏览器 SDK：Escape 交给宿主关闭（透明浮窗没有原生关闭按钮）', () => {
   const f = sdk()
   f.escape()
-  const escape = f.posted.find(row => row.type === 'fish:escape')
+  const escape = f.posted.find(row => row.type === 'atoll:escape')
   assert.ok(escape, 'Escape 必须发给父页面（宿主出口）')
   assert.equal(escape.ticket, TICKET)
 })
@@ -147,7 +147,7 @@ function panel() {
   }
   const invoke = async command => {
     calls.push(command)
-    if (command === 'extension_page') { const ticket = 'c'.repeat(63) + String(calls.length); tickets.push(ticket); return { url: `http://fish-plugin.localhost/${ticket}/page.html`, ticket, generation: 7 } }
+    if (command === 'extension_page') { const ticket = 'c'.repeat(63) + String(calls.length); tickets.push(ticket); return { url: `http://atoll-plugin.localhost/${ticket}/page.html`, ticket, generation: 7 } }
     return null
   }
   return { document, hostWindow, invoke, calls, listeners }
@@ -164,7 +164,7 @@ test('设置面板插件页：外部窗口事件只转给同一插件的帧', as
   const f = panel()
   const page = ExtensionPage.create({ invoke: f.invoke, lang: () => 'zh', hostWindow: f.hostWindow, document: f.document })
   const others = f.document.createElement('div'), mine = f.document.createElement('div')
-  await page.enter(others, { key: 'fish.clash/main', title: 'Clash', digest: 'd1' })
+  await page.enter(others, { key: 'atoll.clash/main', title: 'Clash', digest: 'd1' })
   await page.enter(mine, { key: 'acme.weather/main', title: '天气', digest: 'd2' })
   await until(() => f.listeners['tauri:plugin:window-event'], '事件桥挂上')
   const frameOf = key => f.document.body.children.find?.(() => false)
@@ -180,12 +180,12 @@ test('设置面板插件页：外部窗口事件只转给同一插件的帧', as
       for (const grand of child.children || []) for (const posted of grand.posted || []) sent.push(posted)
     }
   }
-  const received = sent.filter(row => row && row.type === 'fish:window-event')
+  const received = sent.filter(row => row && row.type === 'atoll:window-event')
   assert.equal(received.length, 1, '只转给同一插件的帧')
   assert.equal(received[0].event, 'ready')
   // 别的插件的事件一条都不转。
-  f.listeners['tauri:plugin:window-event']({ payload: { plugin: 'fish.magpie', event: 'ready', handle: 'h-2' } })
-  assert.equal(sent.filter(row => row && row.type === 'fish:window-event').length, 1)
+  f.listeners['tauri:plugin:window-event']({ payload: { plugin: 'atoll.magpie', event: 'ready', handle: 'h-2' } })
+  assert.equal(sent.filter(row => row && row.type === 'atoll:window-event').length, 1)
   const ownFrame = mine.children[0].children[0]
   const before = ownFrame.posted.length
   f.listeners['tauri:plugin:window-event']({ payload: { plugin: 'acme.weather', generation: 6, event: 'fileDrop', paths: ['synthetic-old-session'] } })
@@ -255,11 +255,11 @@ test('#88 P6：setStow 在 island home 恒定上报 sizeOf(compact)，与是否�
 // 不再只挑固定字段（旧代码把 dock 内容全丢了）。投递类型与 extension-page.js 一致。
 test('#88 B3：window.js 用 ...payload 全量转发，保留 dock 的 type/action/rect', () => {
   const window = read('src', 'window', 'window.js')
-  assert.ok(window.includes("type: 'fish:window-event', ticket, ...payload"), 'window.js 必须 ...payload 全量转发')
+  assert.ok(window.includes("type: 'atoll:window-event', ticket, ...payload"), 'window.js 必须 ...payload 全量转发')
   assert.ok(!window.includes("event: payload.event, handle: payload.handle, reason: payload.reason"), '不再手工挑字段')
-  // 与 extension-page.js 同形：都是 fish:window-event + ...payload。
+  // 与 extension-page.js 同形：都是 atoll:window-event + ...payload。
   const page = read('src', 'pet', 'extension-page.js')
-  assert.ok(page.includes("type:'fish:window-event'") || page.includes("type: 'fish:window-event'"))
+  assert.ok(page.includes("type:'atoll:window-event'") || page.includes("type: 'atoll:window-event'"))
 })
 
 // 2.3.4（#88 H6/H10）：浏览器 SDK 暴露 reopen（保留句柄/订阅）与 dock.reserve/release。
@@ -328,6 +328,6 @@ test('window.js 对齐 extension-page.js 的请求方法名、2 MiB 上限、并
   assert.ok(windowSrc.includes('!/^[a-zA-Z0-9_.-]{1,100}$/.test(row.method)'), '校验方法名格式')
   assert.ok(windowSrc.includes('/^(host|plugin)\\./.test(row.method)'), '拦截保留命名空间')
   assert.ok(windowSrc.includes('2 * 1024 * 1024'), '单条请求体上限提升至 2 MiB（≥ 1.2 MiB）')
-  assert.ok(windowSrc.includes('PAYLOAD_TOO_LARGE') && windowSrc.includes('TOO_MANY_REQUESTS'), '超限或并发超限时显式回传 fish:result 错误而非静默丢弃')
+  assert.ok(windowSrc.includes('PAYLOAD_TOO_LARGE') && windowSrc.includes('TOO_MANY_REQUESTS'), '超限或并发超限时显式回传 atoll:result 错误而非静默丢弃')
   assert.ok(windowSrc.includes('pending.size >= 16') && windowSrc.includes('pending.has(row.id)'), '限制并发数与重复请求 ID')
 })

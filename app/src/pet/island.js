@@ -109,7 +109,7 @@
   let screenTop = null
   const EAR = 64
   // At the top of the screen, the side island.rs placed her window at
-  // (pet:update islandAt: left, center, right; zhoupengjie/Wakuwaku#59): the
+  // (pet:update islandAt: left, center, right; upstream #59): the
   // island laid out at that side of it (isl-at-left, isl-at-right), and all
   // that follows it (anchor.js). None said (an older island.rs), the
   // centre, where it is.
@@ -360,7 +360,7 @@
   // On the taskbar, what stands open up from the strip, as last told:
   // the island (open in any way), and the lists and flyouts over the strip
   // (watchPresses). Opening, her window is raised over any window come over
-  // it (openedUp, island.rs raise, zhoupengjie/Wakuwaku#55).
+  // it (openedUp, island.rs raise, upstream #55).
   const openUp = { island: false, pops: false }
   // The open island's lines scrolled this far (fillExpanded), and a card
   // just unfolded in them, to be brought into sight.
@@ -1088,7 +1088,7 @@
     return height <= BASE.height ? null : { width: innerWidth, height }
   }
 
-  // The most the open island may be on the taskbar (zhoupengjie/Wakuwaku#55):
+  // The most the open island may be on the taskbar (upstream #55):
   // within the room kept above the strip, so the window never grows up for
   // it (a window growing up moves its top-left corner, which flashes; the
   // widgets' rows and the cards unfolded in them can take more than the
@@ -1152,7 +1152,7 @@
   // stay (style.css shrinking) until it has shrunk, then fade to the
   // capsule's over GROUND_FADE_MS: gone at once, a bare capsule's ground
   // left the open island's words over the desktop while it was still big
-  // (zhoupengjie/Wakuwaku#16). Open again meanwhile, it has them at once.
+  // (upstream #16). Open again meanwhile, it has them at once.
   const GROUND_FADE_MS = 180
   let groundWait = null
   const stillMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -1179,7 +1179,7 @@
     if (!stillMotion()) island.animate([from], { id: 'ground', duration: GROUND_FADE_MS, easing: 'ease-out' })
   }
 
-  // --- Behind the island: a blur, or a deeper ground (zhoupengjie/Wakuwaku#20) ------
+  // --- Behind the island: a blur, or a deeper ground (upstream #20) ------
   // The page's own blur (--i-blur) blurs only what the page draws: open
   // above the strip, a see-through look had other programs' windows sharp
   // behind it. Under it, then, a window of Windows' acrylic (backplate.rs):
@@ -1235,7 +1235,7 @@
         // over: the ground as solid as DEEP_OP till then (isl-firm), as
         // while it moves, back as the plate fades in. It stood see-through
         // and clear over the windows behind for the whole spring, then went
-        // white (zhoupengjie/Wakuwaku#43).
+        // white (upstream #43).
         if (resized) firmGround()
         plateWait = afterSpring(() => {
           plateWait = null
@@ -1366,7 +1366,7 @@
     if (fades && !stillMotion()) island.animate([{ offset: 0, backgroundColor: from }], { id: 'deep', duration: DEEP_MS, easing: 'ease' })
   }
 
-  // --- Out of the way of the window under it (zhoupengjie/Wakuwaku#49) ----------------
+  // --- Out of the way of the window under it (upstream #49) ----------------
   // At the top of the screen the closed island lay over the window under it
   // (a maximized browser's tab strip), and a press on a tab there was the
   // island's. While a window lies under it (island.rs look_under), unless
@@ -1761,7 +1761,7 @@
     .catch(() => {})
   quickBox.append(netMark, volMark, batMark)
   // The wheel turned on it: the volume, as on Windows' own taskbar
-  // (zhoupengjie/Wakuwaku#35): a notch a step up or down (2%, by Windows'
+  // (upstream #35): a notch a step up or down (2%, by Windows'
   // volume keys, its own flyout shown); a touchpad's or a fine wheel's
   // small turns gathered to a notch's worth. Not while the layout is edited.
   let wheelGathered = 0
@@ -1887,7 +1887,7 @@
   // The layout: the one being edited, or as kept, or before any as
   // taskbarAlign had it; each part once, one it lacks (new since) where the
   // default has it; the widgets put there (widgets.js layoutOf). No gear
-  // (zhoupengjie/Wakuwaku#38): the settings are a press on her capsule, or
+  // (upstream #38): the settings are a press on her capsule, or
   // her menus', away, as Windows 11's taskbar has none; one kept in an old
   // layout is left out, as a part no longer there.
   // The monitor's part may be taken off (#53): dragged off the strip it is
@@ -3448,7 +3448,7 @@
       }
       const head = el('div', 'whead', app.name)
       rows.push(head, item(t(lang, windows.length ? 'taskbar.newWindow' : 'taskbar.open'), 'launch'), item(t(lang, app.pinned ? 'taskbar.unpin' : 'taskbar.pin'), app.pinned ? 'unpin' : 'pin'))
-      // Windows' End task while its setting is on (zhoupengjie/Wakuwaku#36),
+      // Windows' End task while its setting is on (upstream #36),
       // over the close as on Windows' menu: the program's windows' processes
       // ended (tasks.rs end_task). None for File Explorer, as Windows offers
       // none: its windows are the shell's own (explorer.exe).
@@ -3567,11 +3567,11 @@
 
   // A press on a program's button: one not running starts; one window goes
   // to the front, or is minimized when in front; several, their list at
-  // once to pick one from, as Windows 11's own (zhoupengjie/Wakuwaku#34:
+  // once to pick one from, as Windows 11's own (upstream #34:
   // they all came to the front together, or all went down), and pressed
   // again it goes. One the pointer rested on stays open for the press.
   // With the keys and the other buttons as on Windows' own
-  // (zhoupengjie/Wakuwaku#36, presses.js pressOf): the middle button or
+  // (upstream #36, presses.js pressOf): the middle button or
   // Shift, another of it; Ctrl and Shift, another as administrator; Ctrl on
   // one with several windows, the next of them; a right press, its menu,
   // with Shift its window's own menu (one for all its windows when it has
@@ -3745,7 +3745,7 @@
   // The pointer resting on a running program's button: its windows. With
   // another's list open, only once it has been on this button as long as
   // Windows' own taskbar waits, and not while it is on its way up into
-  // the list (aim.js, zhoupengjie/Wakuwaku#56): it changed at once to any
+  // the list (aim.js, upstream #56): it changed at once to any
   // button crossed on the way to a card.
   const aim = window.Aim.create()
   const aimList = () => (popFor?.kind === 'list' && !pop.hidden ? { key: popFor.app, rect: pop.getBoundingClientRect(), edge: tbEdge() } : null)
@@ -3781,7 +3781,7 @@
   // button half a second: its window to the front, or with several their
   // list open, a card in it held over as long bringing that one, for the
   // file to be let go of in the window, as on Windows' own
-  // (zhoupengjie/Wakuwaku#36). The drag's place comes from Tauri
+  // (upstream #36). The drag's place comes from Tauri
   // (bridge.js onFileDrag, which also plays it as the pointer's: the list
   // goes once the drag has left it and the buttons a moment, as for the
   // pointer). What it is held over: 'win:<id>', 'app:<key>', or null.
@@ -3959,7 +3959,7 @@
   // The strip as thick as it lies on the screen (island.rs tell_strip): its
   // physical px over the scale, a fraction of a CSS px if need be, so its
   // inner edge is the work area's, where maximized windows stop (a hairline
-  // gap at 175%: zhoupengjie/Wakuwaku#2). 48 until told.
+  // gap at 175%: upstream #2). 48 until told.
   let stripThick = 0
   let stripScale = 0
   function setStrip() {
@@ -4003,7 +4003,7 @@
   // At 175% Chromium makes the page a little bigger than its window (the
   // window's 1204 px over 1.75 come to 688.00006 in its sums, so 689 CSS
   // px): what lies along the page's foot or right end lay past the window's,
-  // the strip 2 px low and a gap above it (zhoupengjie/Wakuwaku#19). The
+  // the strip 2 px low and a gap above it (upstream #19). The
   // overhang cut off (style.css body.home-taskbar); a few px at most, else
   // it is the window being resized under a size told before.
   let winPx = null
@@ -4059,7 +4059,7 @@
   const modeNow = () => (home() === 'taskbar' ? look.mode : now.winLight === true ? 'light' : 'dark')
   // The look as the settings give it now (none: the defaults): on the
   // taskbar where her end is a capsule (islandLook), at the top of the
-  // screen its own (islandTopLook, zhoupengjie/Wakuwaku#27); and its
+  // screen its own (islandTopLook, upstream #27); and its
   // ground's colour (null: none given), how solid (0.2 to 1; solid when no
   // colour is given) and blurred.
   const lookNow = () => (home() === 'taskbar' ? (isCapsule() && config.islandLook?.[look.mode]) || {} : config.islandTopLook?.[modeNow()] || {})
@@ -4317,7 +4317,7 @@
   // 关秒时文本一分钟才变，同样不会多画）。
   const CLOCK_TICK_MS = 1000
   setInterval(() => isOn() && home() === 'taskbar' && tickClock(), CLOCK_TICK_MS)
-  // Its tip as Windows' own (zhoupengjie/Wakuwaku#36, clock.rs): the date in
+  // Its tip as Windows' own (upstream #36, clock.rs): the date in
   // full with its weekday, in the person's own format, and Windows'
   // additional clocks; read anew each minute and as the pointer comes.
   function tipClock() {
@@ -4873,7 +4873,7 @@
   // A right press: a tray icon's program has it; on the input method, the
   // input methods to pick from; on a widget put there, its card; on the
   // volume, the network or the clock, the menu Windows' own taskbar has
-  // there (zhoupengjie/Wakuwaku#36: tray.rs part_menu); elsewhere, her menu.
+  // there (upstream #36: tray.rs part_menu); elsewhere, her menu.
   barRest.addEventListener('contextmenu', e => {
     e.preventDefault()
     if (trayKey(e)) return
@@ -4928,12 +4928,11 @@
   // the mouse over them there (pointer.rs solid). By enter and leave alone
   // its mode flipped while the pointer was on the bar, a press going to the
   // window under it and only its release coming here, so 完成 and 取消 did
-  // nothing (zhoupengjie/Wakuwaku#53). A couple of px more all round.
+  // nothing (upstream #53). A couple of px more all round.
   // picker.js: the picker, its popover, the capsule's panel and a toast
   // with 撤销 too, editing or not, in either home (on: the layout being
   // edited, for her menu's 退出编辑; the rects whatever it is).
-  // （本地模型控制台那套独立层已随 2.0.0 的 OFM 插件页下线，这里不再有它那一份
-  //   solid。）
+  // （本地模型控制台已改由插件页提供，这里不再有单独的 solid 层。）
   let solidSent = ''
   function sendSolid() {
     if (!isOn()) return
@@ -5290,7 +5289,7 @@
   }
 
   // Open by itself for ms: what the 「她有事告诉你时」 setting governs as
-  // long as the hold says (Flow.openFor, zhoupengjie/Wakuwaku#65), Infinity
+  // long as the hold says (Flow.openFor, upstream #65), Infinity
   // until seen: open until the pointer has been over it (seenNudge), its own
   // time (after: NUDGE_MS, NUDGE_READ_MS) from then on. kind: what opened it
   // (an ending's goes as its session is at work again: movedOn).
@@ -5327,7 +5326,7 @@
     clearTimeout(nudgeTimer)
   }
 
-  // A press on the island while it is open by itself (zhoupengjie/Wakuwaku#45):
+  // A press on the island while it is open by itself (upstream #45):
   // what a widget's words point to opens (a letter, the updates), as it
   // always did; any other press closes it, rather than opening the settings
   // and leaving it to its time.
@@ -5367,7 +5366,7 @@
   // runs round her capsule (round her portrait on the black strip, where
   // she has none) twice, in steps (15 a second), stays lit and still
   // until the hold setting's time from the event is over (until seen: until
-  // the island opens; zhoupengjie/Wakuwaku#65) and fades, and a dot
+  // the island opens; upstream #65) and fades, and a dot
   // stays on her portrait until the island has been open for any reason
   // (seen). What it would have shown is there as it opens next (pending):
   // an ending's own words are its session's anyway. Only a session waiting on the person
@@ -5406,7 +5405,7 @@
     // when it shows now; a prompt leaves it for after.
     if (kind !== 'waiting') pending = how && how !== 'open' && how !== 'show' && !Flow.isEnding(kind) ? { ...show, until: Date.now() + Flow.keepFor(kind, config.hold) } : null
     // Opened by itself: as long as the hold says (it stayed its few seconds
-    // whatever was chosen, zhoupengjie/Wakuwaku#65). Already open (show):
+    // whatever was chosen, upstream #65). Already open (show):
     // it is being looked at, its own few seconds.
     if (how === 'open' || how === 'show') return nudgeFor(show.clip, show.text, how === 'open' ? Flow.openFor(kind, config.hold, show.ms) : show.ms, show.widget, { kind, after: show.ms })
     if (!how || how === 'later') return update()
@@ -5440,7 +5439,7 @@
 
   function ring(kind) {
     // Held lit after its turns for as long as the hold says (until seen: until
-    // the island opens), zhoupengjie/Wakuwaku#65.
+    // the island opens), upstream #65.
     const step = Flow.play(flowState, kind, performance.now(), { still: stillMotionNow(), hold: Flow.holdMs(config.hold) })
     flowState = step.state
     if (step.act === 'start') {
@@ -5473,7 +5472,7 @@
   // dot as it fades and its end, timed anew. Its turning in steps (15 a
   // second, Flow.stepsOf: each a new angle set, nothing animated between
   // them; the user, 2026-10-18), its light smoothly. Held (the hold setting,
-  // zhoupengjie/Wakuwaku#65): animated only until it is held still
+  // upstream #65): animated only until it is held still
   // (holdRing), down again at the hold's end (fadeRing); until seen, no end
   // of its own (the island opening ends it: stopRing).
   function animateRing(r) {
@@ -6074,7 +6073,7 @@
 
   // A turn begun again (the one shown at work once more, from an ending):
   // what said how the last one ended has said it. Held long (the hold
-  // setting, zhoupengjie/Wakuwaku#65: up to 10 minutes, or until seen), the
+  // setting, upstream #65: up to 10 minutes, or until seen), the
   // island open by itself for it would stay open over her at work, its ring
   // lit round it: the one closes, the other goes down into its dot as at
   // its time. Not as it settles back to rest (main's hold over, as theirs

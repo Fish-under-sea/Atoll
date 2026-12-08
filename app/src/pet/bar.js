@@ -91,7 +91,7 @@
   }
 
   // The clock's tip and its right press as on the main taskbar
-  // (zhoupengjie/Wakuwaku#36): the date in full and Windows' additional
+  // (upstream #36): the date in full and Windows' additional
   // clocks (clock.rs), read anew each minute and as the pointer comes; the
   // menu Windows' own taskbar has there (tray.rs part_menu).
   function tipClock() {
@@ -283,9 +283,9 @@
   // Presses: Start and the clock open what Windows' do, the sliver shows the
   // desktop; a program's button as on the main taskbar (island.js pressApp):
   // one not running starts, one window to the front or minimized, several
-  // their list to pick from, pressed again it goes (zhoupengjie/Wakuwaku#34);
+  // their list to pick from, pressed again it goes (upstream #34);
   // with the keys and the other buttons as on Windows' own
-  // (zhoupengjie/Wakuwaku#36, presses.js pressOf).
+  // (upstream #36, presses.js pressOf).
   const appOf = key => (state.windows || []).find(a => a.app === key)
   // The window Ctrl and a press last brought (island.js cycled).
   let cycled = null
@@ -380,7 +380,7 @@
   }
   // Another's list open: this button's only once the pointer has been on it
   // as long as Windows' own taskbar waits, and not while it is on its way
-  // up into the list (aim.js, zhoupengjie/Wakuwaku#56), as on the main
+  // up into the list (aim.js, upstream #56), as on the main
   // taskbar (island.js aimPop). Where the list's window lies, in this
   // page's px, comes once it is laid (bars.rs barpop_place).
   const aim = window.Aim.create()

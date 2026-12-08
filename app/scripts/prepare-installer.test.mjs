@@ -7,7 +7,7 @@ import path from 'node:path'
 import { hashFile, inventory, writeManifest, NOTICE_TEXT, REQUIRED, MANIFEST_SCHEMA, PRODUCT, productVersion, upstreamLicenseSource, REPO_ROOT } from './prepare-installer.mjs'
 
 async function fakeResources() {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'fish-res-'))
+  const root = await mkdtemp(path.join(os.tmpdir(), 'atoll-res-'))
   for (const name of REQUIRED) {
     await mkdir(path.dirname(path.join(root, name)), { recursive: true })
     await writeFile(path.join(root, name), `payload for ${name}\n`)
@@ -16,7 +16,7 @@ async function fakeResources() {
 }
 
 // 2.1.9：固定版 WebView2 与它的许可不再随包，清单也不再写 webview2_version。
-const OPTIONS = { version: '0.3.3', nodeVersion: '24.14.0' }
+const OPTIONS = { version: '3.0.0', nodeVersion: '24.14.0' }
 
 test('资源清单记录每个文件的字节与 SHA-256，且不含清单自身', async () => {
   const root = await fakeResources()
@@ -88,6 +88,8 @@ test('清单不再写 webview2_version，也不再把固定版运行时列为必
 })
 
 test('NOTICE 不再引用固定版 WebView2 与它的许可原文，但要说清运行时由系统提供', () => {
+  assert.equal(PRODUCT, 'Atoll')
+  assert.match(NOTICE_TEXT, /^Atoll runtime resources/)
   assert.doesNotMatch(NOTICE_TEXT, /Fixed Version|WebView2-Fixed-Version|SmartScreen|fixed=true/i)
   assert.match(NOTICE_TEXT, /Node\.js/, 'Node 的许可入口要留着')
   assert.match(NOTICE_TEXT, /Wakuwaku/, '上游许可原文要留着')
@@ -113,7 +115,7 @@ test('许可原文从仓根 LICENSE 复制，不再引用已删除的 app/LICENS
   // 真实仓库里这个文件必须存在，否则 prepareResources 复制时会 ENOENT。
   assert.equal((await stat(source)).isFile(), true, '仓根 LICENSE 必须是真实文件')
   // 复制逻辑本身：读得到内容、写得进 licenses/Wakuwaku.txt，且非空。
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'fish-license-'))
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'atoll-license-'))
   try {
     await mkdir(path.join(dir, 'licenses'), { recursive: true })
     const dest = path.join(dir, 'licenses/Wakuwaku.txt')

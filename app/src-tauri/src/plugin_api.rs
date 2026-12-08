@@ -63,7 +63,7 @@ pub async fn extension_manage(window:WebviewWindow,action:String,id:Option<Strin
         // 已经按来源回退到上一可用版本，安装成功后据此在插件卡上写
         // 「已安装 X；目录最新 Y 暂不可用」，而目录数据本身一个字都不改（界面保留新版）。
         let download=if action=="install"{
-            if !id.starts_with("fish."){return Err("第三方插件请从「第三方插件」页按包名安装".into());}
+            if !id.starts_with("atoll."){return Err("第三方插件请从「第三方插件」页按包名安装".into());}
             crate::github_access::require_plugin(context,&id)?;
             // 文案分级（#37 / t45）：下载失败要能在面板上说清卡在「下载」这一步，而不是一句笼统报错。
             // fetch_from 已经返回结构化 JSON（一句人话 + 逐源短原因）；其余错误统一走 wrap 分级。
@@ -79,10 +79,10 @@ pub async fn extension_manage(window:WebviewWindow,action:String,id:Option<Strin
         let manager=Manager{context};let node=node(context)?;
         let mut runner=crate::plugin_runtime::CURRENT.lock().map_err(|_|"插件运行锁不可用")?;
         match action.as_str(){
-            "install"=>{let (package,digest,record)=download.ok_or("插件包尚未就绪")?;let official=package.manifest.id.starts_with("fish.");crate::plugin_progress::report(&id,"提交",0,None)?;runner.install(&manager,package,&digest,official,node.as_deref()).map_err(|error|crate::plugin_failure::wrap("verify",error,&crate::data::folder()))?;
+            "install"=>{let (package,digest,record)=download.ok_or("插件包尚未就绪")?;let official=package.manifest.id.starts_with("atoll.");crate::plugin_progress::report(&id,"提交",0,None)?;runner.install(&manager,package,&digest,official,node.as_deref()).map_err(|error|crate::plugin_failure::wrap("verify",error,&crate::data::folder()))?;
                 // 装上了，但装的不是目录里的最新版（新版制品还没发布）：留一条回退提示。
                 // 写不进去只是少一行说明，不该让已经装好的插件变成失败。
-                if let Some(latest)=record.fell_back(){if let Err(error)=manager.note_version_fallback(&id,&record.version,latest){eprintln!("FISH Dock: 插件回退安装提示写入失败（{id}）：{error}");}}
+                if let Some(latest)=record.fell_back(){if let Err(error)=manager.note_version_fallback(&id,&record.version,latest){eprintln!("Atoll: 插件回退安装提示写入失败（{id}）：{error}");}}
             },
             "enabled"=>runner.set_enabled(&manager,&id,enabled.ok_or("插件启停操作缺少目标状态")?,node.as_deref())?,
             // 自启动开关（#38）：写注册表 + Dock 运行中就立即拉起/停止该插件服务。
@@ -174,14 +174,14 @@ pub async fn extension_page_call(window:WebviewWindow,ticket:String,method:Strin
 pub fn resume(){
     std::thread::spawn(||{
         let Some(context)=crate::storage_context::current()else{return};
-        let mut runner=match crate::plugin_runtime::CURRENT.lock(){Ok(runner)=>runner,Err(_)=>{eprintln!("FISH Dock: 插件运行锁不可用，跳过自启动恢复");return;}};
+        let mut runner=match crate::plugin_runtime::CURRENT.lock(){Ok(runner)=>runner,Err(_)=>{eprintln!("Atoll: 插件运行锁不可用，跳过自启动恢复");return;}};
         // 逐插件容错（#38）：以前 node 探测 / prepare / resume 任一失败就把整批自启动
         // 跳过。现在运行时探测失败只记一行，仍逐个插件走 resume —— 需要 Node 的插件
         // 各自失败并在卡片上显示原因，原生插件照常拉起。开发预览装载失败同理。
         let discovered=node(context);
-        let node=match &discovered{Ok(path)=>path.as_deref(),Err(error)=>{eprintln!("FISH Dock: 插件 Node 运行时探测失败，将逐个插件报告：{error}");None}};
-        if let Err(error)=crate::plugin_development::prepare(context,&mut runner,node){eprintln!("FISH Dock: 插件开发预览装载失败（不影响已装插件）：{error}");}
-        if let Err(error)=runner.resume(&Manager{context},node){eprintln!("FISH Dock: 插件恢复失败：{error}");}
+        let node=match &discovered{Ok(path)=>path.as_deref(),Err(error)=>{eprintln!("Atoll: 插件 Node 运行时探测失败，将逐个插件报告：{error}");None}};
+        if let Err(error)=crate::plugin_development::prepare(context,&mut runner,node){eprintln!("Atoll: 插件开发预览装载失败（不影响已装插件）：{error}");}
+        if let Err(error)=runner.resume(&Manager{context},node){eprintln!("Atoll: 插件恢复失败：{error}");}
     });
 }
 pub fn shutdown(){if let Ok(mut runner)=crate::plugin_runtime::CURRENT.lock(){runner.close();}}
@@ -201,7 +201,7 @@ pub fn pause(){if let Ok(mut runner)=crate::plugin_runtime::CURRENT.lock(){runne
     #[test]fn the_search_command_carries_every_field_the_ui_reads(){
         let fixture:Value=serde_json::from_str(include_str!("../../test/fixtures/thirdparty-search.json")).unwrap();
         let report=|hits:usize,total:usize,filtered:usize,has_more:bool,next_from:usize| crate::plugin_thirdparty::SearchReport{
-            hits:(0..hits).map(|i|crate::plugin_thirdparty::Hit{name:format!("fish-dock-plugin-p{}",i+1),version:format!("1.0.{}",i+1),description:format!("page fixture {}",i+1),publisher:"fixture".into(),updated:"2026-11-01".into()}).collect(),
+            hits:(0..hits).map(|i|crate::plugin_thirdparty::Hit{name:format!("atoll-plugin-p{}",i+1),version:format!("1.0.{}",i+1),description:format!("page fixture {}",i+1),publisher:"fixture".into(),updated:"2026-11-01".into()}).collect(),
             hidden:0,official:0,total,filtered,has_more,next_from};
         for (got,want) in [(search_json(&report(20,41,20,true,20)),&fixture["firstPage"]),(search_json(&report(5,41,5,true,25)),&fixture["secondPage"])]{
             let keys=|value:&Value|{let mut names:Vec<String>=value.as_object().expect("命令返回体是对象").keys().cloned().collect();names.sort();names};

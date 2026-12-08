@@ -2,8 +2,8 @@
 // ready 只发一次**且在脚本执行时立刻发**、ready 后当场量一次、同一尺寸不重复发、
 // 观察回调在同一帧里合并、解析完再补一次测量。
 //
-// 为什么「立刻发」是契约而不是实现细节：宿主只有收到 fish:ready 才向下投
-// fish:theme；插件自己的经典脚本挂在 body 里，**在 DOMContentLoaded 之前**就
+// 为什么「立刻发」是契约而不是实现细节：宿主只有收到 atoll:ready 才向下投
+// atoll:theme；插件自己的经典脚本挂在 body 里，**在 DOMContentLoaded 之前**就
 // 跑完了。把 ready 推到 DOMContentLoaded，插件初始化时就拿不到主题
 // （真实浏览器 extension-browser 报过 evidence.theme undefined）。
 //
@@ -81,15 +81,15 @@ function boot({ height = 400, readyState = 'complete', bodyAtParse = true } = {}
   return {
     posted, observers, win, parent,
     types: () => posted.map(row => row.type),
-    layouts: () => posted.filter(row => row.type === 'fish:layout'),
-    readies: () => posted.filter(row => row.type === 'fish:ready'),
+    layouts: () => posted.filter(row => row.type === 'atoll:layout'),
+    readies: () => posted.filter(row => row.type === 'atoll:ready'),
     setHeight: value => { state.height = value },
     setBody: value => { state.body = value; doc.body = value },
     fireFrame: () => { const run = frames.splice(0); for (const fn of run) fn() },
     resize: () => observers.at(-1)?.fn(),
     domReady: () => doc.domReady?.(),
     // 模拟宿主收到 ready 后投回来的主题消息（与 extension-page.js 的 theme() 同形）。
-    theme: mode => win.dispatchEvent({ type: 'message', source: parent, data: { type: 'fish:theme', ticket: TICKET, title: 'T', mode, colors: { '--dock-bg': '#fff' } } }),
+    theme: mode => win.dispatchEvent({ type: 'message', source: parent, data: { type: 'atoll:theme', ticket: TICKET, title: 'T', mode, colors: { '--dock-bg': '#fff' } } }),
     dockTheme: () => doc.documentElement.dataset.dockTheme,
     // #67 helpers
     link,
@@ -102,7 +102,7 @@ function boot({ height = 400, readyState = 'complete', bodyAtParse = true } = {}
       doc.click?.(fake)
       return prevented
     },
-    opens: () => posted.filter(row => row.type === 'fish:call' && row.method === 'dock.open_external'),
+    opens: () => posted.filter(row => row.type === 'atoll:call' && row.method === 'dock.open_external'),
   }
 }
 
@@ -131,7 +131,7 @@ test('DOMContentLoaded 只补测量与观察器，ready 不重复发', () => {
 
 test('文档一开始就绪时：一条 ready + 一条当场量到的 layout', () => {
   const bridge = boot({ height: 400 })
-  assert.deepEqual(bridge.types(), ['fish:ready', 'fish:layout'], 'ready 之后立刻量一次')
+  assert.deepEqual(bridge.types(), ['atoll:ready', 'atoll:layout'], 'ready 之后立刻量一次')
   const [layout] = bridge.layouts()
   assert.equal(layout.height, 400)
   assert.equal(layout.layout, 'single')
@@ -157,18 +157,18 @@ test('同一帧里多次观察回调合并成一次测量与一条消息', () =>
 
 test('布局宽窄切换会重新上报，非法值忽略', () => {
   const bridge = boot({ height: 400 })
-  bridge.win.FishDock.setLayout('double')
+  bridge.win.Atoll.setLayout('double')
   bridge.fireFrame()
   assert.equal(bridge.layouts().at(-1).layout, 'double')
   const before = bridge.layouts().length
-  bridge.win.FishDock.setLayout('triple')
+  bridge.win.Atoll.setLayout('triple')
   bridge.fireFrame()
   assert.equal(bridge.layouts().length, before, '非 single/double 不接受')
 })
 
 test('高度为 0 时先不发 layout，出现高度后补发', () => {
   const bridge = boot({ height: 0 })
-  assert.deepEqual(bridge.types(), ['fish:ready'], '只报 ready')
+  assert.deepEqual(bridge.types(), ['atoll:ready'], '只报 ready')
   bridge.setHeight(260)
   bridge.resize(); bridge.fireFrame()
   assert.equal(bridge.layouts().length, 1)
@@ -212,18 +212,18 @@ test('危险协议与畸形地址：不拦、不打开（file/javascript/data/vb
 
 test('程序化 openExternal：没有用户手势就拒绝（且不发消息），绝不静默放宽', async () => {
   const bridge = boot()
-  assert.equal(await settleState(bridge.win.FishDock.openExternal('https://example.com/x')), 'rejected', '无手势必须当场拒绝')
-  assert.equal(bridge.opens().length, 0, '被拒绝就不能发出 fish:call')
+  assert.equal(await settleState(bridge.win.Atoll.openExternal('https://example.com/x')), 'rejected', '无手势必须当场拒绝')
+  assert.equal(bridge.opens().length, 0, '被拒绝就不能发出 atoll:call')
   bridge.setActivation(true)
-  // 手势满足时消息会发出，但要等宿主回 fish:result 才 settle —— 这里断言「已送出、等回复」。
-  assert.equal(await settleState(bridge.win.FishDock.openExternal('https://example.com/x')), 'pending', '有手势时应当发出并等宿主回复')
+  // 手势满足时消息会发出，但要等宿主回 atoll:result 才 settle —— 这里断言「已送出、等回复」。
+  assert.equal(await settleState(bridge.win.Atoll.openExternal('https://example.com/x')), 'pending', '有手势时应当发出并等宿主回复')
   assert.equal(bridge.opens()[0].params.url, 'https://example.com/x')
 })
 
 test('不支持 userActivation 的环境：程序化一律拒绝（只信真实点击）', async () => {
   const bridge = boot()
   bridge.dropActivationApi()
-  assert.equal(await settleState(bridge.win.FishDock.openExternal('https://example.com/x')), 'rejected')
+  assert.equal(await settleState(bridge.win.Atoll.openExternal('https://example.com/x')), 'rejected')
   assert.equal(bridge.opens().length, 0)
   bridge.click('https://example.com/y')
   assert.equal(bridge.opens().length, 1, '真实点击这条路不依赖 userActivation')
@@ -249,14 +249,14 @@ test('同一链接 2 秒内只开一次；连续点两个不同链接都能打�
 // t50 F1：对外的 call() 拒绝保留方法——否则脚本能绕过手势与节流直接开浏览器。
 test('对外 call 拒绝 dock.open_external：无手势/有手势都不发消息', async () => {
   const bridge = boot()
-  assert.equal(await settleState(bridge.win.FishDock.call('dock.open_external', { url: 'https://example.com/x' })), 'rejected')
-  assert.equal(bridge.opens().length, 0, '被拒绝就不能发出 fish:call')
+  assert.equal(await settleState(bridge.win.Atoll.call('dock.open_external', { url: 'https://example.com/x' })), 'rejected')
+  assert.equal(bridge.opens().length, 0, '被拒绝就不能发出 atoll:call')
   bridge.setActivation(true)
-  assert.equal(await settleState(bridge.win.FishDock.call('dock.open_external', { url: 'https://example.com/x' })), 'rejected', '有手势也只能走 openExternal')
+  assert.equal(await settleState(bridge.win.Atoll.call('dock.open_external', { url: 'https://example.com/x' })), 'rejected', '有手势也只能走 openExternal')
   assert.equal(bridge.opens().length, 0)
   // 其它方法仍可正常调用（只禁这一条，不影响 dock.autostart 这类既有能力）。
-  bridge.win.FishDock.call('dock.autostart', { autostart: true }).catch(() => {})
-  assert.equal(bridge.posted.filter(row => row.type === 'fish:call' && row.method === 'dock.autostart').length, 1, '保留名单只挡 open_external')
+  bridge.win.Atoll.call('dock.autostart', { autostart: true }).catch(() => {})
+  assert.equal(bridge.posted.filter(row => row.type === 'atoll:call' && row.method === 'dock.autostart').length, 1, '保留名单只挡 open_external')
 })
 
 // t50 F3：scheme 归一后判定——大写 HTTPS:// 也要识别，并按归一后的地址发出。
@@ -268,16 +268,16 @@ test('大写 HTTPS:// 的链接同样被识别，发出的地址是归一化后�
   assert.equal(open.params.url, 'https://example.com/Path?Q=1', '发出的是归一化地址')
 })
 
-test('openExternal 只接受 http/https；FishDock 仍冻结且保留原接口', async () => {
+test('openExternal 只接受 http/https；Atoll 仍冻结且保留原接口', async () => {
   const bridge = boot()
   bridge.setActivation(true)
-  await assert.rejects(bridge.win.FishDock.openExternal('file:///C:/x'), /只支持 http\/https/)
-  assert.equal(Object.isFrozen(bridge.win.FishDock), true)
-  assert.equal(typeof bridge.win.FishDock.call, 'function')
-  assert.equal(typeof bridge.win.FishDock.setLayout, 'function')
+  await assert.rejects(bridge.win.Atoll.openExternal('file:///C:/x'), /只支持 http\/https/)
+  assert.equal(Object.isFrozen(bridge.win.Atoll), true)
+  assert.equal(typeof bridge.win.Atoll.call, 'function')
+  assert.equal(typeof bridge.win.Atoll.setLayout, 'function')
 })
 
-test('FishDock.theme 接收玻璃模式与自定义颜色、支持订阅与 follow 跟随样式', () => {
+test('Atoll.theme 接收玻璃模式与自定义颜色、支持订阅与 follow 跟随样式', () => {
   const styles = []
   const docStyles = {}
   const posted = []
@@ -303,12 +303,12 @@ test('FishDock.theme 接收玻璃模式与自定义颜色、支持订阅与 foll
     navigator: {}, Date, URL, setTimeout: () => ({}), clearTimeout: () => {},
   })
   const seen = []
-  const unsub = win.FishDock.theme.onChange(t => seen.push(t.dockMode))
+  const unsub = win.Atoll.theme.onChange(t => seen.push(t.dockMode))
   win.dispatchEvent({
     type: 'message',
     source: parent,
     data: {
-      type: 'fish:theme',
+      type: 'atoll:theme',
       ticket: TICKET,
       title: 'Test',
       mode: 'dark',
@@ -326,11 +326,11 @@ test('FishDock.theme 接收玻璃模式与自定义颜色、支持订阅与 foll
   assert.equal(docStyles['--dock-glass-card-op'], '0.22')
   assert.equal(docStyles['--dock-glass-card-blur'], '12px')
   assert.equal(docStyles['--dock-wallpaper-dim'], '0.58')
-  assert.equal(win.FishDock.theme.current().dockMode, 'glass')
+  assert.equal(win.Atoll.theme.current().dockMode, 'glass')
   assert.deepEqual(seen, ['glass'])
-  win.FishDock.theme.follow(true)
+  win.Atoll.theme.follow(true)
   assert.equal(styles.length, 1, 'follow(true) 注入跟随玻璃样式')
-  win.FishDock.theme.follow(false)
+  win.Atoll.theme.follow(false)
   assert.equal(styles.length, 0, 'follow(false) 移除跟随样式')
   unsub()
 })

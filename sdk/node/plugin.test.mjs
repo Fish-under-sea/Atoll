@@ -32,7 +32,7 @@ test('校验握手身份、执行生命周期、停用后撤销命令', async ()
   let activations=0,deactivations=0;
   const f=fixture({activate:()=>{activations++},deactivate:()=>{deactivations++},commands:{echo:value=>value}});
   try {
-    f.send({id:0,method:'host.hello',params:{protocol:1,pluginId:'fish.ofm'}});
+    f.send({id:0,method:'host.hello',params:{protocol:1,pluginId:'atoll.magpie'}});
     assert.equal((await f.next()).error.code,'BAD_HANDSHAKE');
     await activate(f);assert.equal(activations,1);
     f.send({id:3,method:'echo',params:{value:42}});assert.deepEqual((await f.next()).result,{value:42});
@@ -325,8 +325,8 @@ test('dialogs.chooseFolder 不被 5 秒宿主超时打断，会话关闭仍 reje
   assert.match(settled.error,/关闭/);
 });
 
-// 2.3.4 DLG-4：页面 SDK（bridge.js）不提供 FishDock.dialogs。
-test('页面桥不提供 FishDock.dialogs（页面侧不开放选文件夹）', async () => {
+// 2.3.4 DLG-4：页面 SDK（bridge.js）不提供 Atoll.dialogs。
+test('页面桥不提供 Atoll.dialogs（页面侧不开放选文件夹）', async () => {
   const fs=await import('node:fs');
   const url=await import('node:url');
   const file=url.fileURLToPath(new URL('../browser/bridge.js',import.meta.url));

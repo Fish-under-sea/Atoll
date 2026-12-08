@@ -56,12 +56,12 @@ fn start_session(paths: Vec<String>) {
     static LIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     if LIVE.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= MAX_SESSIONS {
         LIVE.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-        eprintln!("FISH Dock: 已有拖出会话在进行，本次忽略");
+        eprintln!("Atoll: 已有拖出会话在进行，本次忽略");
         return;
     }
     std::thread::spawn(move || {
         if let Err(error) = session::run(&paths) {
-            eprintln!("FISH Dock: 拖出会话未能开始：{error}");
+            eprintln!("Atoll: 拖出会话未能开始：{error}");
         }
         LIVE.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     });
@@ -239,7 +239,7 @@ mod tests {
     // 不存在的文件拒绝：拖一个已经不在了的路径只会让资源管理器报错。
     #[test]
     fn missing_files_are_refused() {
-        assert!(check(&["C:/__fish_dock_nonexistent__/x.txt".to_string()]).is_err());
+        assert!(check(&["C:/__atoll_nonexistent__/x.txt".to_string()]).is_err());
     }
 
     // 超过批量上限拒绝。

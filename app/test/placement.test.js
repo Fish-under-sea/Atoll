@@ -4,7 +4,7 @@ const { test } = require('node:test')
 const G = require('../src/pet/deskgrid')
 
 // A widget in one place (the widget design's §7, its note of 2026-10-16;
-// zhoupengjie/Wakuwaku#53): what the closed island takes turns with, whether
+// upstream #53): what the closed island takes turns with, whether
 // the monitor's readings are pinned at its end (or in the strip's part), and
 // what the open island lists (island.js takeWidgets, deskgrid.js placement).
 const all = [

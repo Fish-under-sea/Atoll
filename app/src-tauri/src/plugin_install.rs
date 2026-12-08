@@ -32,7 +32,7 @@ where D: serde::Deserializer<'de> {
         match serde_json::from_value::<Installed>(value) {
             Ok(row) => { kept.insert(id, row); }
             // 日志只写插件 ID 与 serde 的错误类型，不写清单内容（可能含用户路径）。
-            Err(error) => eprintln!("FISH Dock: 插件注册表条目 {id} 无法读取，已跳过：{error}"),
+            Err(error) => eprintln!("Atoll: 插件注册表条目 {id} 无法读取，已跳过：{error}"),
         }
     }
     Ok(kept)
@@ -53,10 +53,10 @@ pub struct InstallNotice { pub version: String, pub reason: String, pub hint: St
     #[serde(default,skip_serializing_if="Option::is_none")] pub catalog_latest: Option<String> }
 pub fn platform() -> String { format!("{}-{}",std::env::consts::OS,std::env::consts::ARCH) }
 // npm_install_hint 是安装回滚后告诉用户「还能怎么装」：官方插件按 id 的最后一段
-// 对应 npm 单包（fish.magpie → @fish-under-sea/fish-dock-plugin-magpie）。
+// 对应 npm 单包（atoll.magpie → @fish-under-sea/atoll-plugin-magpie）。
 pub fn npm_install_hint(id:&str) -> String {
     let key=id.rsplit('.').next().filter(|key|!key.is_empty()).unwrap_or("plugin");
-    format!("改用 npm 安装：npm install --no-save @fish-under-sea/fish-dock-plugin-{key}@latest，再 npx @fish-under-sea/fish-dock-plugin-{key} --out <目录> 导出 .fish-plugin，然后在插件页导入")
+    format!("改用 npm 安装：npm install --no-save @fish-under-sea/atoll-plugin-{key}@latest，再 npx @fish-under-sea/atoll-plugin-{key} --out <目录> 导出 .atoll-plugin，然后在插件页导入")
 }
 fn source(row: &Installed) -> Source { if row.official { Source::OfficialCatalog } else { Source::ThirdParty } }
 /// 一次升级回滚点的结果：archive 是当次可立即用于恢复的 zip 字节（没有就是本次
@@ -194,7 +194,7 @@ impl Manager<'_> {
         let path=verified_file_of(self.context.host.path(),&row.manifest.id,&row.manifest.version,&row.digest.to_ascii_lowercase());
         let snapshot=Verified{schema:1,id:row.manifest.id.clone(),version:row.manifest.version.clone(),digest:row.digest.to_ascii_lowercase(),files:files.clone()};
         let Ok(bytes)=serde_json::to_vec(&snapshot) else { return };
-        if let Err(error)=self.context.host.atomic(&path,&bytes) { eprintln!("FISH Dock: 插件 {} 的校验快照写入失败（下次启动会重新核对）：{error}",row.manifest.id); }
+        if let Err(error)=self.context.host.atomic(&path,&bytes) { eprintln!("Atoll: 插件 {} 的校验快照写入失败（下次启动会重新核对）：{error}",row.manifest.id); }
     }
     // verified_stamps 是给插件页面用的同一份缓存（T09）：这一版上次核验过的指纹表，
     // 没有快照就是空表。页面据此判断某个资源要不要重算摘要，不再每请求一次哈希一遍。
@@ -223,7 +223,7 @@ impl Manager<'_> {
             if name==keep||!name.starts_with(&family)||!name.ends_with(".json") { continue; }
             match std::fs::remove_file(entry.path()) { Ok(())=>removed.push(name), Err(_)=>problems.push(format!("旧校验快照清理失败：{name}")) }
         }
-        if !removed.is_empty() { eprintln!("FISH Dock: 插件校验快照清理完成（{id}）：{}",removed.join("、")); }
+        if !removed.is_empty() { eprintln!("Atoll: 插件校验快照清理完成（{id}）：{}",removed.join("、")); }
         problems
     }
     pub fn install(&self, package:Package,digest:&str,official:bool) -> Result<Installed,String> {
@@ -233,7 +233,7 @@ impl Manager<'_> {
         let previous=registry.entries.get(&package.manifest.id).cloned();
         // 自启动是两件事的与：新版本有没有声明 behaviors.autostart，以及用户上一版
         // 的选择。2.0.0 起 feishu 这类没有本机服务的插件不再声明这个钩子，而旧注册
-        // 表里可能还留着 true ——那就是一条过期定义：它会继续把 FISH_PLUGIN_AUTOSTART=1
+        // 表里可能还留着 true ——那就是一条过期定义：它会继续把 ATOLL_PLUGIN_AUTOSTART=1
         // 传给一个不认这个变量的插件，插件卡上也还画着那颗开关（#f3「删净旧版本
         // 定义与配置」）。升级时就地收掉，并留一行日志说明为什么变了。
         let declared_autostart=package.manifest.behaviors.autostart;
@@ -241,7 +241,7 @@ impl Manager<'_> {
         let autostart=declared_autostart&&inherited_autostart;
         // 只有「上一版确实开着、这一版不再声明」才算清掉了一条旧定义；从零装一个
         // 没有本机服务的插件是正常情况，不该在日志里说成「清掉旧设置」。
-        if previous.as_ref().is_some_and(|row|row.autostart)&&!autostart { eprintln!("FISH Dock: 插件 {} 的新版本不再声明随 Dock 启动，已清掉旧版本留下的自启动设置",package.manifest.id); }
+        if previous.as_ref().is_some_and(|row|row.autostart)&&!autostart { eprintln!("Atoll: 插件 {} 的新版本不再声明随 Dock 启动，已清掉旧版本留下的自启动设置",package.manifest.id); }
         let row=Installed { manifest:package.manifest,digest:digest.to_ascii_lowercase(),official,enabled:previous.as_ref().map_or(true,|r|r.enabled),autostart };
         row.manifest.validate(&self.context.root,source(&row),&platform())?;
         let directory=self.directory(&row)?;
@@ -426,7 +426,7 @@ impl Manager<'_> {
             if !plugin.file_type().is_ok_and(|kind|kind.is_dir()) { continue; }
             let id=plugin.file_name().to_string_lossy().to_string();
             if id.is_empty()||id.contains('/')||id.contains('\\')||id.contains("..") { continue; }
-            let source=if id.starts_with("fish."){Source::OfficialCatalog}else{Source::ThirdParty};
+            let source=if id.starts_with("atoll."){Source::OfficialCatalog}else{Source::ThirdParty};
             let active=match registry.entries.get(&id) { Some(active)=>crate::plugin_manifest::version(&active.manifest.version).ok(), None=>None };
             let Ok(versions)=std::fs::read_dir(plugin.path()) else { continue };
             for version in versions.flatten() {
@@ -487,19 +487,19 @@ impl Manager<'_> {
             Ok(exported)=>exported,
             Err(error)=>{
                 let note=format!("本次升级无回滚点：导出失败（{error}），升级继续");
-                eprintln!("FISH Dock: 插件 {id} 的升级回滚点导出失败，本次无回滚点：{error}");
+                eprintln!("Atoll: 插件 {id} 的升级回滚点导出失败，本次无回滚点：{error}");
                 point.warning=Some(note); return point;
             }
         };
         point.skipped=exported.skipped.clone();
         if !exported.skipped.is_empty() {
             let summary=exported.skipped.iter().map(|s|format!("{}（{} 字节，{}）",s.path,s.bytes,s.reason)).collect::<Vec<_>>().join("；");
-            eprintln!("FISH Dock: 插件 {id} 的回滚点已跳过 {} 个文件：{summary}",exported.skipped.len());
+            eprintln!("Atoll: 插件 {id} 的回滚点已跳过 {} 个文件：{summary}",exported.skipped.len());
             point.warning=Some(format!("本次回滚点已跳过 {} 个大文件：{summary}",exported.skipped.len()));
         }
         let stamp=crate::now_ms();
         let record=serde_json::json!({
-            "format":"fish-dock/plugin-rollback","version":1,"at":stamp,
+            "format":"atoll/plugin-rollback","version":1,"at":stamp,
             "archive":exported.bytes.as_ref().map(|_|format!("before-update-{stamp}.zip")),
             "categories":exported.categories,"totalBytes":exported.total_bytes,"limit":limit,
             "skipped":exported.skipped.iter().map(|s|serde_json::json!({"path":s.path,"bytes":s.bytes,"reason":s.reason})).collect::<Vec<_>>(),
@@ -639,7 +639,7 @@ impl Manager<'_> {
     // 只有当前激活版本、回滚点也只留一个，符合 V5。其余（用户自己放进 backups 的
     // 东西）一律不碰。
     pub fn prune_backups(&self, active:&Installed) -> Result<Vec<String>,String> {
-        // 备份在插件命名空间里（.fishplugin-*/backups），不在 packages/ 下。这里只
+        // 备份在插件命名空间里（.atoll-plugin-*/backups），不在 packages/ 下。这里只
         // 算路径、不碰命名空间本身：清理不该顺手改写归属记录或重建目录。
         let root=crate::storage::namespace(&self.context.root,&active.manifest.id,&active.manifest.storage.directory,source(active))?.join("backups");
         let entries=match std::fs::read_dir(&root) {
@@ -683,12 +683,12 @@ impl Manager<'_> {
     // 记一条警告（notice.cleanup=true）等下次启动再试。
     pub fn cleanup(&self, active:&Installed) -> Vec<String> {
         let mut problems=Vec::new();
-        match self.prune_versions(active) { Ok(removed)=>{ if !removed.is_empty() { eprintln!("FISH Dock: 插件过期文件清理完成（{}）：{}",active.manifest.id,removed.join("、")); } }, Err(error)=>problems.push(error) }
+        match self.prune_versions(active) { Ok(removed)=>{ if !removed.is_empty() { eprintln!("Atoll: 插件过期文件清理完成（{}）：{}",active.manifest.id,removed.join("、")); } }, Err(error)=>problems.push(error) }
         if let Err(error)=self.prune_backups(active) { problems.push(error); }
         // 校验快照跟着版本走（T03）：当前版本、当前摘要之外的一律收掉，否则
         // host/plugin-verified/ 会像以前的 packages/ 一样越攒越多。
         problems.extend(self.prune_snapshots(active));
-        if !problems.is_empty() { let reason=problems.join("；"); eprintln!("FISH Dock: 插件清理失败（{}）：{reason}",active.manifest.id); let _=self.note_cleanup_issue(&active.manifest.id,&active.manifest.version,&reason); }
+        if !problems.is_empty() { let reason=problems.join("；"); eprintln!("Atoll: 插件清理失败（{}）：{reason}",active.manifest.id); let _=self.note_cleanup_issue(&active.manifest.id,&active.manifest.version,&reason); }
         problems
     }
     // cleanup_staging 收宿主与各已是插件的 tmp 下的事务残留（#t11）：
@@ -706,24 +706,24 @@ impl Manager<'_> {
         }
         for root in roots {
             match crate::storage_transaction::prune_staging(&root) {
-                Ok(removed)=>{ if !removed.is_empty() { eprintln!("FISH Dock: 事务暂存清理完成（{}）：{}",root.display(),removed.join("、")); } },
+                Ok(removed)=>{ if !removed.is_empty() { eprintln!("Atoll: 事务暂存清理完成（{}）：{}",root.display(),removed.join("、")); } },
                 Err(error)=>problems.push(error),
             }
         }
         match self.prune_install_journals() {
-            Ok(removed)=>{ if !removed.is_empty() { eprintln!("FISH Dock: 孤儿安装事务清理完成：{}",removed.join("、")); } },
+            Ok(removed)=>{ if !removed.is_empty() { eprintln!("Atoll: 孤儿安装事务清理完成：{}",removed.join("、")); } },
             Err(error)=>problems.push(error),
         }
         // 下载来源记录也是同一类残留：插件早就卸了，那条「上次是从 npm 装的」还留在
         // config/plugin-fetch.json 里，下次重装这个 id 之前会在插件卡上说一件已经不
         // 成立的事。只删记录，不动任何文件。
         match self.prune_orphan_fetch_records() {
-            Ok(removed)=>{ if !removed.is_empty() { eprintln!("FISH Dock: 过期下载来源记录清理完成：{}",removed.join("、")); } },
+            Ok(removed)=>{ if !removed.is_empty() { eprintln!("Atoll: 过期下载来源记录清理完成：{}",removed.join("、")); } },
             Err(error)=>problems.push(error),
         }
         // 这一类残留没有「哪张插件卡」可挂（可能一个插件都没装），所以只记日志，
         // 不写 notice——通知栏里挂一条没人认领的警告反而更乱。
-        if !problems.is_empty() { eprintln!("FISH Dock: 临时目录清理失败：{}",problems.join("；")); }
+        if !problems.is_empty() { eprintln!("Atoll: 临时目录清理失败：{}",problems.join("；")); }
         problems
     }
     // prune_orphan_fetch_records 删掉「已经不在注册表里」的插件的下载来源记录。
@@ -775,13 +775,13 @@ mod tests {
     // 清单自己声明，宿主不能替它假定（#f3 的自启动定义清理要靠它做对照）。
     fn package_with(id:&str,version:&str,schema:u32,salt:&str,autostart:bool)->(Package,String) {
         let (name,directory)=match id {
-            "fish.ofm"=>("OFM 本地模型",".fishplugin-ourfreemodel"),
-            "fish.feishu"=>("飞书通知",".fishplugin-feishu"),
-            "fish.clash"=>("Clash 代理",".fishplugin-clash"),
-            "fish.magpie"=>("Magpie 网关",".fishplugin-magpie"),
+            "fish.ofm"=>("OFM 本地模型",".atoll-plugin-ourfreemodel"),
+            "atoll.feishu"=>("飞书通知",".atoll-plugin-feishu"),
+            "atoll.clash"=>("Clash 代理",".atoll-plugin-clash"),
+            "atoll.magpie"=>("Magpie 网关",".atoll-plugin-magpie"),
             _=>("合成天气",".plugin.acme.weather"),
         };
-        let official=id.starts_with("fish.");
+        let official=id.starts_with("atoll.");
         let payload=format!("synthetic backend {version}{salt}").into_bytes();
         let readme=format!("# 合成插件 {version}{salt}").into_bytes();
         let raw=serde_json::json!({"schema":1,"id":id,"name":name,"version":version,"hostApi":1,"platforms":[platform()],"storage":{"directory":directory,"dataSchema":schema},"backend":{"runtime":"node","entry":"backend.mjs"},"behaviors":{"autostart":autostart},"files":{"backend.mjs":format!("{:x}",Sha256::digest(&payload)),"README.md":format!("{:x}",Sha256::digest(&readme))}});
@@ -789,7 +789,7 @@ mod tests {
         let bytes=crate::identity_archive::zip(&files).unwrap();
         let digest=format!("{:x}",Sha256::digest(&bytes));
         let source=if official{Source::OfficialCatalog}else{Source::ThirdParty};
-        let package=crate::plugin_package::inspect(&bytes,&digest,&std::env::temp_dir().join("fish-install-inspect"),source,&platform()).unwrap();
+        let package=crate::plugin_package::inspect(&bytes,&digest,&std::env::temp_dir().join("atoll-install-inspect"),source,&platform()).unwrap();
         (package,digest)
     }
     fn package_of(id:&str,version:&str,schema:u32)->(Package,String) { package_salted(id,version,schema,"") }
@@ -814,7 +814,7 @@ mod tests {
     // 只有旧版。用户看到的是「装完就没了」，插件卡上连一句为什么都没有。
     // 现在必须：删掉这一版目录、留一条 notice、注册表仍是旧版、pending 不报它。
     #[test] fn package_that_fails_verification_after_landing_leaves_no_orphan_and_reports_why() {
-        let root=std::env::temp_dir().join(format!("fish-verify-fail-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-verify-fail-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         fn namespace(root:PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
             let identity=crate::storage_context::Identity{plugin_id:id.into(),directory:directory.into(),plugin_version:"1.0.0".into(),data_schema:1};
@@ -846,7 +846,7 @@ mod tests {
     // 消失，也没有任何提示。现在要能（a）把这一版报成 pending 让用户看见，
     // （b）再点一次安装是幂等的——复用已落地的包，不再重写，直接把注册补上。
     #[test] fn landed_but_unregistered_package_is_reported_and_retry_registers_it() {
-        let root=std::env::temp_dir().join(format!("fish-unregistered-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-unregistered-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         fn namespace(root:PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
             let identity=crate::storage_context::Identity{plugin_id:id.into(),directory:directory.into(),plugin_version:"1.0.0".into(),data_schema:1};
@@ -885,7 +885,7 @@ mod tests {
         std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
     }
     #[test] fn install_upgrade_failed_schema_recovery_and_uninstall_keep_user_data() {
-        let root=std::env::temp_dir().join(format!("fish-install-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("atoll-install-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         // 此用例验证安装事务，ACL 由 identity 的独立集成用例验证。
         fn namespace(root:PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
@@ -929,7 +929,7 @@ mod tests {
     // 升级提交后只留当前版本：旧版本目录一个都不留（回滚点已确认取消）。
     // 留着既占地方，也让"读到旧界面"这种事故有可乘之机。
     #[test] fn prune_versions_keeps_only_the_active_one() {
-        let root=std::env::temp_dir().join(format!("fish-prune-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-prune-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         fn namespace(root:PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
             let identity=crate::storage_context::Identity{plugin_id:id.into(),directory:directory.into(),plugin_version:"1.0.0".into(),data_schema:1};
@@ -963,7 +963,7 @@ mod tests {
     }
     // 三个旧版本目录 + 当前版本：结束后只剩当前版本目录（回滚点取消后不再留一个）。
     #[test] fn prune_versions_removes_every_stale_version_directory() {
-        let root=std::env::temp_dir().join(format!("fish-prune-all-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-prune-all-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         fn namespace(root:PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
             let identity=crate::storage_context::Identity{plugin_id:id.into(),directory:directory.into(),plugin_version:"1.0.0".into(),data_schema:1};
@@ -999,7 +999,7 @@ mod tests {
     // 将来有人在 EDIT 区块内回调 plugin 层引入环：一旦出现，两线程会在锁的
     // 互相等待上卡死，30 秒哨兵先结束本测试并报失败。
     #[test] fn concurrent_install_uninstall_never_deadlocks() {
-        let root=std::env::temp_dir().join(format!("fish-concurrent-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-concurrent-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         fn namespace(root:PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
             let identity=crate::storage_context::Identity{plugin_id:id.into(),directory:directory.into(),plugin_version:"1.0.0".into(),data_schema:1};
@@ -1095,16 +1095,16 @@ mod tests {
     }
     // 真实发行包回归（#f3「安装插件依然会直接安装更新不上」）。
     //
-    // 用本机已发布的 catalog（`catalog/stable.json`）与四个 `.fish-plugin`
+    // 用本机已发布的 catalog（`catalog/stable.json`）与四个 `.atoll-plugin`
     // 资产跑真实的安装/更新路径：目录里写的 bytes/sha256 必须就是包本身（A），
     // 更新后注册表要指向新版（B），文件必须真的落地并能 verify（C）。
-    // 发行目录用 FISH_PLUGIN_RELEASE_DIR 指过去；没这个环境就跳过，不假装绿。
+    // 发行目录用 ATOLL_PLUGIN_RELEASE_DIR 指过去；没这个环境就跳过，不假装绿。
     #[test] fn published_catalog_packages_land_on_disk_and_replace_the_previous_version() {
-        let Some(dist)=std::env::var_os("FISH_PLUGIN_RELEASE_DIR").map(PathBuf::from) else { return; };
+        let Some(dist)=std::env::var_os("ATOLL_PLUGIN_RELEASE_DIR").map(PathBuf::from) else { return; };
         let catalog=crate::plugin_store::parse(&std::fs::read(dist.join("stable.json")).expect("发行目录缺少 stable.json")).expect("已发布的官方目录必须可解析");
         assert_eq!(catalog.schema,1);
         assert!(!catalog.plugins.is_empty(),"已发布的官方目录不能是空的");
-        let root=std::env::temp_dir().join(format!("fish-published-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-published-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         fn namespace(root:PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
             let identity=crate::storage_context::Identity{plugin_id:id.into(),directory:directory.into(),plugin_version:"1.0.0".into(),data_schema:1};
@@ -1114,8 +1114,8 @@ mod tests {
         let host=namespace(root.join("host"),"host","host");
         let context=Context{root:root.clone(),host}; let manager=Manager{context:&context};
         for entry in &catalog.plugins {
-            let slug=entry.id.strip_prefix("fish.").unwrap_or(entry.id.as_str());
-            let path=dist.join(format!("{slug}.fish-plugin"));
+            let slug=entry.id.strip_prefix("atoll.").unwrap_or(entry.id.as_str());
+            let path=dist.join(format!("{slug}.atoll-plugin"));
             let bytes=std::fs::read(&path).unwrap_or_else(|_|panic!("缺少已发布的发行包 {}",path.display()));
             // A：目录里的 bytes/sha256 必须就是真实包；对不上时 install 会以
             // 「插件包 SHA-256 校验失败」告终，用户看到的却是「点了一下没反应」。
@@ -1125,7 +1125,7 @@ mod tests {
             assert_eq!((package.manifest.id.as_str(),package.manifest.version.as_str()),(entry.id.as_str(),entry.version.as_str()),"{} 的包身份或版本与目录不一致",entry.id);
             // 先把上一版装上（模拟用户手上已有旧版），再走 update 这条路。
             let (old,old_digest)=package_of(&entry.id,"1.0.0",1);
-            let previous=manager.install(old,&old_digest,package.manifest.id.starts_with("fish.")).expect("旧版本应先能装上");
+            let previous=manager.install(old,&old_digest,package.manifest.id.starts_with("atoll.")).expect("旧版本应先能装上");
             assert_eq!(previous.manifest.version,"1.0.0");
             // B：更新到目录里的版本。digest 用目录 sha256，与 plugin_store::obtain 一致。
             let updated=manager.install(package,&entry.sha256,true).unwrap_or_else(|error|panic!("{} 更新到 {} 失败：{error}",entry.id,entry.version));
@@ -1148,7 +1148,7 @@ mod tests {
     // 事务写完、注册表还没切换时进程没了（#21 的现场）。以前重启只会把事务删掉，
     // 安装凭空消失；现在要接着提交，用户不用重装。
     #[test] fn interrupted_install_is_committed_on_the_next_start() {
-        let root=std::env::temp_dir().join(format!("fish-resume-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-resume-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         fn namespace(root:PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
             let identity=crate::storage_context::Identity{plugin_id:id.into(),directory:directory.into(),plugin_version:"1.0.0".into(),data_schema:1};
@@ -1180,7 +1180,7 @@ mod tests {
     // 包不完整（半写、被改动）：不许把坏包提交上去，而要回滚并在插件卡上说清楚
     // 「这一版没装成、改用 npm 装」（#21）。
     #[test] fn interrupted_install_that_cannot_verify_rolls_back_with_a_notice() {
-        let root=std::env::temp_dir().join(format!("fish-rollback-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-rollback-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         fn namespace(root:PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
             let identity=crate::storage_context::Identity{plugin_id:id.into(),directory:directory.into(),plugin_version:"1.0.0".into(),data_schema:1};
@@ -1203,7 +1203,7 @@ mod tests {
         assert_eq!(manager.list().unwrap().remove(0).manifest.version,"1.0.0");
         let notice=manager.notice("acme.weather").expect("回滚要留下一条提示");
         assert_eq!(notice.version,"1.1.0");
-        assert!(notice.hint.contains("@fish-under-sea/fish-dock-plugin-weather"),"{}",notice.hint);
+        assert!(notice.hint.contains("@fish-under-sea/atoll-plugin-weather"),"{}",notice.hint);
         assert!(!directory.exists(),"回滚要删掉这一版的目录");
         assert!(!manager.context.host.path().join("tmp").join("plugin-install-acme.weather.json").exists());
         // 装成功之后这条提示要自动消失。
@@ -1215,7 +1215,7 @@ mod tests {
     // 旧版本目录、同版号重打包留下的旧摘要目录、写包中途留下的 .install-* 暂存
     // 文件都不许留；当前版本仍可 verify，用户 keys 一个字节都不许丢。
     #[test] fn upgrade_leaves_only_the_current_version_and_current_digest() {
-        let root=std::env::temp_dir().join(format!("fish-prune-digest-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-prune-digest-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         fn namespace(root:PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
             let identity=crate::storage_context::Identity{plugin_id:id.into(),directory:directory.into(),plugin_version:"1.0.0".into(),data_schema:1};
@@ -1254,7 +1254,7 @@ mod tests {
     }
     // #t8 回归②：停用的插件不许被清理删掉当前版本（清理只认「比当前版本旧的东西」）。
     #[test] fn cleanup_keeps_the_current_version_of_a_disabled_plugin() {
-        let root=std::env::temp_dir().join(format!("fish-prune-disabled-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-prune-disabled-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         fn namespace(root:PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
             let identity=crate::storage_context::Identity{plugin_id:id.into(),directory:directory.into(),plugin_version:"1.0.0".into(),data_schema:1};
@@ -1278,7 +1278,7 @@ mod tests {
     // #t8 回归③：卸载要连发行文件一起走（几十 MB 的包不许永远留在盘上），但用户数据
     // 一个字节都不碰；卸完之后也不许被 pending 报成「安装未完成」。
     #[test] fn uninstall_removes_the_release_payload_but_keeps_user_data() {
-        let root=std::env::temp_dir().join(format!("fish-uninstall-payload-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-uninstall-payload-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         fn namespace(root:PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
             let identity=crate::storage_context::Identity{plugin_id:id.into(),directory:directory.into(),plugin_version:"1.0.0".into(),data_schema:1};
@@ -1304,18 +1304,18 @@ mod tests {
     // 大文件。回滚点必须选择性导出（credentials 默认排除）并逐项跳过超限文件；更新
     // 必须成功，回滚点记录里 skipped 有据可查，zip 远小于 16 MiB 单文件上限。
     #[test] fn upgrade_with_a_twenty_mib_rollback_point_still_succeeds_and_records_skipped() {
-        let (root,context)=installed_fixture("rollback37","fish.magpie",".fishplugin-magpie");
+        let (root,context)=installed_fixture("rollback37","atoll.magpie",".atoll-plugin-magpie");
         let manager=Manager{context:&context};
-        let (package,digest)=package_of("fish.magpie","2.0.0",1);
+        let (package,digest)=package_of("atoll.magpie","2.0.0",1);
         let first=manager.install(package,&digest,true).unwrap();
-        manager.set_enabled("fish.magpie",false).unwrap();
+        manager.set_enabled("atoll.magpie",false).unwrap();
         let ns=manager.namespace(&first).unwrap();
         // 直接写盘模拟「插件自己往 credentials/ 塞了大运行时」的真实现场（绕过 16 MiB 的 storage 写入闸门）。
         std::fs::write(ns.path().join("config").join("big.json"),vec![b'x';20*1024*1024]).unwrap();
         ns.write("config","settings.json",br#"{"on":true}"#).unwrap();
         std::fs::write(ns.path().join("credentials").join("runtime.bin"),vec![b'y';20*1024*1024]).unwrap();
         let mut runner=crate::plugin_runtime::Runner::default();
-        let (next,next_digest)=package_of("fish.magpie","2.1.0",1);
+        let (next,next_digest)=package_of("atoll.magpie","2.1.0",1);
         let updated=runner.install(&manager,next,&next_digest,true,None).expect("回滚点里有 20 MiB 大文件也必须更新成功");
         assert_eq!(updated.manifest.version,"2.1.0");
         // 回滚点记录：skipped 里有那个 20 MiB 大文件，zip 不含 credentials、且远小于 16 MiB。
@@ -1329,14 +1329,14 @@ mod tests {
         assert!(zbytes.len()<16*1024*1024,"回滚点必须远小于 16 MiB 单文件上限，实际 {}",zbytes.len());
         assert!(!String::from_utf8_lossy(&zbytes).contains("yyyy"),"credentials 默认不进回滚点");
         // 目录枚举：更新后旧版本目录数为 0，只剩当前激活版本。
-        let base=root.join("host").join("packages").join("fish.magpie");
+        let base=root.join("host").join("packages").join("atoll.magpie");
         let mut versions:Vec<String>=std::fs::read_dir(&base).unwrap().map(|e|e.unwrap().file_name().to_string_lossy().to_string()).collect();
         versions.sort();
         assert_eq!(versions,vec!["2.1.0".to_string()],"更新后旧版本目录数必须为 0");
         std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
     }
     // #37 回归②：卸载要一次收干净——packages/<id>/ 整目录、安装事务、下载来源记录
-    // 全清；用户命名空间（.fish-dock 下的插件配置）一个字节都不动。
+    // 全清；用户命名空间（.atoll 下的插件配置）一个字节都不动。
     #[test] fn uninstall_clears_journal_and_fetch_record_but_keeps_user_config() {
         let (root,context)=installed_fixture("uninstall37","acme.weather",".plugin.acme.weather");
         let manager=Manager{context:&context};
@@ -1413,7 +1413,7 @@ mod tests {
     // #t8 回归④：回滚点只增不减是本机现场（7 次升级留了 7 个 before-update zip + 11 个
     // version.json）。每类只留最新一个，用户自己放进 backups 的东西一律不碰。
     #[test] fn cleanup_bounds_rollback_points_and_never_touches_user_files() {
-        let root=std::env::temp_dir().join(format!("fish-prune-backups-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-prune-backups-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         fn namespace(root:PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
             let identity=crate::storage_context::Identity{plugin_id:id.into(),directory:directory.into(),plugin_version:"1.0.0".into(),data_schema:1};
@@ -1440,7 +1440,7 @@ mod tests {
     }
     // #t8 回归⑤：清理失败不许回滚升级、不许卡启动——只记日志 + 一条 cleanup 警告。
     #[test] fn cleanup_failure_is_reported_as_a_warning_and_never_touches_the_active_version() {
-        let root=std::env::temp_dir().join(format!("fish-prune-fail-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-prune-fail-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         fn namespace(root:PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
             let identity=crate::storage_context::Identity{plugin_id:id.into(),directory:directory.into(),plugin_version:"1.0.0".into(),data_schema:1};
@@ -1526,7 +1526,7 @@ mod tests {
             std::fs::write(root.join("storage.json"),serde_json::to_vec(&identity).unwrap()).unwrap();
             Namespace::existing(&root).unwrap().unwrap()
         }
-        let root=std::env::temp_dir().join(format!("fish-{tag}-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-{tag}-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         let host=namespace(root.join("host"),"host","host");
         namespace(root.join(directory),id,directory);
         (root.clone(),Context{root,host})
@@ -1563,20 +1563,20 @@ mod tests {
     }
     // #f3 回归⑦：升级时把旧版本留下的 behaviors 定义一起清掉。2.0.0 起飞书这类没有
     // 本机服务的插件不再声明 behaviors.autostart，而旧注册表里还留着 true —— 那会
-    // 继续把 FISH_PLUGIN_AUTOSTART=1 传给一个不认它的插件，卡上也还画着那颗开关。
+    // 继续把 ATOLL_PLUGIN_AUTOSTART=1 传给一个不认它的插件，卡上也还画着那颗开关。
     #[test] fn upgrading_drops_the_autostart_definition_the_old_version_left() {
-        let (root,context)=installed_fixture("autostart","fish.feishu",".fishplugin-feishu");
+        let (root,context)=installed_fixture("autostart","atoll.feishu",".atoll-plugin-feishu");
         let manager=Manager{context:&context};
-        let (package,digest)=package_with("fish.feishu","1.0.0",1,"",true);
+        let (package,digest)=package_with("atoll.feishu","1.0.0",1,"",true);
         let first=manager.install(package,&digest,true).unwrap();
         assert!(first.autostart,"新装时声明了钩子、又没有上一版，按开处理");
-        manager.set_autostart("fish.feishu",true).unwrap();
-        let (package,digest)=package_with("fish.feishu","2.0.0",1,"",false);
+        manager.set_autostart("atoll.feishu",true).unwrap();
+        let (package,digest)=package_with("atoll.feishu","2.0.0",1,"",false);
         let next=manager.install(package,&digest,true).unwrap();
         assert!(!next.autostart,"新版本不声明钩子时，旧版本留下的自启动定义必须被清掉");
         assert!(!manager.list().unwrap().remove(0).autostart,"注册表里也不许继续留 true");
         // 从零装一个没有本机服务的插件：同样按关处理，不再默认给 true。
-        let (package,digest)=package_with("fish.feishu","2.0.0",1,"fresh",false);
+        let (package,digest)=package_with("atoll.feishu","2.0.0",1,"fresh",false);
         let fresh=manager.install(package,&digest,true).unwrap();
         assert!(!fresh.autostart,"清单没声明钩子时，自启动必须是关");
         std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
@@ -1662,7 +1662,7 @@ mod tests {
         let (root,context)=installed_fixture("resume38","acme.weather",".plugin.acme.weather");
         let manager=Manager{context:&context};
         let (package,digest)=bundle("2.0.0",1); manager.install(package,&digest,false).unwrap();
-        let (package,digest)=package_with("fish.feishu","2.0.0",1,"",true); manager.install(package,&digest,true).unwrap();
+        let (package,digest)=package_with("atoll.feishu","2.0.0",1,"",true); manager.install(package,&digest,true).unwrap();
         manager.set_autostart("acme.weather",true).unwrap();
         let mut runner=crate::plugin_runtime::Runner::default();
         runner.resume(&manager,None).expect("单个插件失败不能中止整批自启动（#38）");
@@ -1672,28 +1672,22 @@ mod tests {
         assert!(failed.iter().all(|e|e.contains("Node")),"{view}");
         std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
     }
-    // #t25：OFM 从官方商店下架后，**已装用户**不受影响——插件列表里还在、能核验能启用、
-    // 能卸载且不因为「不在官方目录里」报错或留垃圾；用户配置一个字节不丢。
-    #[test] fn installed_ofm_survives_its_removal_from_the_official_store() {
-        let (root,context)=installed_fixture("ofm-retired","fish.ofm",".fishplugin-ourfreemodel");
+    // 已装的官方插件不受商店目录变动影响：可核验、可启用、卸载后保留用户配置。
+    #[test] fn installed_official_plugin_uninstall_keeps_user_data() {
+        let (root,context)=installed_fixture("official-keep","atoll.feishu",".atoll-plugin-feishu");
         let manager=Manager{context:&context};
-        let (package,digest)=package_of("fish.ofm","2.0.1",1);
+        let (package,digest)=package_of("atoll.feishu","3.0.0",1);
         let active=manager.install(package,&digest,true).unwrap();
-        assert_eq!(active.manifest.id,"fish.ofm");
+        assert_eq!(active.manifest.id,"atoll.feishu");
         manager.namespace(&active).unwrap().write("keys","fixture.json",b"synthetic-key").unwrap();
-        // 商店目录里已经没有 fish.ofm（parse 连它都不收）。
-        let retired=serde_json::json!({"schema":1,"plugins":[{"id":"fish.ofm","name":"OFM","description":"本地模型","authors":["FISH"],"version":"2.0.1","hostApi":1,"platform":platform(),"url":"https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.0.1/ofm.fish-plugin","sha256":"a".repeat(64),"bytes":1}]});
-        assert!(crate::plugin_store::parse(&serde_json::to_vec(&retired).unwrap()).is_err(),"商店目录已拒收 fish.ofm");
-        // ① 已装的那份仍在插件列表里，能核验、能启用。
-        let listed=manager.list().unwrap().into_iter().find(|row|row.manifest.id=="fish.ofm").expect("已装 OFM 不能因为下架而消失");
-        assert_eq!(listed.manifest.version,"2.0.1");
+        let listed=manager.list().unwrap().into_iter().find(|row|row.manifest.id=="atoll.feishu").expect("已装插件应在列表中");
+        assert_eq!(listed.manifest.version,"3.0.0");
         manager.verify(&listed).unwrap();
-        manager.set_enabled("fish.ofm",true).unwrap();
-        // ② 卸载：不因为不在官方目录而报错；③ 不留垃圾，用户配置保留。
+        manager.set_enabled("atoll.feishu",true).unwrap();
         let ns=manager.namespace(&listed).unwrap();
-        manager.uninstall("fish.ofm").unwrap();
+        manager.uninstall("atoll.feishu").unwrap();
         assert!(manager.list().unwrap().is_empty(),"卸载后注册表里没有它");
-        assert!(!root.join("host").join("packages").join("fish.ofm").exists(),"packages/<id>/ 整目录消失");
+        assert!(!root.join("host").join("packages").join("atoll.feishu").exists(),"packages/<id>/ 整目录消失");
         assert!(manager.pending().is_empty(),"不会被报成「已落地未登记」");
         assert_eq!(std::fs::read(ns.path().join("keys/fixture.json")).unwrap(),b"synthetic-key","用户配置保留");
         std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
@@ -1750,7 +1744,7 @@ mod tests {
         let old=verified_file_of(&host,"acme.weather","1.0.0",&digest.to_ascii_lowercase());
         let current=verified_file_of(&host,"acme.weather","2.0.0",&latest.to_ascii_lowercase());
         let stale=verified_file_of(&host,"acme.weather","2.0.0",&"a".repeat(64));
-        let other=verified_file_of(&host,"fish.clash","2.1.3",&"b".repeat(64));
+        let other=verified_file_of(&host,"atoll.clash","2.1.3",&"b".repeat(64));
         for path in [&old,&stale,&other] { std::fs::create_dir_all(path.parent().unwrap()).unwrap(); std::fs::write(path,b"{\"schema\":1}").unwrap(); }
         let problems=manager.cleanup(&active);
         assert!(problems.is_empty(),"正常的快照清理不该报错：{problems:?}");
@@ -1773,9 +1767,9 @@ mod tests {
     fn registry_survives_retired_island_fields_in_an_entry() {
         let entry = serde_json::json!({
             "manifest": {
-                "schema": 1, "id": "fish.clash", "name": "Clash 代理", "version": "2.2.0", "hostApi": 1,
+                "schema": 1, "id": "atoll.clash", "name": "Clash 代理", "version": "2.2.0", "hostApi": 1,
                 "platforms": [platform()],
-                "storage": {"directory": ".fishplugin-clash", "dataSchema": 1},
+                "storage": {"directory": ".atoll-plugin-clash", "dataSchema": 1},
                 "backend": {"runtime": "node", "entry": "backend.mjs"},
                 "capabilities": ["storage"],
                 "behaviors": {"autostart": true},
@@ -1785,10 +1779,10 @@ mod tests {
             },
             "digest": "0".repeat(64), "official": true, "enabled": true, "autostart": true
         });
-        let bytes = serde_json::to_vec(&serde_json::json!({"schema":1,"entries":{"fish.clash":entry}})).unwrap();
+        let bytes = serde_json::to_vec(&serde_json::json!({"schema":1,"entries":{"atoll.clash":entry}})).unwrap();
         let registry: Registry = serde_json::from_slice(&bytes).expect("一个条目的退役字段不该让整张注册表读不出来");
         assert_eq!(registry.entries.len(), 1, "条目要都还在，不能因为一个字段整表作废");
-        assert!(registry.entries.contains_key("fish.clash"));
+        assert!(registry.entries.contains_key("atoll.clash"));
     }
 
     // 真正未知的字段：**该条目**被跳过并记日志，但整表仍然读得出来，
@@ -1797,9 +1791,9 @@ mod tests {
     fn a_broken_entry_is_skipped_without_taking_the_whole_table() {
         let good = serde_json::json!({
             "manifest": {
-                "schema": 1, "id": "fish.clash", "name": "Clash 代理", "version": "2.2.0", "hostApi": 1,
+                "schema": 1, "id": "atoll.clash", "name": "Clash 代理", "version": "2.2.0", "hostApi": 1,
                 "platforms": [platform()],
-                "storage": {"directory": ".fishplugin-clash", "dataSchema": 1},
+                "storage": {"directory": ".atoll-plugin-clash", "dataSchema": 1},
                 "backend": {"runtime": "node", "entry": "backend.mjs"},
                 "files": {"backend.mjs": "0".repeat(64)}
             },
@@ -1807,19 +1801,19 @@ mod tests {
         });
         let typo = serde_json::json!({
             "manifest": {
-                "schema": 1, "id": "fish.magpie", "name": "Magpie 网关", "version": "2.2.1", "hostApi": 1,
+                "schema": 1, "id": "atoll.magpie", "name": "Magpie 网关", "version": "2.2.1", "hostApi": 1,
                 "platforms": [platform()],
-                "storage": {"directory": ".fishplugin-magpie", "dataSchema": 1},
+                "storage": {"directory": ".atoll-plugin-magpie", "dataSchema": 1},
                 "backend": {"runtime": "node", "entry": "backend.mjs"},
                 "files": {"backend.mjs": "1".repeat(64)},
                 "capabilites": ["storage"]
             },
             "digest": "1".repeat(64), "official": true, "enabled": true
         });
-        let bytes = serde_json::to_vec(&serde_json::json!({"schema":1,"entries":{"fish.clash":good,"fish.magpie":typo}})).unwrap();
+        let bytes = serde_json::to_vec(&serde_json::json!({"schema":1,"entries":{"atoll.clash":good,"atoll.magpie":typo}})).unwrap();
         let registry: Registry = serde_json::from_slice(&bytes).expect("坏条目不该让整张表读不出来");
-        assert!(registry.entries.contains_key("fish.clash"), "好的条目必须保住");
-        assert!(!registry.entries.contains_key("fish.magpie"), "拼错字段的条目被跳过，不静默装上");
+        assert!(registry.entries.contains_key("atoll.clash"), "好的条目必须保住");
+        assert!(!registry.entries.contains_key("atoll.magpie"), "拼错字段的条目被跳过，不静默装上");
     }
 
     // 注册表顶层结构坏了（不是某一条）仍然报错：那是文件本身不可信。

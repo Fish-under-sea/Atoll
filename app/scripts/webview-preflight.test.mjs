@@ -7,18 +7,18 @@ import os from 'node:os'
 import path from 'node:path'
 import { installerScript, scriptSource, stageMakensis, findTool, WEBVIEW2_RUNTIME_GUID } from './installer.mjs'
 
-test('WebView2 预检：用户/机器登记、注册表视图、自定义路径与失效运行时', { skip: process.platform !== 'win32' || process.env.FISH_DOCK_ISOLATED_INSTALL_TESTS !== '1' ? 'NSIS 原生探针仅在专用隔离机器显式运行' : false }, async () => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'fish-webview-'))
-  const key = `Software\\FishDockPreflightTest\\${path.basename(dir)}`
+test('WebView2 预检：用户/机器登记、注册表视图、自定义路径与失效运行时', { skip: process.platform !== 'win32' || process.env.ATOLL_ISOLATED_INSTALL_TESTS !== '1' ? 'NSIS 原生探针仅在专用隔离机器显式运行' : false }, async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'atoll-webview-'))
+  const key = `Software\\AtollPreflightTest\\${path.basename(dir)}`
   try {
     const runtime = path.join(dir, 'custom-runtime', '157.0.4341.42')
     await mkdir(path.join(runtime, 'EBWebView', 'x64'), { recursive: true })
     // 仅验证发现规则；合成 exe/DLL 不加载、不用于证明二进制有效性。
     await writeFile(path.join(runtime, 'msedgewebview2.exe'), 'synthetic browser')
     await writeFile(path.join(runtime, 'EBWebView', 'x64', 'EmbeddedBrowserWebView.dll'), 'synthetic client')
-    const generated = installerScript({ version: '2.2.0', app: path.join(dir, 'fake.exe'), resources: dir, outFile: path.join(dir, 'unused.exe'), files: ['node/node.exe'] })
+    const generated = installerScript({ version: '3.0.0', app: path.join(dir, 'fake.exe'), resources: dir, outFile: path.join(dir, 'unused.exe'), files: ['node/node.exe'] })
     const start = generated.indexOf('  StrCpy $2 0')
-    const end = generated.indexOf('  ${If} $2 == 0\n    ; 2.2.0', start)
+    const end = generated.indexOf('  ${If} $2 == 0\n    ; 静默安装同样必须把', start)
     assert.ok(start > 0 && end > start)
     const check = generated.slice(start, end).replace(
       /ReadRegStr (\$\d) (HKCU|HKLM) "Software\\Microsoft\\EdgeUpdate\\(Clients|ClientState)\\[^"\r\n]+"/g,
@@ -45,14 +45,14 @@ test('WebView2 预检：用户/机器登记、注册表视图、自定义路径�
     const exe = path.join(dir, 'probe.exe')
     const nsi = path.join(dir, 'probe.nsi')
     await writeFile(nsi, scriptSource(`Unicode true\n!include "LogicLib.nsh"\nName "WebView2 fixture"\nOutFile "${exe}"\nRequestExecutionLevel user\nSilentInstall silent\nSection\n${probes}${clear}SectionEnd\n`))
-    const tool = stageMakensis(process.env.FISH_MAKENSIS || findTool('nsis-3.13/makensis.exe'))
+    const tool = stageMakensis(process.env.ATOLL_MAKENSIS || findTool('nsis-3.13/makensis.exe'))
     assert.equal(spawnSync(tool, ['/V2', nsi], { stdio: 'inherit', timeout: 20000 }).status, 0)
     assert.equal(spawnSync(exe, ['/S'], { stdio: 'inherit', timeout: 10000 }).status, 0)
     for (const [name, , expected] of cases) {
       assert.equal((await readFile(path.join(dir, `${name}.txt`), 'utf8')).trim(), String(expected), name)
     }
   } finally {
-    assert.ok(path.resolve(dir).startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(dir).startsWith('fish-webview-'))
+    assert.ok(path.resolve(dir).startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(dir).startsWith('atoll-webview-'))
     await rm(dir, { recursive: true, force: true })
   }
 })

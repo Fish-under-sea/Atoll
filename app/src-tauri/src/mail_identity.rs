@@ -26,7 +26,7 @@ fn load_unlocked(root: &Path) -> Result<Snapshot, String> {
     crate::identity_store::recover_unlocked(root)?;
     let bytes = crate::identity_store::read_optional(&crate::identity_store::path(root, "mail-accounts.json")?)?.ok_or("邮件身份尚未初始化")?;
     let saved: Value = serde_json::from_slice(&bytes).map_err(|_| "邮件账号文件格式无效")?;
-    if saved["format"] != "fish-dock/mail-accounts" || saved["version"] != 1 { return Err("邮件账号文件版本无效".into()); }
+    if saved["format"] != "atoll/mail-accounts" || saved["version"] != 1 { return Err("邮件账号文件版本无效".into()); }
     let accounts = validate(&saved["accounts"])?;
     let secrets = crate::mail_secrets::snapshot(root)?;
     let missing = accounts.iter().filter_map(|a| {
@@ -46,9 +46,9 @@ pub fn changes(accounts: &[Value], secrets: &BTreeMap<String, String>) -> Result
     if secrets.keys().any(|id| !ids.contains(id.as_str())) { return Err("邮件密码引用了未包含的账号".into()); }
     let missing: Vec<&str> = ids.iter().copied().filter(|id| !secrets.contains_key(*id)).collect();
     Ok(BTreeMap::from([
-        ("mail-accounts.json".into(), Some(serde_json::to_vec(&json!({"format":"fish-dock/mail-accounts","version":1,"accounts":accounts,"missingCredentials":missing})).map_err(|_| "无法编码邮件账号")?)),
+        ("mail-accounts.json".into(), Some(serde_json::to_vec(&json!({"format":"atoll/mail-accounts","version":1,"accounts":accounts,"missingCredentials":missing})).map_err(|_| "无法编码邮件账号")?)),
         ("mail-secrets.dpapi".into(), Some(crate::mail_secrets::encode(secrets)?)),
-        ("identity-state.json".into(), Some(serde_json::to_vec(&json!({"format":"fish-dock/identity-state","version":1,"mailMigrated":true,"missingMailCredentials":missing.len()})).map_err(|_| "无法编码身份状态")?)),
+        ("identity-state.json".into(), Some(serde_json::to_vec(&json!({"format":"atoll/identity-state","version":1,"mailMigrated":true,"missingMailCredentials":missing.len()})).map_err(|_| "无法编码身份状态")?)),
     ]))
 }
 
@@ -86,7 +86,7 @@ mod tests {
     fn root() -> std::path::PathBuf {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("fish-dock-mail-{}-{}-{next}", std::process::id(), crate::now_ms()));
+        let path = std::env::temp_dir().join(format!("atoll-mail-{}-{}-{next}", std::process::id(), crate::now_ms()));
         fs::create_dir(&path).unwrap(); path
     }
     fn account(id: &str) -> Value { json!({"id":id,"address":"fixture@example.test","host":"imap.example.test","port":993,"security":"ssl","username":"fixture@example.test","auth":"auto","on":true,"smtp":null,"proxy":null,"name":"合成账号"}) }

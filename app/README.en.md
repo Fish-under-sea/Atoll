@@ -1,4 +1,4 @@
-# FISH Dock host source
+# Atoll host source
 
 This directory contains host source, build scripts and tests, not a second product or version document.
 

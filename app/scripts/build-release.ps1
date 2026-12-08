@@ -4,7 +4,7 @@
 # 为什么要有这一步：cargo 默认把源码/工具链的绝对路径写进 exe 的调试信息与
 # `std::panic::Location` 一类的字符串，用户机器上看到 `D:\Fish-code\...` 既泄
 # 露开发机目录，也让崩溃报告多出无关路径。这里用 `--remap-path-prefix` 把它们
-# 映射成稳定前缀（fish-dock / rust/cargo / rust/rustup / user），构建后再扫
+# 映射成稳定前缀（atoll / rust/cargo / rust/rustup / user），构建后再扫
 # exe 的 UTF-8 与 UTF-16LE 字节，残留即失败。
 #
 # 用法（build-installer.ps1 已接入，正常不用手敲）：
@@ -16,7 +16,7 @@ param(
     [Parameter(Mandatory)][string]$Manifest,
     [string]$Features = 'installed',
     [string]$Profile = 'release',
-    [string]$VendorDir = $env:FISH_CARGO_VENDOR,
+    [string]$VendorDir = $env:ATOLL_CARGO_VENDOR,
     [string[]]$Scan = @(),
     [switch]$SkipBuild
 )
@@ -27,14 +27,14 @@ $app = Split-Path $srcTauri -Parent
 $repo = Split-Path $app -Parent
 
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $srcTauri 'target' }
-$binary = Join-Path $target "$Profile/FISH-Dock.exe"
+$binary = Join-Path $target "$Profile/Atoll.exe"
 
 # 1. 路径映射：开发机目录 → 稳定前缀。带空格的路径在这里是单条参数，由
 #    CARGO_ENCODED_RUSTFLAGS 的 0x1f 分隔，不经过 shell 拆分。
 $pairs = [System.Collections.Generic.List[string]]::new()
 $map = @(
-    @($repo, 'fish-dock'),
-    @($srcTauri, 'fish-dock'),
+    @($repo, 'atoll'),
+    @($srcTauri, 'atoll'),
     @($env:CARGO_HOME, 'rust/cargo'),
     @($env:RUSTUP_HOME, 'rust/rustup'),
     @($env:USERPROFILE, 'user')

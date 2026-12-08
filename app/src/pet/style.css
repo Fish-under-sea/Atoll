@@ -335,7 +335,7 @@ body {
 }
 
 /* At a top corner (islandPos, island.js placeAnchor, anchor.js;
-   zhoupengjie/Wakuwaku#59): at that side of its window (island.rs puts the
+   upstream #59): at that side of its window (island.rs puts the
    window at the screen's corner), as far in from the side as down from the
    top, so it grows toward the screen's middle as it opens: from the left
    corner to the right, from the right one to the left. What is laid over
@@ -707,7 +707,7 @@ body {
 }
 
 /* On the taskbar no taller than the room above the strip (island.js
-   openMaxH, zhoupengjie/Wakuwaku#55): past that its lines scroll inside
+   openMaxH, upstream #55): past that its lines scroll inside
    it. The rows' light reaches 8 px past their sides, a session's 3 px
    above and below: the box as far out, the rows where they were. */
 .home-taskbar #island-expanded .lines {
@@ -1254,7 +1254,7 @@ body {
 }
 
 /* The page as big as its window, should Chromium have made it a little
-   bigger (island.js fitPage; 175%: zhoupengjie/Wakuwaku#19). What is laid
+   bigger (island.js fitPage; 175%: upstream #19). What is laid
    along its foot or right end, the fixed ones too (contain), along the
    window's. */
 body.home-taskbar {
@@ -2192,7 +2192,7 @@ body.home-taskbar {
     0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
-/* Its room for the pointer reaches down to the buttons (zhoupengjie/Wakuwaku#56):
+/* Its room for the pointer reaches down to the buttons (upstream #56):
    between a button and its list the pointer was on nothing, and the list
    closed after 400 ms there. Windows' own stays however long the pointer
    rests between them. 6 px to the strip, 4 more to its buttons' tops. An
@@ -2915,7 +2915,7 @@ body:not(.tb-light) #bar-rest .ticon[data-mono='dark'] img {
 /* Collapsing, the open island's ground, edge and shadow are kept while it
    shrinks (island.js holdGround, shrinking), then fade to the capsule's: a
    bare one's ground gone at once left the open island's words over the
-   desktop as it shrank (zhoupengjie/Wakuwaku#16). */
+   desktop as it shrank (upstream #16). */
 .home-taskbar.tb-capsule #island[data-view='compact']:not(.shrinking) {
   box-shadow: var(--i-edge);
 }
@@ -2974,7 +2974,7 @@ body:not(.tb-light) #bar-rest .ticon[data-mono='dark'] img {
 }
 
 /* Open over a maximized window, a see-through ground with nothing to blur
-   what is behind it deepens (island.js setDeep, zhoupengjie/Wakuwaku#20). */
+   what is behind it deepens (island.js setDeep, upstream #20). */
 .isl-deep.home-taskbar.tb-capsule #island:not([data-view='compact']):not([data-view='settings']) {
   background: var(--i-bg-deep, var(--i-bg));
 }
@@ -2997,7 +2997,7 @@ body:not(.tb-light) #bar-rest .ticon[data-mono='dark'] img {
 /* --- Her island at the top of the screen (home-island) ---------------------------
    Black as the iPhone's, its faint line, unless the settings give it a look
    of its own (islandTopLook, island.js drawIslandLook,
-   zhoupengjie/Wakuwaku#27): --i-bg, --i-edge as on the taskbar, the line
+   upstream #27): --i-bg, --i-edge as on the taskbar, the line
    dark on a light ground; deeper over a maximized window (isl-deep). No
    blur of the page's: behind it is other programs' windows, only Windows'
    acrylic under it blurs them (backplate.rs). The settings as ever. */
@@ -3029,7 +3029,7 @@ body:not(.tb-light) #bar-rest .ticon[data-mono='dark'] img {
 }
 
 /* Up out of the way of the window under it (island.js setStow,
-   zhoupengjie/Wakuwaku#49): its foot 2 px into the screen, above it the
+   upstream #49): its foot 2 px into the screen, above it the
    8 px it hangs below the window's top (#island-bar) and its whole height
    (the row's, the island's: so one closing as it goes ends up there too);
    nothing of it takes the pointer, which the page never hears over it
@@ -4679,7 +4679,7 @@ body.hinting #island[data-view='compact'] .hint-dot {
 }
 
 /* Held lit and still after its turns, for as long as the hold setting says
-   (island.js holdRing, zhoupengjie/Wakuwaku#65): nothing of it animated,
+   (island.js holdRing, upstream #65): nothing of it animated,
    its light and its gradient set where they stopped, and no layer kept for
    what does not move. */
 #flow.on.held,

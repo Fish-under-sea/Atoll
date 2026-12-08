@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 const root = fileURLToPath(new URL('../..', import.meta.url))
-const browser = process.env.FISH_DOCK_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+const browser = process.env.ATOLL_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 async function eventually(job, timeout = 12000) {
   const end = Date.now() + timeout
@@ -22,7 +22,7 @@ async function connect(url) {
   return { socket, call(method,params={}) { return new Promise((resolve,reject)=> {const id=++sequence;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}))}) } }
 }
 test('真实浏览器中隔离页面可调用自身插件、保持页面并撤销旧版本', { timeout:45000 }, async t => {
-  try { await access(browser) } catch { t.skip('设置 FISH_DOCK_TEST_BROWSER 指向已安装 Chromium');return }
+  try { await access(browser) } catch { t.skip('设置 ATOLL_TEST_BROWSER 指向已安装 Chromium');return }
   const bridge=await readFile(path.join(root,'sdk/browser/bridge.js'))
   const component=await readFile(path.join(root,'app/src/pet/extension-page.js'))
   const stylesheet=await readFile(path.join(root,'app/src/pet/extensions.css'))
@@ -47,13 +47,13 @@ test('真实浏览器中隔离页面可调用自身插件、保持页面并撤�
     `);return}
     res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'")
     res.setHeader('Content-Type',req.url.endsWith('.js')?'text/javascript':'text/html')
-    if(req.url===`/${ticket}/_fish_bridge.js`){res.end(bridge);return}
-    if(req.url===`/${ticket}/ui/index.html`){res.end(`<!doctype html><script src="/${ticket}/_fish_bridge.js"></script><html><body><p>Weather fixture</p><script src="app.js"></script></body></html>`);return}
+    if(req.url===`/${ticket}/_atoll_bridge.js`){res.end(bridge);return}
+    if(req.url===`/${ticket}/ui/index.html`){res.end(`<!doctype html><script src="/${ticket}/_atoll_bridge.js"></script><html><body><p>Weather fixture</p><script src="app.js"></script></body></html>`);return}
     if(req.url===`/${ticket}/ui/app.js`){res.end(`
       ;(async()=>{
         let blocked=false;try{parent.document.body.dataset.stolen='yes'}catch{blocked=true}
-        parent.postMessage({type:'fish:call',ticket:'wrong',id:99,method:'steal'},'*')
-        const result=await FishDock.call('status',{})
+        parent.postMessage({type:'atoll:call',ticket:'wrong',id:99,method:'steal'},'*')
+        const result=await Atoll.call('status',{})
         parent.postMessage({type:'evidence',blocked,result,tauri:typeof window.__TAURI__,theme:document.documentElement.dataset.dockTheme},'*')
       })()
     `);return}
@@ -79,7 +79,7 @@ test('真实浏览器中隔离页面可调用自身插件、保持页面并撤�
     await evaluate('view.sync([{...page,digest:"digest-2"}])')
     assert.equal(await evaluate('document.querySelectorAll("iframe").length'),0)
     assert.deepEqual(await evaluate('window.retiredTickets'),[ticket])
-    assert.ok(requests.includes(`/${ticket}/ui/app.js`));assert.ok(requests.includes(`/${ticket}/_fish_bridge.js`))
+    assert.ok(requests.includes(`/${ticket}/ui/app.js`));assert.ok(requests.includes(`/${ticket}/_atoll_bridge.js`))
   } finally {
     page?.socket.close()
     if(control){await control.call('Browser.close').catch(()=>{});control.socket.close()}

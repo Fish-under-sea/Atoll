@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
-const browser = process.env.FISH_DOCK_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+const browser = process.env.ATOLL_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const shotDir = path.join(root, '.work/204/desktop/evidence/screenshots')
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -50,7 +50,7 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8">
 
 // fixture 只用真实渲染器：喂一份最小的 installed 视图，取 render() 的 HTML。
 const FIXTURE = `
-const installed = [{ plugin: { manifest: { id: 'fish.magpie', name: 'Magpie', version: '2.5.3', capabilities: ['network'], pages: [], storage: { directory: '.fishplugin-magpie' }, behaviors: { autostart: true } }, enabled: true, digest: 'd1' }, running: true, error: '' }]
+const installed = [{ plugin: { manifest: { id: 'atoll.magpie', name: 'Magpie', version: '3.0.0', capabilities: ['network'], pages: [], storage: { directory: '.atoll-plugin-magpie' }, behaviors: { autostart: true } }, enabled: true, digest: 'd1' }, running: true, error: '' }]
 window.panel = window.ExtensionPanel.create({
   invoke: async command => {
     if (command === 'extension_view') return { installed, star: { authenticated: true, verified: true, configured: true }, runtime: null, node: null, root: 'X:/fixture', fetch: null }
@@ -94,7 +94,7 @@ window.setTheme = light => { document.body.classList.toggle('tb-light', !!light)
 `
 
 test('#63 行式动作列表：480/900 视口下行高、整行宽度、无横向溢出、危险色与 Tab 顺序', { timeout: 90000 }, async t => {
-  try { await access(browser) } catch { t.skip('设置 FISH_DOCK_TEST_BROWSER 指向已安装 Chromium'); return }
+  try { await access(browser) } catch { t.skip('设置 ATOLL_TEST_BROWSER 指向已安装 Chromium'); return }
   const files = {}
   for (const name of ['settings.css', 'extensions.css']) files[`/${name}`] = await readFile(path.join(root, 'app/src/pet', name))
   files['/panel.js'] = await readFile(path.join(root, 'app/src/pet/extension-panel.js'))

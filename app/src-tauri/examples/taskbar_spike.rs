@@ -281,7 +281,7 @@ mod win {
         fn GetLocalTime(time: *mut SystemTime);
     }
 
-    const CLASS: &str = "WakuwakuTaskbarSpike";
+    const CLASS: &str = "AtollTaskbarSpike";
     const WM_DESTROY: u32 = 0x0002;
     const WM_PAINT: u32 = 0x000F;
     const WM_ERASEBKGND: u32 = 0x0014;
@@ -1101,7 +1101,7 @@ mod win {
             let hwnd = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 class.as_ptr(),
-                wide("Wakuwaku taskbar spike").as_ptr(),
+                wide("Atoll taskbar spike").as_ptr(),
                 WS_POPUP,
                 mon.left,
                 mon.bottom - BAR_H,

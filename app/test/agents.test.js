@@ -23,10 +23,10 @@ function snapshot(change = {}) {
     settingsBackup: false,
     codex: block('missing', { version: '0.150.0', async: true }),
     agy: block('missing'),
-    opencode: { plugin: 'missing', file: 'C:\\Users\\me\\.config\\opencode\\plugins\\wakuwaku.js', fileShown: '~\\.config\\opencode\\plugins\\wakuwaku.js', seen: false },
+    opencode: { plugin: 'missing', file: 'C:\\Users\\me\\.config\\opencode\\plugins\\atoll.js', fileShown: '~\\.config\\opencode\\plugins\\atoll.js', seen: false },
     omp: block('missing', { more: 0 }),
     zcode: block('missing'),
-    dsh: block('missing', { why: '', listShown: '~\\.dsh\\wakuwaku\\wakuwaku.js' }),
+    dsh: block('missing', { why: '', listShown: '~\\.dsh\\atoll\\atoll.js' }),
     reasonix: block('missing', { line: '2.x' }),
     mailAgents: { claude: true, codex: true, agy: false },
     agentVersions: { claude: '2.1.296', zcode: '3.15.3', dsh: '0.2.0-rc.2', reasonix: '2.3.0', opencode: null, omp: null },
@@ -140,7 +140,7 @@ test('how each stands, and its one button', () => {
   assert.deepEqual(action({ codex: { hooks: 'ok', seen: false } }, 'codex'), { act: 'open', label: 'ag.do.trust' })
   assert.equal(state({ codex: { hooks: 'ok', seen: true } }, 'codex'), 'on')
   assert.equal(action({ codex: { hooks: 'ok', seen: true } }, 'codex'), null)
-  // Trusted as they are by Codex's own settings (zhoupengjie/Wakuwaku#66):
+  // Trusted as they are by Codex's own settings (upstream #66):
   // no event since she started is no step; not trusted, or not known, is.
   assert.equal(state({ codex: { hooks: 'ok', seen: false, trusted: true } }, 'codex'), 'set')
   assert.equal(action({ codex: { hooks: 'ok', seen: false, trusted: true } }, 'codex'), null)
@@ -181,7 +181,7 @@ test('how each stands, and its one button', () => {
 
 test('DeepSeek Harness: written is not loaded', () => {
   // connection.rs dsh_view: hooks, why, load.
-  const dsh = (hooks, more = {}) => snapshot({ dsh: { hooks, why: '', seen: false, listShown: '~\\.dsh\\wakuwaku\\wakuwaku.js', ...more } })
+  const dsh = (hooks, more = {}) => snapshot({ dsh: { hooks, why: '', seen: false, listShown: '~\\.dsh\\atoll\\atoll.js', ...more } })
   const state = snap => Agents.stateOf(snap, 'dsh')
   // Written, DSH not running or only starting; or running since before: blue, its line says which.
   assert.equal(state(dsh('ok', { load: { state: 'waiting' } })), 'set')
@@ -220,7 +220,7 @@ test('DeepSeek Harness: written is not loaded', () => {
 })
 
 test("DeepSeek Harness's other way: its own hook bridge", () => {
-  const dsh = (hooks, more = {}) => snapshot({ dsh: { hooks, why: '', seen: false, way: 'bridge', via: 'bridge', listShown: '~\\.dsh\\wakuwaku\\wakuwaku.js', ...more } })
+  const dsh = (hooks, more = {}) => snapshot({ dsh: { hooks, why: '', seen: false, way: 'bridge', via: 'bridge', listShown: '~\\.dsh\\atoll\\atoll.js', ...more } })
   const state = snap => Agents.stateOf(snap, 'dsh')
   // Its packages missing (DSH 0.2.1 on), or of another DSH; its hook list
   // another exe's; the plugin's rows there: each its own words, amber, Repair.
@@ -288,12 +288,12 @@ test("Claude Code's two ways", () => {
 })
 
 test('the files, as each reads them', () => {
-  const snap = snapshot({ omp: { hooks: 'ok', fileShown: '~\\.omp\\agent\\extensions\\wakuwaku.ts', more: 2 } })
+  const snap = snapshot({ omp: { hooks: 'ok', fileShown: '~\\.omp\\agent\\extensions\\atoll.ts', more: 2 } })
   assert.equal(Agents.read(snap, 'omp').more, 2)
-  assert.equal(Agents.read(snap, 'omp').shown, '~\\.omp\\agent\\extensions\\wakuwaku.ts')
-  assert.equal(Agents.read(snap, 'dsh').list, '~\\.dsh\\wakuwaku\\wakuwaku.js')
+  assert.equal(Agents.read(snap, 'omp').shown, '~\\.omp\\agent\\extensions\\atoll.ts')
+  assert.equal(Agents.read(snap, 'dsh').list, '~\\.dsh\\atoll\\atoll.js')
   assert.equal(Agents.read(snap, 'dsh').listKey, 'ag.pluginFile')
-  assert.equal(Agents.read(snap, 'opencode').shown, '~\\.config\\opencode\\plugins\\wakuwaku.js')
+  assert.equal(Agents.read(snap, 'opencode').shown, '~\\.config\\opencode\\plugins\\atoll.js')
   assert.equal(Agents.read(snap, 'codex').version, '0.150.0')
   assert.equal(Agents.read(snap, 'zcode').version, '3.15.3')
   assert.equal(Agents.read(snap, 'agy').version, '')

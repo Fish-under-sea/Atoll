@@ -31,7 +31,7 @@
   const MAX_CALL_BYTES = 2 * 1024 * 1024
   function identity(event, frame, ticket) { return event.source === frame.contentWindow && event.origin === 'null' && event.data?.ticket === ticket }
   function validateCall(row) {
-    if (!row || row.type !== 'fish:call' || !Number.isSafeInteger(row.id) || row.id < 1) return '插件页面请求编号无效（错误码 INVALID_REQUEST）'
+    if (!row || row.type !== 'atoll:call' || !Number.isSafeInteger(row.id) || row.id < 1) return '插件页面请求编号无效（错误码 INVALID_REQUEST）'
     if (typeof row.method !== 'string' || !/^[a-zA-Z0-9_.-]{1,100}$/.test(row.method) || /^(host|plugin)\./.test(row.method)) return '插件页面请求方法无效（错误码 INVALID_METHOD）'
     let length = 0
     try { length = JSON.stringify(row).length } catch { return '插件页面请求无法序列化为 JSON（错误码 INVALID_PAYLOAD）' }
@@ -92,7 +92,7 @@
         colors['--dock-glass-border'] = 'rgba(255, 255, 255, 0.16)'
       }
       record.frame.contentWindow.postMessage({
-        type: 'fish:theme',
+        type: 'atoll:theme',
         ticket: record.ticket,
         title: record.title,
         mode: scheme,
@@ -238,8 +238,8 @@
     async function receive(event) {
       const record=[...frames.values()].find(record=>identity(event,record.frame,record.ticket))
       if (!record) return
-      if (event.data?.type === 'fish:ready') { record.ready=true; clearTimeout(record.timer); theme(record); return }
-      if (event.data?.type === 'fish:layout') {
+      if (event.data?.type === 'atoll:ready') { record.ready=true; clearTimeout(record.timer); theme(record); return }
+      if (event.data?.type === 'atoll:layout') {
         const height = Number(event.data.height)
         if (['single','double'].includes(event.data.layout)) record.layout = event.data.layout
         if (Number.isFinite(height) && height > 0 && height <= 10000) {
@@ -249,17 +249,17 @@
         }
         return
       }
-      if (event.data?.type !== 'fish:call') return
+      if (event.data?.type !== 'atoll:call') return
       const row=event.data
       const validId=Number.isSafeInteger(row.id)&&row.id>=1
       const rejected=validateCall(row)
       if (rejected) {
-        if (validId) record.frame.contentWindow.postMessage({type:'fish:result',ticket:record.ticket,id:row.id,error:rejected},'*')
+        if (validId) record.frame.contentWindow.postMessage({type:'atoll:result',ticket:record.ticket,id:row.id,error:rejected},'*')
         return
       }
       if (record.pending.has(row.id)) return
       if (record.pending.size>=16) {
-        record.frame.contentWindow.postMessage({type:'fish:result',ticket:record.ticket,id:row.id,error:'插件页面并发请求过多（上限 16）（错误码 TOO_MANY_REQUESTS）'},'*')
+        record.frame.contentWindow.postMessage({type:'atoll:result',ticket:record.ticket,id:row.id,error:'插件页面并发请求过多（上限 16）（错误码 TOO_MANY_REQUESTS）'},'*')
         return
       }
       record.pending.add(row.id)
@@ -280,7 +280,7 @@
       }
       catch (error) { response={error:String(error?.message||error)} }
       finally { record.pending.delete(row.id) }
-      if ([...frames.values()].includes(record)) record.frame.contentWindow.postMessage({type:'fish:result',ticket:record.ticket,id:row.id,...response},'*')
+      if ([...frames.values()].includes(record)) record.frame.contentWindow.postMessage({type:'atoll:result',ticket:record.ticket,id:row.id,...response},'*')
     }
     function refreshTheme() {
       const { scheme } = resolveThemeState()
@@ -293,7 +293,7 @@
     themeObserver?.observe(document.body, { attributes:true, attributeFilter:['class', 'data-dock-mode', 'data-dock-glass'] })
     hostWindow.addEventListener('message',receive)
     // 2.2.0：宿主的插件外部窗口事件只转给**这个插件**的帧（别的插件收不到，路径不广播）。
-    // 设置面板里的插件页与外部窗口共用同一份 FishDock.windows / fileDrop 接口。
+    // 设置面板里的插件页与外部窗口共用同一份 Atoll.windows / fileDrop 接口。
     let stopWindowEvents = null, disposed = false
     try {
       const listen = hostWindow.__TAURI__?.event?.listen
@@ -303,7 +303,7 @@
           if (!payload || typeof payload.plugin !== 'string' || typeof payload.event !== 'string') return
           for (const record of frames.values()) {
             if (record.key.split('/')[0] !== payload.plugin || record.generation !== payload.generation) continue
-            try { record.frame.contentWindow.postMessage({ type:'fish:window-event', ticket:record.ticket, ...payload }, '*') } catch { /* 帧已退场 */ }
+            try { record.frame.contentWindow.postMessage({ type:'atoll:window-event', ticket:record.ticket, ...payload }, '*') } catch { /* 帧已退场 */ }
           }
         }).then(stop => {
           if (typeof stop !== 'function') return

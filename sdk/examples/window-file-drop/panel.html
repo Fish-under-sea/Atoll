@@ -23,7 +23,7 @@
   <button id="close" type="button">关闭窗口</button>
 </main>
 <script>
-  // 页面桥由宿主注入（FishDock）：这里只用 windows / fileDrop 两项。
+  // 页面桥由宿主注入（Atoll）：这里只用 windows / fileDrop 两项。
   ;(function () {
     const count = document.getElementById('count')
     const list = document.getElementById('list')
@@ -34,17 +34,17 @@
       list.replaceChildren(...names.map(name => { const item = document.createElement('li'); item.textContent = name; return item }))
     }
     // 窗口事件：ready 时拿到自己的句柄（也可以随时 windows.list() 查）。
-    FishDock.windows.onEvent(event => {
+    Atoll.windows.onEvent(event => {
       if (event.event === 'ready') panel = event.handle
       if (event.event === 'fileDrop' && event.phase === 'drop') paint(event.paths || [])
     })
-    FishDock.windows.list().then(rows => {
+    Atoll.windows.list().then(rows => {
       panel = rows[0]?.handle || panel
       // 本窗口自己接收拖入：只给这个窗口的所有者，别的插件收不到。
-      if (panel) return FishDock.fileDrop.subscribe({ scope: 'window', handle: panel })
+      if (panel) return Atoll.fileDrop.subscribe({ scope: 'window', handle: panel })
     }).catch(() => {})
     document.getElementById('close').addEventListener('click', () => {
-      if (panel) void FishDock.windows.close(panel).catch(() => {})
+      if (panel) void Atoll.windows.close(panel).catch(() => {})
     })
   })()
 </script>

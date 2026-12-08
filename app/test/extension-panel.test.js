@@ -8,12 +8,12 @@ function make({ agree = true, offline = false, installed = [], manage, verified 
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/pet/extension-panel.js'), 'utf8'), { window, Date, setTimeout: (fn, ms) => { const id = ++sequence; timers.set(id, { fn, ms }); return id }, clearTimeout: id => timers.delete(id) })
   const panel = window.ExtensionPanel.create({ deviceDialog, syncAuthFocus, lang: () => 'zh', redraw() {}, confirm: () => agree, invoke: async (command, args) => {
     calls.push({ command, args })
-    if (command === 'extension_view') return { installed, star, runtime: runtimeInfo, node: null, root: 'X:/合成/.fish-dock', fetch: fetchRecord }
+    if (command === 'extension_view') return { installed, star, runtime: runtimeInfo, node: null, root: 'X:/合成/.atoll', fetch: fetchRecord }
     if (command === 'extension_auth') { star = auth ? await auth(args) : { verified, authenticated, configured, pending: { userCode: 'TEST-CODE' } }; return star }
     if (command === 'settings_open_site') return open ? open(args) : undefined
     if (command === 'extension_catalog') {
       if (offline) throw new Error('商店暂时离线')
-      return { cached: true, error: '当前离线，使用缓存', catalog: { plugins: entries || [{ id: 'fish.magpie', name: '<OFM>', version: '2.5.3', description: '模型', authors: ['甲作者', '乙作者'], note: '此插件于 10 月 25 日暂停维护', hostApi: 1, platform: 'windows-x86_64', bytes, dependencies: ['Node 24'] }] } }
+      return { cached: true, error: '当前离线，使用缓存', catalog: { plugins: entries || [{ id: 'atoll.magpie', name: '<Magpie>', version: '2.5.3', description: '模型', authors: ['甲作者', '乙作者'], note: '此插件于 10 月 25 日暂停维护', hostApi: 1, platform: 'windows-x86_64', bytes, dependencies: ['Node 24'] }] } }
     }
     if (command === 'extension_manage') return manage ? manage(args) : { installed, node: 'X:/node.exe' }
     if (command === 'extension_progress') return typeof progressState === 'function' ? progressState() : progressState
@@ -112,11 +112,11 @@ test('设备验证按服务端间隔自动检查，完成或取消后停止', as
   await buttons.login.onclick(); assert.equal(timers.size, 1)
   await buttons.logout.onclick(); assert.equal(timers.size, 0)
 })
-const row = { plugin: { manifest: { id: 'fish.magpie', name: 'OFM', version: '2.5.3', capabilities: ['network'], pages: [], storage: { directory: '.fishplugin-magpie' } }, enabled: true }, running: false, error: '进程退出 <trace>' }
+const row = { plugin: { manifest: { id: 'atoll.magpie', name: 'Magpie', version: '2.5.3', capabilities: ['network'], pages: [], storage: { directory: '.atoll-plugin-magpie' } }, enabled: true }, running: false, error: '进程退出 <trace>' }
 // T01：探针这一轮没应答只报「未响应」，不能说成「启动失败」——它进程还在，
 // 下一轮重绘自己会好；说成失败会让人去查一个不存在的崩溃。
 test('探针没应答报「未响应，正在重试」，不冒充启动失败', async () => {
-  const busy = { plugin: { manifest: { id: 'fish.magpie', name: 'OFM', version: '2.5.3', capabilities: ['network'], pages: [], storage: { directory: '.fishplugin-magpie' } }, enabled: true }, running: true, unresponsive: true }
+  const busy = { plugin: { manifest: { id: 'atoll.magpie', name: 'Magpie', version: '2.5.3', capabilities: ['network'], pages: [], storage: { directory: '.atoll-plugin-magpie' } }, enabled: true }, running: true, unresponsive: true }
   const { panel } = make({ offline: true, installed: [busy] })
   await panel.load(); await panel.store()
   const html = panel.render()
@@ -136,7 +136,7 @@ test('商店离线不遮住已安装和失败恢复入口，外部文本经过�
   await panel.load(); await panel.store()
   const html = panel.render()
   assert.match(html, /商店暂时离线/)
-  assert.match(html, /OFM/)
+  assert.match(html, /Magpie/)
   assert.match(html, /进程退出 &lt;trace&gt;/)
   assert.match(html, /重试启用/)
   assert.doesNotMatch(html, /<trace>/)
@@ -144,7 +144,7 @@ test('商店离线不遮住已安装和失败恢复入口，外部文本经过�
 test('首次安装默认启用，并把确认结果作为异步操作等待', async () => {
   const { panel, calls } = make({ installed: [] })
   await panel.load(); await panel.store()
-  await panel.action('install', 'fish.magpie')
+  await panel.action('install', 'atoll.magpie')
   const manage = calls.find(c => c.command === 'extension_manage')
   assert.equal(manage.args.action, 'install')
   assert.equal(manage.args.enabled, true)
@@ -153,19 +153,19 @@ test('首次安装默认启用，并把确认结果作为异步操作等待', as
 test('卸载需实际确认，安装不再确认（2026-11-01 用户要求）', async () => {
   const denied = make({ agree: false, installed: [row] })
   await denied.panel.load(); await denied.panel.store()
-  await denied.panel.action('uninstall', 'fish.magpie')
+  await denied.panel.action('uninstall', 'atoll.magpie')
   assert.equal(denied.calls.filter(c => c.command === 'extension_manage').length, 0, '卸载拒绝确认后不得下发')
   const allowed = make({ agree: true, installed: [row] })
   await allowed.panel.load(); await allowed.panel.store()
-  await allowed.panel.action('install', 'fish.magpie')
+  await allowed.panel.action('install', 'atoll.magpie')
   assert.equal(allowed.calls.filter(c => c.command === 'extension_manage').length, 1, '安装直接下发、不弹确认')
 })
 test('操作失败保留原状态并可重试，不展示凭空成功', async () => {
   let failures = 1
   const { panel, calls } = make({ installed: [row], manage: async () => { if (failures--) throw new Error('配置无效'); return { installed: [{ ...row, running: true, error: null }] } } })
-  await panel.load(); await panel.action('enabled', 'fish.magpie')
+  await panel.load(); await panel.action('enabled', 'atoll.magpie')
   assert.match(panel.render(), /配置无效/)
-  await panel.action('enabled', 'fish.magpie')
+  await panel.action('enabled', 'atoll.magpie')
   assert.match(panel.render(), /运行中/)
   assert.equal(calls.filter(c => c.command === 'extension_manage').length, 2)
   assert.equal(calls.at(-1).args.confirm, true)
@@ -190,7 +190,7 @@ test('本地版本高于目录时保持已安装而不展示降级更新', async
 })
 test('未验证 Star 时阻断官方插件安装但保留商店浏览', async () => {
   const { panel, calls } = make({ verified: false }); await panel.load(); await panel.store()
-  await panel.action('install', 'fish.magpie')
+  await panel.action('install', 'atoll.magpie')
   assert.equal(calls.filter(c => c.command === 'extension_manage').length, 0)
   assert.match(panel.render(), /⭐ 去 Star/)
 })
@@ -199,7 +199,7 @@ test('提供登录及复核入口，安装结果缺少许可字段时仍保留�
   assert.match(locked.panel.render(), /data-extension-auth="login"/)
   assert.match(locked.panel.render(), /data-extension-auth="check"/)
   const { panel, calls } = make(); await panel.load(); await panel.store()
-  await panel.action('install', 'fish.magpie'); await panel.action('install', 'fish.magpie')
+  await panel.action('install', 'atoll.magpie'); await panel.action('install', 'atoll.magpie')
   assert.equal(calls.filter(c => c.command === 'extension_manage').length, 2)
 })
 test('已安装页检查后显示新版本操作，无更新给出明确结果', async () => {
@@ -218,7 +218,7 @@ test('已安装页检查后显示新版本操作，无更新给出明确结果',
   assert.match(current.panel.render(), /已是最新版本/)
 })
 test('未验证 Star 时隐藏官方功能标签但保留卸载；第三方功能不受影响', async () => {
-  const official = { ...row, running: true, plugin: { ...row.plugin, manifest: { ...row.plugin.manifest, pages: [{id:'main',title:'OFM'}] } } }
+  const official = { ...row, running: true, plugin: { ...row.plugin, manifest: { ...row.plugin.manifest, pages: [{id:'main',title:'Magpie'}] } } }
   const third = { ...official, plugin: { ...official.plugin, manifest: { ...official.plugin.manifest, id: 'acme.weather' } } }
   const { panel } = make({ verified:false, installed:[official,third] }); await panel.load()
   assert.deepEqual(Array.from(panel.pages(), p=>p.key), ['acme.weather/main'])
@@ -231,24 +231,24 @@ test('未验证 Star 时隐藏官方功能标签但保留卸载；第三方功�
 // 没运行也留着标签页，由页面显示错误态；插件卡另给「打开插件日志」一步开目录。
 test('插件未运行时标签页仍在，功能页按钮不再禁用，插件卡可一步打开插件日志', async () => {
   const page = { id: 'main', title: 'Clash' }
-  const stopped = { plugin: { manifest: { ...row.plugin.manifest, enabled: true, pages: [page] }, enabled: true }, running: false, error: '插件进程已退出（退出码：1） · 日志：X:/合成/.fish-dock/host/plugin-logs/fish.magpie.log', logPath: 'X:/合成/.fish-dock/host/plugin-logs/fish.magpie.log' }
+  const stopped = { plugin: { manifest: { ...row.plugin.manifest, enabled: true, pages: [page] }, enabled: true }, running: false, error: '插件进程已退出（退出码：1） · 日志：X:/合成/.atoll/host/plugin-logs/atoll.magpie.log', logPath: 'X:/合成/.atoll/host/plugin-logs/atoll.magpie.log' }
   const disabled = { ...stopped, plugin: { ...stopped.plugin, enabled: false } }
   const pending = { ...stopped, plugin: { ...stopped.plugin, pending: true } }
   const { panel, calls } = make({ installed: [stopped, disabled, pending] })
   await panel.load()
   const pages = panel.pages()
-  assert.deepEqual(Array.from(pages, p => p.key), ['fish.magpie/main'], '没运行也要有标签页；停用与安装未完成的不算')
+  assert.deepEqual(Array.from(pages, p => p.key), ['atoll.magpie/main'], '没运行也要有标签页；停用与安装未完成的不算')
   assert.equal(pages[0].running, false, '页面要知道插件没在跑')
   assert.match(pages[0].error, /退出码/, '错误态文案沿用宿主的 error（带退出码与日志路径）')
   const html = panel.render()
-  assert.doesNotMatch(html, /data-extension-page="fish\.magpie\/main"[^>]*\sdisabled(?=[\s>])/, '未运行不再把功能页按钮禁用')
-  assert.match(html, /data-extension-page="fish\.magpie\/main"[^>]*插件未运行：打开后会显示错误态与「启动」按钮/)
+  assert.doesNotMatch(html, /data-extension-page="atoll\.magpie\/main"[^>]*\sdisabled(?=[\s>])/, '未运行不再把功能页按钮禁用')
+  assert.match(html, /data-extension-page="atoll\.magpie\/main"[^>]*插件未运行：打开后会显示错误态与「启动」按钮/)
   // 插件卡上的「打开插件日志」：一步打开 plugin-logs/（宿主 extension_manage action=logs）
-  assert.match(html, /data-extension-action="logs" data-extension-id="fish\.magpie"/, '插件卡上有日志入口')
-  await panel.action('logs', 'fish.magpie')
+  assert.match(html, /data-extension-action="logs" data-extension-id="atoll\.magpie"/, '插件卡上有日志入口')
+  await panel.action('logs', 'atoll.magpie')
   const manage = calls.filter(c => c.command === 'extension_manage').at(-1)
   assert.equal(manage.args.action, 'logs')
-  assert.equal(manage.args.id, 'fish.magpie')
+  assert.equal(manage.args.id, 'atoll.magpie')
   assert.equal(manage.args.confirm, true)
 })
 
@@ -256,13 +256,13 @@ test('插件未运行时标签页仍在，功能页按钮不再禁用，插件�
 // （taskbar_app 的「launch」，ShellExecute 打开目录），路径取宿主给的 logPath。
 test('打开插件日志：宿主还没有 logs 动作时退回同一条 open-directory 能力', async () => {
   const page = { id: 'main', title: 'Clash' }
-  const stopped = { plugin: { manifest: { ...row.plugin.manifest, enabled: true, pages: [page] }, enabled: true }, running: false, logPath: 'X:/合成/.fish-dock/host/plugin-logs/fish.magpie.log' }
+  const stopped = { plugin: { manifest: { ...row.plugin.manifest, enabled: true, pages: [page] }, enabled: true }, running: false, logPath: 'X:/合成/.atoll/host/plugin-logs/atoll.magpie.log' }
   const { panel, calls } = make({ installed: [stopped], manage: async () => { throw new Error('插件管理操作无效') } })
   await panel.load()
-  await panel.action('logs', 'fish.magpie')
+  await panel.action('logs', 'atoll.magpie')
   const fallback = calls.filter(c => c.command === 'taskbar_app').at(-1)
   assert.equal(fallback.args.what, 'launch')
-  assert.equal(fallback.args.path, 'X:/合成/.fish-dock/host/plugin-logs', '目录而非文件')
+  assert.equal(fallback.args.path, 'X:/合成/.atoll/host/plugin-logs', '目录而非文件')
 })
 
 test('登录未开通时禁用不可用入口，并用一条状态提示而非构建术语', async () => {
@@ -281,7 +281,7 @@ test('商店体积自动换算为 KB 或 MB，最多保留一位小数', async (
   }
 })
 test('官方功能和安装入口同时要求登录和 Star，缺一即隐藏', async () => {
-  const page = { ...row, running: true, plugin: { ...row.plugin, manifest: { ...row.plugin.manifest, pages: [{id:'main',title:'OFM'}] } } }
+  const page = { ...row, running: true, plugin: { ...row.plugin, manifest: { ...row.plugin.manifest, pages: [{id:'main',title:'Magpie'}] } } }
   for (const authenticated of [false,true]) for (const verified of [false,true]) {
     const { panel } = make({ authenticated, verified, installed: [page] }); await panel.load(); await panel.store()
     assert.equal(panel.pages().length, authenticated && verified ? 1 : 0)
@@ -338,13 +338,13 @@ test('依赖来源和版本可见且开发版不声称宿主已提供', async ()
 test('缓存说明与作者数组可见，维护者行已去掉', async () => {
   const { panel } = make(); await panel.load(); await panel.store()
   const html = panel.render()
-  assert.match(html, /缓存/); assert.match(html, /&lt;OFM&gt;/)
+  assert.match(html, /缓存/); assert.match(html, /&lt;Magpie&gt;/)
   assert.match(html, /作者/); assert.match(html, /甲作者、乙作者/); assert.match(html, /暂停维护/)
   assert.doesNotMatch(html, /维护者|Maintainer/)
-  assert.doesNotMatch(html, /<OFM>/)
+  assert.doesNotMatch(html, /<Magpie>/)
 })
 test('作者单/多元素与 note 有无的四种组合都不渲染 undefined', async () => {
-  const base = { id: 'fish.magpie', name: 'OFM', version: '2.5.3', description: '模型', hostApi: 1, platform: 'windows-x86_64', bytes: 1024, dependencies: [] }
+  const base = { id: 'atoll.magpie', name: 'Magpie', version: '2.5.3', description: '模型', hostApi: 1, platform: 'windows-x86_64', bytes: 1024, dependencies: [] }
   for (const authors of [['FISH'], ['Elysia395', 'FISH']]) {
     for (const note of [undefined, '此插件于 10 月 25 日暂停维护']) {
       const { panel } = make({ entries: [{ ...base, authors, ...(note ? { note } : {}) }] })
@@ -360,7 +360,7 @@ test('作者单/多元素与 note 有无的四种组合都不渲染 undefined', 
 // #f3：同一版号重打的包（都是 2.0.0、摘要不同）也算有更新。以前只比 x.y.z，
 // 2.0.0 对 2.0.0 恒为 false——插件卡永远写「已安装」，用户根本点不到「更新」。
 test('同版本重打的包按摘要判定为有更新，摘要相同才写已安装', async () => {
-  const entry = { id: 'fish.magpie', name: 'OFM', version: '2.0.0', description: '模型', authors: ['FISH'], hostApi: 1, platform: 'windows-x86_64', bytes: 4096, dependencies: [] }
+  const entry = { id: 'atoll.magpie', name: 'Magpie', version: '2.0.0', description: '模型', authors: ['FISH'], hostApi: 1, platform: 'windows-x86_64', bytes: 4096, dependencies: [] }
   const installed = digest => ({ plugin: { manifest: { ...row.plugin.manifest, version: '2.0.0' }, digest, enabled: true }, running: false })
   const rebuilt = make({ installed: [installed('a'.repeat(64))], entries: [{ ...entry, sha256: 'b'.repeat(64) }] })
   await rebuilt.panel.load(); await rebuilt.panel.store()
@@ -383,19 +383,19 @@ test('安装未完成的那一版要留在插件页：只给重试安装，不�
   assert.match(html, /data-extension-action="install"/)
   assert.doesNotMatch(html, /data-extension-action="uninstall"/, '没有注册行就没有卸载')
   assert.doesNotMatch(html, /data-extension-action="enabled"/, '没有注册行就没有启用')
-  await panel.action('install', 'fish.magpie')
+  await panel.action('install', 'atoll.magpie')
   assert.equal(calls.some(c => c.command === 'extension_manage' && c.args.action === 'install'), false, '目录里没有官方目录条目时不该发安装请求')
 })
 // #f3：宿主回滚一次装不上的安装时会留下 notice（哪一版、为什么、改用哪条路），
 // 但前端从来没渲染它——用户因此完全看不到「装失败」。
 test('安装被回滚时把哪一版没装成、为什么显示在插件卡上', async () => {
-  const failed = { ...row, notice: { version: '2.0.0', reason: '数据 schema 变化需要专用迁移适配器', hint: '改用 npm 安装：npm install --no-save @fish-under-sea/fish-dock-plugin-ofm@latest', at: 1793287000000 } }
+  const failed = { ...row, notice: { version: '2.0.0', reason: '数据 schema 变化需要专用迁移适配器', hint: '改用 npm 安装：npm install --no-save @fish-under-sea/atoll-plugin-magpie@latest', at: 1793287000000 } }
   const { panel } = make({ installed: [failed] })
   await panel.load()
   const html = panel.render()
   assert.match(html, /安装 v2\.0\.0 未完成/)
   assert.match(html, /数据 schema 变化需要专用迁移适配器/)
-  assert.match(html, /fish-dock-plugin-ofm/)
+  assert.match(html, /atoll-plugin-magpie/)
   assert.match(html, /role="alert"/)
 })
 // #t8：清理失败是「装上了，旧文件没清干净」，不能写成「安装未完成」——两句意思正好
@@ -413,14 +413,14 @@ test('清理失败的提示是警告而不是安装未完成', async () => {
 
 test('第三方检索：合规包列出可安装，安装按钮同卡片几何', async () => {
   const { panel } = make({ third: () => ({ hits: [
-    { name: 'fish-dock-plugin-weather', version: '1.0.0', description: '天气', publisher: 'acme', updated: '2026-10-01' },
-    { name: '@scope/fish-dock-plugin-clock', version: '2.0.0', description: '时钟', publisher: 's', updated: '2026-09-09' },
+    { name: 'atoll-plugin-weather', version: '1.0.0', description: '天气', publisher: 'acme', updated: '2026-10-01' },
+    { name: '@scope/atoll-plugin-clock', version: '2.0.0', description: '时钟', publisher: 's', updated: '2026-09-09' },
   ], hidden: 0 }) })
   await panel.load()
-  await panel.thirdparty('fish-dock-plugin')
+  await panel.thirdparty('atoll-plugin')
   const html = panel.render()
-  assert.match(html, /fish-dock-plugin-weather/)
-  assert.match(html, /@scope\/fish-dock-plugin-clock/)
+  assert.match(html, /atoll-plugin-weather/)
+  assert.match(html, /@scope\/atoll-plugin-clock/)
   assert.equal((html.match(/data-extension-third="install"/g) || []).length, 2)
   assert.match(html, /class="pbtn sm"/, '安装按钮沿用 pbtn sm 高度')
   assert.doesNotMatch(html, /已隐藏/)
@@ -430,27 +430,27 @@ test('第三方检索：不合规包被隐藏，界面写出被隐藏的数量�
   await panel.load()
   await panel.thirdparty('lodash')
   const html = panel.render()
-  assert.match(html, /本页已隐藏 3 个不符合 fish-dock-plugin-\* 命名的包/)
+  assert.match(html, /本页已隐藏 3 个不符合 atoll-plugin-\* 命名的包/)
   assert.doesNotMatch(html, /data-extension-third="install"/)
 })
 test('第三方检索：提示行是 note 小字，合规结果与隐藏提示可并存', async () => {
-  const { panel } = make({ third: () => ({ hits: [{ name: 'fish-dock-plugin-x', version: '1.0.0', description: '', publisher: '', updated: '' }], hidden: 2 }) })
+  const { panel } = make({ third: () => ({ hits: [{ name: 'atoll-plugin-x', version: '1.0.0', description: '', publisher: '', updated: '' }], hidden: 2 }) })
   await panel.load()
-  await panel.thirdparty('fish-dock')
+  await panel.thirdparty('atoll')
   const html = panel.render()
-  assert.match(html, /<p role="status" class="note">本页已隐藏 2 个不符合 fish-dock-plugin-\* 命名的包<\/p>/)
+  assert.match(html, /<p role="status" class="note">本页已隐藏 2 个不符合 atoll-plugin-\* 命名的包<\/p>/)
   assert.match(html, /data-extension-third="install"/)
 })
 // t29：安装/更新期间显示进度弹窗（插件名 + 阶段 + 百分比 + 已下载/总量 + 取消），
 // 官方与第三方共用同一套渲染；取消按钮发 extension_cancel（真取消由宿主下载循环处理）。
 test('下载进度弹窗：阶段/百分比/取消，官方与第三方共用', async () => {
-  const entry = { id: 'fish.magpie', name: 'Magpie', version: '2.1.0', description: '', authors: [], hostApi: 1, platform: 'windows-x86_64', bytes: 4096, dependencies: [] }
+  const entry = { id: 'atoll.magpie', name: 'Magpie', version: '2.1.0', description: '', authors: [], hostApi: 1, platform: 'windows-x86_64', bytes: 4096, dependencies: [] }
   let release
   const gate = new Promise(r => { release = r })
-  const { panel, timers, calls } = make({ entries: [entry], manage: () => gate, progressState: () => ({ items: [{ id: 'fish.magpie', phase: '下载', received: 50, total: 100, active: true }] }) })
+  const { panel, timers, calls } = make({ entries: [entry], manage: () => gate, progressState: () => ({ items: [{ id: 'atoll.magpie', phase: '下载', received: 50, total: 100, active: true }] }) })
   await panel.load()
   await panel.store()
-  const pending = panel.action('install', 'fish.magpie')
+  const pending = panel.action('install', 'atoll.magpie')
   // 第一次轮询（50ms 后）拿回进度快照并重画。
   const first = [...timers.entries()].find(([, t]) => t.ms === 50)
   assert.ok(first, 'run 会排一次进度轮询')
@@ -461,12 +461,12 @@ test('下载进度弹窗：阶段/百分比/取消，官方与第三方共用', 
   assert.match(html, /下载中/)
   assert.match(html, /50%/)
   assert.match(html, /50 B \/ 100 B/)
-  assert.match(html, /data-extension-cancel="fish\.magpie"/)
+  assert.match(html, /data-extension-cancel="atoll\.magpie"/)
   // 取消按钮：发出 extension_cancel，带当前插件 id。
-  const cancelBtn = { dataset: { extensionCancel: 'fish.magpie' } }
+  const cancelBtn = { dataset: { extensionCancel: 'atoll.magpie' } }
   panel.mount({ querySelector: () => ({ querySelectorAll: sel => sel === '[data-extension-cancel]' ? [cancelBtn] : [], querySelector: sel => sel === '#extension-third-query' ? null : ({}) }) })
   await cancelBtn.onclick()
-  assert.ok(calls.some(c => c.command === 'extension_cancel' && c.args.id === 'fish.magpie'), '取消要通知宿主')
+  assert.ok(calls.some(c => c.command === 'extension_cancel' && c.args.id === 'atoll.magpie'), '取消要通知宿主')
   release({ installed: [] })
   await pending
   // 不在下载时（无 active 进度）没有弹窗。
@@ -531,26 +531,26 @@ test('t44 mergeProgress：换源时百分比单调不减，并标出切换来源
 })
 
 test('t44 进度不回弹：轮询换源后 DOM 的百分比与阶段不倒退', async () => {
-  const entry = { id: 'fish.magpie', name: 'Magpie', version: '2.1.0', description: '', authors: [], hostApi: 1, platform: 'windows-x86_64', bytes: 4096, dependencies: [] }
-  let snap = { items: [{ id: 'fish.magpie', phase: '下载', received: 600, total: 1000, active: true }] }
+  const entry = { id: 'atoll.magpie', name: 'Magpie', version: '2.1.0', description: '', authors: [], hostApi: 1, platform: 'windows-x86_64', bytes: 4096, dependencies: [] }
+  let snap = { items: [{ id: 'atoll.magpie', phase: '下载', received: 600, total: 1000, active: true }] }
   let release; const gate = new Promise(r => { release = r })
   const { panel, timers } = make({ entries: [entry], manage: () => gate, progressState: () => snap })
   await panel.load(); await panel.store()
-  const pending = panel.action('install', 'fish.magpie')
+  const pending = panel.action('install', 'atoll.magpie')
   await nextTimer(timers, 50)
   let html = panel.render()
   assert.match(html, /aria-valuenow="60"/)
   assert.match(html, /60% · 600 B \/ 1000 B/)
   assert.match(html, /下载中/)
   // 换源：新源从 0 开始、总量也变了
-  snap = { items: [{ id: 'fish.magpie', phase: '下载', received: 0, total: 800, active: true }] }
+  snap = { items: [{ id: 'atoll.magpie', phase: '下载', received: 0, total: 800, active: true }] }
   await nextTimer(timers, 150)
   html = panel.render()
   assert.match(html, /aria-valuenow="60"/, '换源不得把进度打回 0')
   assert.match(html, /60%/)
   assert.match(html, /切换来源/)
   // 新源涨过旧峰值
-  snap = { items: [{ id: 'fish.magpie', phase: '下载', received: 720, total: 800, active: true }] }
+  snap = { items: [{ id: 'atoll.magpie', phase: '下载', received: 720, total: 800, active: true }] }
   await nextTimer(timers, 150)
   html = panel.render()
   assert.match(html, /aria-valuenow="90"/)
@@ -561,11 +561,11 @@ test('t44 进度不回弹：轮询换源后 DOM 的百分比与阶段不倒退',
 })
 
 test('进度卡只有基本条：没有 canvas 粒子层，条与文字仍在（2026-11-01 用户要求）', async () => {
-  const entry = { id: 'fish.magpie', name: 'Magpie', version: '2.1.0', description: '', authors: [], hostApi: 1, platform: 'windows-x86_64', dependencies: [], url: 'https://example/x', sha256: 'a'.repeat(64), bytes: 1 }
+  const entry = { id: 'atoll.magpie', name: 'Magpie', version: '2.1.0', description: '', authors: [], hostApi: 1, platform: 'windows-x86_64', dependencies: [], url: 'https://example/x', sha256: 'a'.repeat(64), bytes: 1 }
   let release; const gate = new Promise(r => { release = r })
-  const { panel, timers } = make({ entries: [entry], manage: () => gate, progressState: () => ({ items: [{ id: 'fish.magpie', phase: '下载', received: 300, total: 1000, active: true }] }) })
+  const { panel, timers } = make({ entries: [entry], manage: () => gate, progressState: () => ({ items: [{ id: 'atoll.magpie', phase: '下载', received: 300, total: 1000, active: true }] }) })
   await panel.load(); await panel.store()
-  const pending = panel.action('install', 'fish.magpie')
+  const pending = panel.action('install', 'atoll.magpie')
   await nextTimer(timers, 50)
   const html = panel.render()
   assert.doesNotMatch(html, /ext-bar-fx|canvas/, '粒子层已删除')
@@ -576,11 +576,11 @@ test('进度卡只有基本条：没有 canvas 粒子层，条与文字仍在（
 })
 
 test('t44 卸载：没有宿主进度时显示「卸载中」并给出本地合成的消散进度', async () => {
-  const row = { plugin: { manifest: { id: 'fish.magpie', name: 'Magpie', version: '2.1.0', pages: [], storage: { directory: '.plugin.fish.magpie' } }, digest: 'd'.repeat(64), enabled: true, autostart: false, running: true, pending: false, official: true }, running: true }
+  const row = { plugin: { manifest: { id: 'atoll.magpie', name: 'Magpie', version: '2.1.0', pages: [], storage: { directory: '.plugin.atoll.magpie' } }, digest: 'd'.repeat(64), enabled: true, autostart: false, running: true, pending: false, official: true }, running: true }
   let release; const gate = new Promise(r => { release = r })
   const { panel, timers } = make({ installed: [row], manage: () => gate, progressState: () => ({ items: [] }) })
   await panel.load()
-  const pending = panel.action('uninstall', 'fish.magpie')
+  const pending = panel.action('uninstall', 'atoll.magpie')
   await nextTimer(timers, 50)
   const html = panel.render()
   assert.match(html, /卸载中/)
@@ -605,7 +605,7 @@ test('下载失败：一句人话 + 三个来源逐行，原始诊断留在折�
   }
   const { panel } = make({ manage: async () => { throw JSON.stringify(raw) } })
   await panel.load(); await panel.store()
-  await panel.action('install', 'fish.magpie')
+  await panel.action('install', 'atoll.magpie')
   const html = panel.render()
   assert.match(html, /class="extension-failure"/)
   assert.match(html, /<strong>下载失败<\/strong>/)
@@ -627,7 +627,7 @@ test('校验失败/卸载失败按阶段给各自的人话，长技术串进折�
     const raw = { fishFailure: true, stage, kind: 'verify', message: '包可能损坏，请重试。', detail: '插件资源校验失败：backend.mjs 与清单摘要不符（很长很长的原始诊断）', sources: [] }
     const { panel } = make({ installed: [row], manage: async () => { throw JSON.stringify(raw) } })
     await panel.load(); await panel.store()
-    await panel.action(stage === 'uninstall' ? 'uninstall' : 'install', 'fish.magpie')
+    await panel.action(stage === 'uninstall' ? 'uninstall' : 'install', 'atoll.magpie')
     const html = panel.render()
     assert.match(html, new RegExp(`<strong>${title}</strong>`), `${stage} 用「${title}」`)
     assert.match(html, /技术细节/, '无逐源时折叠区给「技术细节」')
@@ -676,11 +676,11 @@ test('t47 particleFlight：阈值铺满 0→100%，前沿约 12 个在飞，并�
 // 左身份（名字）→ 中信号（LED + 运行态 + 版本迁移）→ 右操作（一颗实心）。
 const carded = (extra = {}) => {
   const page = { id: 'main', title: 'Clash 代理' }
-  const enabled = { plugin: { manifest: { ...row.plugin.manifest, version: '1.0.0', enabled: true, pages: [page] }, enabled: true, digest: 'a'.repeat(64) }, running: true, logPath: 'X:/合成/.fish-dock/host/plugin-logs/fish.magpie.log' }
+  const enabled = { plugin: { manifest: { ...row.plugin.manifest, version: '1.0.0', enabled: true, pages: [page] }, enabled: true, digest: 'a'.repeat(64) }, running: true, logPath: 'X:/合成/.atoll/host/plugin-logs/atoll.magpie.log' }
   return make({
     installed: [enabled],
-    entries: [{ id: 'fish.magpie', name: 'OFM', version: '2.5.3', description: '模型', authors: ['FISH'], hostApi: 1, platform: 'windows-x86_64', bytes: 4096, dependencies: [], sha256: 'b'.repeat(64) }],
-    fetch: { 'fish.magpie': { origin: 'npmRegistry', elapsedMs: 1412 } },
+    entries: [{ id: 'atoll.magpie', name: 'Magpie', version: '2.5.3', description: '模型', authors: ['FISH'], hostApi: 1, platform: 'windows-x86_64', bytes: 4096, dependencies: [], sha256: 'b'.repeat(64) }],
+    fetch: { 'atoll.magpie': { origin: 'npmRegistry', elapsedMs: 1412 } },
     ...extra,
   })
 }
@@ -695,7 +695,7 @@ test('T11 每张卡最多一颗实心主按钮：只有「更新」是 .al，卸
   const html = panel.render()
   const solid = [...html.matchAll(/<button[^>]*class="pbtn sm al"[^>]*>/g)].map(m => m[0])
   assert.equal(solid.length, 1, `一张卡只许一颗实心（实测 ${solid.length}）`)
-  assert.match(solid[0], /data-extension-action="install" data-extension-id="fish\.magpie"/, '实心只给「更新」')
+  assert.match(solid[0], /data-extension-action="install" data-extension-id="atoll\.magpie"/, '实心只给「更新」')
   assert.match(html, /class="pbtn sm al"[^>]*>更新</, '实心那颗写的是「更新」')
   // 启停/自启动是次级：既不是 .al，也不是旧的三色实心 hook。
   assert.match(html, /class="pbtn sm hook"/, '自启动仍是同一个按钮 class（三态统一不改）')
@@ -730,7 +730,7 @@ test('T11 状态区只剩一条：LED + 运行态 + 版本迁移，旧的三个�
 test('T11 元数据下沉为一行次级信息：路径与安装来源同一个 .extension-card-meta', async () => {
   const { panel } = carded(); await panel.load(); await refresh(panel)
   const html = panel.render()
-  assert.match(html, /<p class="extension-card-meta"><span class="extension-location mono">\.fishplugin-magpie<\/span><span class="extension-source" role="status">安装来源：npm 官方源 1\.4s<\/span><\/p>/, '路径与来源同一行')
+  assert.match(html, /<p class="extension-card-meta"><span class="extension-location mono">\.atoll-plugin-magpie<\/span><span class="extension-source" role="status">安装来源：npm 官方源 1\.4s<\/span><\/p>/, '路径与来源同一行')
   assert.doesNotMatch(html, /<p class="extension-location/, '路径不再独占正文级一行')
   assert.doesNotMatch(html, /安装来源：[^<]*·/, '来源行不再用中点拼串')
   // 小一档 + 次级色由 extensions.css 的 .extension-card-meta（11.5px / --g4）保证。
@@ -770,13 +770,13 @@ test('T11 视图是真 tablist：role/aria-selected/roving tabindex，键盘左�
 test('T11 功能页入口是按钮不是标签：自有 class、带 ›、不占主操作行', async () => {
   const { panel } = carded(); await panel.load(); await refresh(panel)
   const html = panel.render()
-  assert.match(html, /<button type="button" class="extension-page-entry" data-extension-page="fish\.magpie\/main"[^>]*><span class="extension-page-title">Clash 代理<\/span><span class="extension-page-go" aria-hidden="true">›<\/span><\/button>/, '入口自带 › 且是独立 class')
+  assert.match(html, /<button type="button" class="extension-page-entry" data-extension-page="atoll\.magpie\/main"[^>]*><span class="extension-page-title">Clash 代理<\/span><span class="extension-page-go" aria-hidden="true">›<\/span><\/button>/, '入口自带 › 且是独立 class')
   assert.doesNotMatch(html, /class="pbtn sm" data-extension-page/, '旧的胶囊样式不再用于功能页入口')
   assert.match(html, /<div class="extension-pages" role="group" aria-label="功能页">/, '入口成组且有可访问名')
 })
 test('T11 检索是一个字段：输入框有可访问名，按钮缩进字段里', async () => {
   const { panel } = make({ third: () => ({ hits: [], hidden: 0 }) })
-  await panel.load(); await panel.thirdparty('fish-dock-plugin')
+  await panel.load(); await panel.thirdparty('atoll-plugin')
   const html = panel.render()
   assert.match(html, /<div class="extension-search" role="search">/, '输入框与按钮在同一个字段容器里')
   assert.match(html, /<input id="extension-third-query" class="extension-search-input" type="text" aria-label="npm 包名或关键字"/, '输入框有 aria-label（placeholder 不能当名字）')
@@ -788,45 +788,45 @@ test('T11 检索是一个字段：输入框有可访问名，按钮缩进字段�
 // 窄窗原来把规则截成半句，用户看到的是一段被吃掉的提示。
 test('检索占位符是短句，命名规则落在下方 note 行', async () => {
   const { panel } = make({ third: () => ({ hits: [], hidden: 0 }) })
-  await panel.load(); await panel.thirdparty('fish-dock-plugin')
+  await panel.load(); await panel.thirdparty('atoll-plugin')
   const html = panel.render()
-  assert.match(html, /placeholder="搜索 npm 包，如 fish-dock-plugin-weather"/, 'placeholder 是一句短话')
+  assert.match(html, /placeholder="搜索 npm 包，如 atoll-plugin-weather"/, 'placeholder 是一句短话')
   assert.doesNotMatch(html, /placeholder="包名需为/, '整句规则不再放在 placeholder 里')
-  assert.match(html, /<p class="note">包名需为 fish-dock-plugin-&lt;名字&gt;（可带 @scope）/, '规则改到下方 note 行')
+  assert.match(html, /<p class="note">包名需为 atoll-plugin-&lt;名字&gt;（可带 @scope）/, '规则改到下方 note 行')
 })
 
 // ── T-C / A10：npm 发现式检索（分页、去重、迟到隔离、错误重试）──────────
 const thirdCalls = calls => calls.filter(c => c.command === 'extension_thirdparty').map(c => c.args)
 
 test('首次进入第三方页做默认发现：空词 + discovery，不要求用户先认识包名', async () => {
-  const { panel, calls } = make({ third: () => ({ hits: [{ name: 'fish-dock-plugin-weather', version: '1.0.0', description: '', publisher: 'acme', updated: '' }], hidden: 0, total: 1, filtered: 1, hasMore: false }) })
+  const { panel, calls } = make({ third: () => ({ hits: [{ name: 'atoll-plugin-weather', version: '1.0.0', description: '', publisher: 'acme', updated: '' }], hidden: 0, total: 1, filtered: 1, hasMore: false }) })
   await panel.load(); await panel.thirdparty('', { discovery: true })
   const [asked] = thirdCalls(calls)
   assert.equal(asked.query, '', '空词交给后端做默认发现')
   assert.equal(asked.discovery, true, '带 discovery 标志')
   assert.equal(asked.from, 0); assert.equal(asked.size, 20, '分页大小 20')
-  assert.match(panel.render(), /fish-dock-plugin-weather/, '发现结果直接可安装')
+  assert.match(panel.render(), /atoll-plugin-weather/, '发现结果直接可安装')
 })
 
 test('精确包名与普通关键字都原样交给后端，前端不自己拼搜索语义', async () => {
   const { panel, calls } = make({ third: () => ({ hits: [], hidden: 0 }) })
-  await panel.load(); await panel.thirdparty('@acme/fish-dock-plugin-weather')
+  await panel.load(); await panel.thirdparty('@acme/atoll-plugin-weather')
   await panel.thirdparty('weather widget')
   const asked = thirdCalls(calls)
-  assert.equal(asked[0].query, '@acme/fish-dock-plugin-weather'); assert.equal(asked[0].discovery, false, '点名要包就不是发现式')
+  assert.equal(asked[0].query, '@acme/atoll-plugin-weather'); assert.equal(asked[0].discovery, false, '点名要包就不是发现式')
   assert.equal(asked[1].query, 'weather widget'); assert.equal(asked[1].discovery, false)
 })
 
 test('加载更多带 from 累加，并按包名跨页去重', async () => {
   const pages = [
-    { hits: [{ name: 'fish-dock-plugin-a', version: '1.0.0' }, { name: 'fish-dock-plugin-b', version: '1.0.0' }], hidden: 0, total: 4, filtered: 2, hasMore: true, nextFrom: 2 },
-    { hits: [{ name: 'fish-dock-plugin-b', version: '1.0.0' }, { name: 'fish-dock-plugin-c', version: '1.0.0' }], hidden: 0, total: 4, filtered: 2, hasMore: false, nextFrom: 4 }
+    { hits: [{ name: 'atoll-plugin-a', version: '1.0.0' }, { name: 'atoll-plugin-b', version: '1.0.0' }], hidden: 0, total: 4, filtered: 2, hasMore: true, nextFrom: 2 },
+    { hits: [{ name: 'atoll-plugin-b', version: '1.0.0' }, { name: 'atoll-plugin-c', version: '1.0.0' }], hidden: 0, total: 4, filtered: 2, hasMore: false, nextFrom: 4 }
   ]
   let next = 0
   const { panel, calls } = make({ third: () => pages[next++] })
-  await panel.load(); await panel.thirdparty('fish-dock-plugin', { discovery: true })
+  await panel.load(); await panel.thirdparty('atoll-plugin', { discovery: true })
   assert.match(panel.render(), /data-extension-third="more"/, '还有下一页时给「加载更多」')
-  await panel.thirdparty('fish-dock-plugin', { append: true })
+  await panel.thirdparty('atoll-plugin', { append: true })
   const asked = thirdCalls(calls)
   assert.equal(asked[1].from, 2, '第二页用后端给的 nextFrom 接着要')
   const html = panel.render()
@@ -856,18 +856,18 @@ test('整页被过滤时加载更多仍前进（不会原地死循环）', async
     asked.push(args)
     // 第一页：20 个对象全被命名规范过滤，registry 说还有更多。
     if (asked.length === 1) return { hits: [], hidden: 20, total: 40, filtered: 0, hasMore: true, nextFrom: 20 }
-    return { hits: [{ name: 'fish-dock-plugin-ok', version: '1.0.0' }], hidden: 0, total: 40, filtered: 1, hasMore: false, nextFrom: 40 }
+    return { hits: [{ name: 'atoll-plugin-ok', version: '1.0.0' }], hidden: 0, total: 40, filtered: 1, hasMore: false, nextFrom: 40 }
   } })
-  await panel.load(); await panel.thirdparty('fish-dock-plugin', { discovery: true })
-  await panel.thirdparty('fish-dock-plugin', { append: true })
+  await panel.load(); await panel.thirdparty('atoll-plugin', { discovery: true })
+  await panel.thirdparty('atoll-plugin', { append: true })
   assert.deepEqual(asked.map(call => call.from), [0, 20], '第二次必须从 20 开始，不是 0')
-  assert.match(panel.render(), /fish-dock-plugin-ok/, '第二页结果进来了')
+  assert.match(panel.render(), /atoll-plugin-ok/, '第二页结果进来了')
 })
 
 // t19 F2 的退化保护：后端没给 nextFrom 且页面没有前进时，不许再给「加载更多」。
 test('偏移没有前进时不再显示「加载更多」', async () => {
   const { panel } = make({ third: () => ({ hits: [], hidden: 0, total: 0, filtered: 0, hasMore: true, nextFrom: 0 }) })
-  await panel.load(); await panel.thirdparty('fish-dock-plugin', { discovery: true })
+  await panel.load(); await panel.thirdparty('atoll-plugin', { discovery: true })
   assert.doesNotMatch(panel.render(), /data-extension-third="more"/, '没有前进就当到底，避免死循环')
 })
 
@@ -889,18 +889,18 @@ test('真实命令返回体驱动分页：短页按 nextFrom=25 继续，不跳�
   assert.deepEqual(asked.map(call => call.from), [0, 20, 25], '短页从 25 继续（不是 40），中间对象不被跳过')
   assert.equal(asked.every(call => call.discovery === true), true, '默认发现翻页始终 discovery=true')
   const html = panel.render()
-  assert.match(html, /fish-dock-plugin-p1\b/, '第一页第一条在')
-  assert.match(html, /fish-dock-plugin-p21/, '第二页（21..25）确实进来了')
-  assert.match(html, /fish-dock-plugin-p25/)
+  assert.match(html, /atoll-plugin-p1\b/, '第一页第一条在')
+  assert.match(html, /atoll-plugin-p21/, '第二页（21..25）确实进来了')
+  assert.match(html, /atoll-plugin-p25/)
   assert.doesNotMatch(html, /data-extension-third="more"/, 'hasMore=false 之后不再给「加载更多」')
 })
 
 // t19 F5：被隐藏的数量是「本页」的，文案要说清楚，不能像全局总数。
 test('被隐藏数量写成「本页」，并显示 registry 总数与本页可用数', async () => {
-  const { panel } = make({ third: () => ({ hits: [{ name: 'fish-dock-plugin-a', version: '1.0.0' }], hidden: 2, total: 41, filtered: 18, hasMore: false, nextFrom: 20 }) })
-  await panel.load(); await panel.thirdparty('fish-dock-plugin')
+  const { panel } = make({ third: () => ({ hits: [{ name: 'atoll-plugin-a', version: '1.0.0' }], hidden: 2, total: 41, filtered: 18, hasMore: false, nextFrom: 20 }) })
+  await panel.load(); await panel.thirdparty('atoll-plugin')
   const html = panel.render()
-  assert.match(html, /本页已隐藏 2 个不符合 fish-dock-plugin-\* 命名的包/, 'hidden 文案说明是本页')
+  assert.match(html, /本页已隐藏 2 个不符合 atoll-plugin-\* 命名的包/, 'hidden 文案说明是本页')
   assert.match(html, /共 41 个结果，本页可用 18 个/, '总数与本页可用数分开写')
 })
 
@@ -911,18 +911,18 @@ test('加载更多失败后的重试回到原来那一页，并保留已加载�
   let failAppend = true
   const { panel } = make({ third: args => {
     asked.push(args)
-    if (args.from === 0) return { hits: [{ name: 'fish-dock-plugin-a', version: '1.0.0' }], hidden: 0, total: 40, filtered: 1, hasMore: true, nextFrom: 20 }
+    if (args.from === 0) return { hits: [{ name: 'atoll-plugin-a', version: '1.0.0' }], hidden: 0, total: 40, filtered: 1, hasMore: true, nextFrom: 20 }
     if (failAppend) { failAppend = false; throw new Error('registry 暂时不可达') }
-    return { hits: [{ name: 'fish-dock-plugin-b', version: '1.0.0' }], hidden: 0, total: 40, filtered: 1, hasMore: false, nextFrom: 40 }
+    return { hits: [{ name: 'atoll-plugin-b', version: '1.0.0' }], hidden: 0, total: 40, filtered: 1, hasMore: false, nextFrom: 40 }
   } })
-  await panel.load(); await panel.thirdparty('fish-dock-plugin', { discovery: true })
-  await panel.thirdparty('fish-dock-plugin', { append: true })
+  await panel.load(); await panel.thirdparty('atoll-plugin', { discovery: true })
+  await panel.thirdparty('atoll-plugin', { append: true })
   assert.match(panel.render(), /registry 暂时不可达/, '增量失败要有错误')
-  assert.match(panel.render(), /fish-dock-plugin-a/, '已加载的条目还在')
+  assert.match(panel.render(), /atoll-plugin-a/, '已加载的条目还在')
   await panel.retryThird()
   assert.deepEqual(asked.map(call => call.from), [0, 20, 20], '重试发的是原来那一页（20），不是 0')
   const html = panel.render()
-  assert.match(html, /fish-dock-plugin-a/); assert.match(html, /fish-dock-plugin-b/, '重试成功后两页都在')
+  assert.match(html, /atoll-plugin-a/); assert.match(html, /atoll-plugin-b/, '重试成功后两页都在')
   assert.doesNotMatch(html, /registry 暂时不可达/, '成功后悔错误收起')
 })
 
@@ -933,13 +933,13 @@ test('迟到结果不覆盖新词：先发的后到也只能被丢弃', async ()
   await panel.load()
   const first = panel.thirdparty('first')
   const second = panel.thirdparty('second')
-  pending.get('second')({ hits: [{ name: 'fish-dock-plugin-second', version: '1.0.0' }], hidden: 0 })
+  pending.get('second')({ hits: [{ name: 'atoll-plugin-second', version: '1.0.0' }], hidden: 0 })
   await second
-  pending.get('first')({ hits: [{ name: 'fish-dock-plugin-first', version: '0.0.1' }], hidden: 0 })
+  pending.get('first')({ hits: [{ name: 'atoll-plugin-first', version: '0.0.1' }], hidden: 0 })
   await first
   const html = panel.render()
-  assert.match(html, /fish-dock-plugin-second/, '新词的结果在')
-  assert.doesNotMatch(html, /fish-dock-plugin-first/, '旧词的迟到结果没盖上来')
+  assert.match(html, /atoll-plugin-second/, '新词的结果在')
+  assert.doesNotMatch(html, /atoll-plugin-first/, '旧词的迟到结果没盖上来')
 })
 
 test('检索失败显示原因与「重试」，重试沿用上一次的词', async () => {
@@ -947,46 +947,46 @@ test('检索失败显示原因与「重试」，重试沿用上一次的词', as
   const { panel, calls } = make({ third: () => {
     attempt += 1
     if (attempt === 1) throw new Error('registry 连接被拒绝')
-    return { hits: [{ name: 'fish-dock-plugin-ok', version: '1.0.0' }], hidden: 0 }
+    return { hits: [{ name: 'atoll-plugin-ok', version: '1.0.0' }], hidden: 0 }
   } })
-  await panel.load(); await panel.thirdparty('fish-dock-plugin')
+  await panel.load(); await panel.thirdparty('atoll-plugin')
   let html = panel.render()
   assert.match(html, /registry 连接被拒绝/, '失败原因照实写')
   assert.match(html, /data-extension-third="retry"/, '给重试入口')
   assert.doesNotMatch(html, /没有找到可安装的包/, '失败不冒充空结果')
   await panel.retryThird()
   html = panel.render()
-  assert.match(html, /fish-dock-plugin-ok/, '重试成功后结果出现')
+  assert.match(html, /atoll-plugin-ok/, '重试成功后结果出现')
   assert.doesNotMatch(html, /registry 连接被拒绝/, '错误提示收起')
-  assert.equal(thirdCalls(calls)[1].query, 'fish-dock-plugin', '重试用的是同一个词')
+  assert.equal(thirdCalls(calls)[1].query, 'atoll-plugin', '重试用的是同一个词')
 })
 
 test('registry 总数、本页可用数与空结果三态各写各的', async () => {
-  const { panel } = make({ third: () => ({ hits: [{ name: 'fish-dock-plugin-a', version: '1.0.0' }], hidden: 2, total: 41, filtered: 18, hasMore: true }) })
-  await panel.load(); await panel.thirdparty('fish-dock-plugin')
+  const { panel } = make({ third: () => ({ hits: [{ name: 'atoll-plugin-a', version: '1.0.0' }], hidden: 2, total: 41, filtered: 18, hasMore: true }) })
+  await panel.load(); await panel.thirdparty('atoll-plugin')
   const html = panel.render()
   assert.match(html, /共 41 个结果，本页可用 18 个/, 'registry 总数与本页可用数分开写')
-  assert.match(html, /本页已隐藏 2 个不符合 fish-dock-plugin-\* 命名的包/, '被过滤的数量照实说')
+  assert.match(html, /本页已隐藏 2 个不符合 atoll-plugin-\* 命名的包/, '被过滤的数量照实说')
   const empty = make({ third: () => ({ hits: [], hidden: 0, total: 0, filtered: 0, hasMore: false }) })
-  await empty.panel.load(); await empty.panel.thirdparty('fish-dock-plugin')
+  await empty.panel.load(); await empty.panel.thirdparty('atoll-plugin')
   assert.match(empty.panel.render(), /没有找到可安装的包。可换一个包名再试。/, '空结果单独一句')
 })
 
 // #72：官方三个插件在 npm 上的包被后端排除，前端要把「被排除了几个、去哪儿装」说出来，
 // 不能让人以为「官方插件不见了 / 搜索坏了」；两种计数同时出现时两句都要在。
 test('被排除的官方插件数量单独提示，并指回官方插件页', async () => {
-  const { panel } = make({ third: () => ({ hits: [{ name: 'fish-dock-plugin-a', version: '1.0.0' }], hidden: 0, official: 3, total: 4, filtered: 1, hasMore: false, nextFrom: 4 }) })
-  await panel.load(); await panel.thirdparty('fish-dock-plugin')
+  const { panel } = make({ third: () => ({ hits: [{ name: 'atoll-plugin-a', version: '1.0.0' }], hidden: 0, official: 3, total: 4, filtered: 1, hasMore: false, nextFrom: 4 }) })
+  await panel.load(); await panel.thirdparty('atoll-plugin')
   const html = panel.render()
   assert.match(html, /本页另有 3 个官方插件的 npm 包/, 'official 数量要单独说')
   assert.match(html, /请到「官方插件」页安装或更新/, '要指回去哪儿装')
-  assert.doesNotMatch(html, /不符合 fish-dock-plugin-\* 命名的包/, '官方包不是「命名不合规」，不许混进 hidden 文案')
+  assert.doesNotMatch(html, /不符合 atoll-plugin-\* 命名的包/, '官方包不是「命名不合规」，不许混进 hidden 文案')
   assert.match(html, /官方插件不在本页/, '规则行也要说明官方插件不在这页')
 })
 
 test('官方插件与命名不合规同时出现时，两句提示都在', async () => {
   const { panel } = make({ third: () => ({ hits: [], hidden: 2, official: 1, total: 3, filtered: 0, hasMore: false, nextFrom: 3 }) })
-  await panel.load(); await panel.thirdparty('fish-dock-plugin')
+  await panel.load(); await panel.thirdparty('atoll-plugin')
   const html = panel.render()
   assert.match(html, /本页已隐藏 2 个不符合/)
   assert.match(html, /本页另有 1 个官方插件的 npm 包/)
@@ -996,7 +996,7 @@ test('卸载进度卡不渲染无效的取消按钮，下载取消按钮点击�
   let release; const gate = new Promise(r => { release = r })
   const { panel, timers } = make({ installed: [row], manage: () => gate, progressState: () => ({ items: [] }) })
   await panel.load()
-  const pending = panel.action('uninstall', 'fish.magpie')
+  const pending = panel.action('uninstall', 'atoll.magpie')
   await nextTimer(timers, 50)
   assert.doesNotMatch(panel.render(), /data-extension-cancel/, '卸载进度卡不显示取消按钮')
   release({ installed: [] })

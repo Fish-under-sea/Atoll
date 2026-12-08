@@ -1,26 +1,24 @@
-<#
+﻿<#
 .SYNOPSIS
-    FISH Dock 内存「改前 / 改后」同条件对照：同一套采样核心，两个二进制。
+    Atoll 内存「改前 / 改后」同条件对照：同一套采样核心，两个二进制。
 
 .DESCRIPTION
-    纪律（captain 2026-10-30 定的四条，加上被用户手动退掉一个实例之后补的两条）：
+    纪律：
     - 同机、同时段、同采样间隔、同插件加载集：两个变体都用全新的空数据根，
       因此都是「无插件加载」；现装那一份的「有插件」数字用 mem-sample.ps1 单独采。
-    - 只指向 build/mem/ab-<tag>/ 下的独立数据根，绝不碰 %USERPROFILE%\.fish-dock
-      与 %LOCALAPPDATA%\FISH Dock 里的用户数据（只从后者**读**两个运行时标记
+    - 只指向 build/mem/ab-<tag>/ 下的独立数据根，绝不碰 %USERPROFILE%\.atoll
+      与 %LOCALAPPDATA%\Atoll 里的用户数据（只从后者**读**两个运行时标记
       文件复制进临时根，见 -SeedHome）。
     - 端口只在这两个实例的环境变量里给（47901/47902），不改代码里的默认端口。
     - 结束时 taskkill /T /F 收干净，PID 与起止时间落进 pids.txt（被强杀时照着它收）。
-    - **不许接管用户的任务栏与托盘**：全新数据根的默认配置是 display=taskbar，
-      实例会把 Windows 的任务栏和托盘接过来（实测 NIM_ADD ×28、handoff 全套），
-      用户当场把它退了。因此启动前先把 config.json 播下去：display=island。
+    - **不许接管用户的任务栏与托盘**：启动前先把 config.json 播下去：display=island。
     - **不许查更新**：autoUpdateCheck=false，免得对照期间去下 GitHub 的东西。
 
-    为什么必须带 --wakuwaku-out-of-job：main.rs 的 detach 逻辑发现自己在别人的
+    为什么必须带 --atoll-out-of-job：main.rs 的 detach 逻辑发现自己在别人的
     job 里（这里是 pwsh 工具的 job），会把自己重新拉出 job 再退出，于是
-    Start-Process 拿到的 PID 立刻就没了（实测 exit=0，什么都没写）。
+    Start-Process 拿到的 PID 立刻就没了。
 
-    为什么必须给 DSH_FISH_RESOURCES 并预置两个标记文件：这两个二进制都是
+    为什么必须给 ATOLL_RESOURCES 并预置两个标记文件：这两个二进制都是
     --features installed 构建的，启动时 runtime::prepare() 会校验安装资源。
     资源目录用现装那一份（只读）；`state/verified`（清单摘要 + 资源路径）与
     `accepted-runtime-terms`（WebView2 许可摘要）从现装 app home 复制过来，
@@ -52,8 +50,8 @@ param(
     [string]$RunTag = '',
     [ValidateSet('both', 'before', 'after')][string]$Which = 'both',
     [switch]$Sequential,
-    [string]$Resources = 'C:\Users\Fish\AppData\Local\Programs\FISH Dock\resources',
-    [string]$SeedHome = 'C:\Users\Fish\AppData\Local\FISH Dock',
+    [string]$Resources = (Join-Path $env:LOCALAPPDATA 'Programs\Atoll\resources'),
+    [string]$SeedHome = (Join-Path $env:LOCALAPPDATA 'Atoll'),
     [int[]]$DockScreen = @(3840, 575, 2560, 1600),
     [ValidateSet('left', 'center', 'right')][string]$IslandPos = 'right',
     [switch]$LeaveRunning
@@ -62,16 +60,15 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MemSample.psm1') -Force
 
-$app = Split-Path $PSScriptRoot -Parent                       # …\dock\Wakuwaku
-$repo = Split-Path (Split-Path $app -Parent) -Parent           # …\FISH-Dock-1029
+$app = Split-Path $PSScriptRoot -Parent
+$repo = Split-Path $app -Parent
 if (-not $OutDir) { $OutDir = Join-Path $repo 'build\mem' }
 if (-not $RunTag) { $RunTag = (Get-Date).ToString('MMdd-HHmm') }
 
-# 改前那一份是出厂 exe 的字节副本（SHA-256 与现装 DSH-FISH.exe 相同）；
-# 改后那一份是本地重新构建的产物。两者同一套 flag：release + installed。
+# 改前那一份是出厂 exe 的字节副本；改后那一份是本地重新构建的产物。两者同一套 flag：release + installed。
 $variants = @(
-    [pscustomobject]@{ Name = 'before'; Exe = Join-Path $OutDir 'before\wakuwaku.exe'; Port = 47901 },
-    [pscustomobject]@{ Name = 'after'; Exe = Join-Path $OutDir 'after\wakuwaku.exe'; Port = 47902 }
+    [pscustomobject]@{ Name = 'before'; Exe = Join-Path $OutDir 'before\Atoll.exe'; Port = 47901 },
+    [pscustomobject]@{ Name = 'after'; Exe = Join-Path $OutDir 'after\Atoll.exe'; Port = 47902 }
 ) | Where-Object { $Which -eq 'both' -or $Which -eq $_.Name }
 
 foreach ($variant in $variants) {
@@ -171,16 +168,16 @@ function Start-Variant {
     }
 
     # 子进程在创建那一刻快照父进程的环境，因此逐个设、逐个起、起完就撤。
-    $env:FISH_DOCK_HOME = Join-Path $root 'data'
-    $env:FISH_DOCK_APP_HOME = $homeDir
-    $env:WAKUWAKU_PORT = [string]$Variant.Port
-    $env:DSH_FISH_RESOURCES = $Resources
-    $env:FISH_DOCK_SKIP_HOME_MIGRATION = '1'
+    $env:ATOLL_HOME = Join-Path $root 'data'
+    $env:ATOLL_APP_HOME = $homeDir
+    $env:ATOLL_PORT = [string]$Variant.Port
+    $env:ATOLL_RESOURCES = $Resources
+    $env:ATOLL_SKIP_HOME_MIGRATION = '1'
     try {
-        $started = Start-Process -FilePath $Variant.Exe -ArgumentList '--wakuwaku-out-of-job' -WorkingDirectory $root -PassThru -WindowStyle Hidden
+        $started = Start-Process -FilePath $Variant.Exe -ArgumentList '--atoll-out-of-job' -WorkingDirectory $root -PassThru -WindowStyle Hidden
     }
     finally {
-        Remove-Item Env:FISH_DOCK_HOME, Env:FISH_DOCK_APP_HOME, Env:WAKUWAKU_PORT, Env:DSH_FISH_RESOURCES, Env:FISH_DOCK_SKIP_HOME_MIGRATION -ErrorAction SilentlyContinue
+        Remove-Item Env:ATOLL_HOME, Env:ATOLL_APP_HOME, Env:ATOLL_PORT, Env:ATOLL_RESOURCES, Env:ATOLL_SKIP_HOME_MIGRATION -ErrorAction SilentlyContinue
     }
     Add-Content -LiteralPath $pidFile -Value ("{0} pid={1} exe={2} port={3} root={4} started={5:o}" -f $Variant.Name, $started.Id, $Variant.Exe, $Variant.Port, $root, (Get-Date)) -Encoding utf8NoBOM
     Write-Host ("起了 {0}：pid={1} port={2} 数据根={3}" -f $Variant.Name, $started.Id, $Variant.Port, $root)
@@ -274,19 +271,15 @@ try {
 finally {
     foreach ($item in $running) { if (-not $LeaveRunning) { Stop-Tree -ProcessId $item.Pid } }
     Start-Sleep -Seconds 3
-    # 收尾要可核：不说「已清理」这种空话，把实测残留数与每个实例的 PID、起止
-    # 时间都打出来（captain 2026-10-30 的要求）。DSH-FISH 那两个是用户现装的，
-    # 不该被这次对照动到，所以也要报出来核一遍。
-    $leftWaku = @(Get-Process -Name 'wakuwaku' -ErrorAction SilentlyContinue)
-    $leftFish = @(Get-Process -Name 'DSH-FISH' -ErrorAction SilentlyContinue)
+    # 收尾要可核：不说「已清理」这种空话，把实测残留数与每个实例的 PID、起止时间都打出来。
+    $leftAtoll = @(Get-Process -Name 'Atoll' -ErrorAction SilentlyContinue)
     foreach ($item in $launched) {
         if (-not $item.EndedAt) { $item.EndedAt = Get-Date }
         Add-Content -LiteralPath $pidFile -Value ("{0} pid={1} ended={2:o} killed={3}" -f $item.Name, $item.Pid, $item.EndedAt, (-not $LeaveRunning)) -Encoding utf8NoBOM
     }
-    Add-Content -LiteralPath $pidFile -Value ("finished={0:o} leftover_wakuwaku={1} leftover_dsh_fish={2}" -f (Get-Date), $leftWaku.Count, $leftFish.Count) -Encoding utf8NoBOM
-    Write-Host ("收尾核对：Get-Process wakuwaku 残留 {0} 个（必须是 0）；Get-Process DSH-FISH {1} 个（应当只剩用户自己现装的，本次对照不动它）" -f $leftWaku.Count, $leftFish.Count)
-    foreach ($item in $leftWaku) { Write-Host ("  残留 wakuwaku pid={0}" -f $item.Id) }
-    foreach ($item in $leftFish) { Write-Host ("  现装 DSH-FISH pid={0} 起于 {1:o}" -f $item.Id, $item.StartTime) }
+    Add-Content -LiteralPath $pidFile -Value ("finished={0:o} remaining_atoll={1}" -f (Get-Date), $leftAtoll.Count) -Encoding utf8NoBOM
+    Write-Host ("收尾核对：Get-Process Atoll 共 {0} 个（应当只剩用户自己现装的，本次对照实例已全部收掉）" -f $leftAtoll.Count)
+    foreach ($item in $leftAtoll) { Write-Host ("  现存 Atoll pid={0} 起于 {1:o}" -f $item.Id, $item.StartTime) }
     foreach ($item in $launched) { Write-Host ("  本次实例 {0} pid={1} label={2}" -f $item.Name, $item.Pid, $item.Target.Label) }
     Write-Host ("  PID 与起止时间全在 {0}" -f $pidFile)
 }

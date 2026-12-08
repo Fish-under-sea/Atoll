@@ -55,7 +55,7 @@ pub fn open_in(key:&str,host:&str)->Result<serde_json::Value,String>{
  Ok(serde_json::json!({"ticket":ticket,"url":url(&ticket,&entry),"generation":generation}))
 }
 fn url(ticket:&str,entry:&str)->String{
- let base=if cfg!(windows){"http://fish-plugin.localhost"}else{"fish-plugin://localhost"};
+ let base=if cfg!(windows){"http://atoll-plugin.localhost"}else{"atoll-plugin://localhost"};
  format!("{base}/{ticket}/{entry}")
 }
 fn checked(ticket:&str)->Result<(Grant,crate::plugin_install::Installed),String>{
@@ -101,8 +101,8 @@ pub fn call(ticket:&str,method:&str,params:serde_json::Value)->Result<serde_json
   return crate::plugin_window::page(&grant.id,&grant.digest,grant.generation,&grant.host,method,&params);
  }
  if method=="gateway.open" {
-  // 已装退役插件仍可开自己的本机页面：特判集中在 legacy_ofm，不扩大成任意插件通行。
-  if !crate::legacy_ofm::is_legacy_gateway_plugin(&grant.id){return Err("该插件没有本机服务页面".into());}
+  // 允许打开本机 loopback 服务页面的官方网关插件（当前为 Magpie）。
+  if grant.id != "atoll.magpie" {return Err("该插件没有本机服务页面".into());}
   let state=crate::plugin_runtime::call_outside_session(&grant.id,"gateway.view",serde_json::json!({}),Some(grant.generation))?;
   if state["state"]!="running"{return Err("请先启动服务".into());}
   let raw=state["url"].as_str().ok_or("服务尚未就绪")?;let url=tauri::Url::parse(raw).map_err(|_|"服务地址无效")?;
@@ -122,7 +122,7 @@ fn resource(host:&str,ticket:&str,name:&str)->Result<(Vec<u8>,&'static str),Stri
  // 协议放宽成「任意 label」来实现。
  if grant.host!=host{return Err("页面票据不属于这个承载窗口".into());}
  if grant.issued.elapsed()>=Duration::from_secs(86400){return Err("页面票据失效".into());}
- if name=="_fish_bridge.js" {return Ok((include_bytes!("../../../sdk/browser/bridge.js").to_vec(),"text/javascript; charset=utf-8"));}
+ if name=="_atoll_bridge.js" {return Ok((include_bytes!("../../../sdk/browser/bridge.js").to_vec(),"text/javascript; charset=utf-8"));}
  let expected=grant.files.get(name).ok_or("页面资源未在清单登记")?;
  let path=crate::plugin_manifest::package_path(&grant.directory,name)?;
  let bytes=crate::identity_store::read_optional(&path)?.ok_or("页面资源缺失")?;
@@ -134,7 +134,7 @@ fn resource(host:&str,ticket:&str,name:&str)->Result<(Vec<u8>,&'static str),Stri
  }
  let mime=match name.rsplit('.').next().unwrap_or(""){"html"=>"text/html; charset=utf-8","js"|"mjs"=>"text/javascript; charset=utf-8","css"=>"text/css; charset=utf-8","png"=>"image/png","svg"=>"image/svg+xml","jpg"|"jpeg"=>"image/jpeg","webp"=>"image/webp","woff2"=>"font/woff2",_=>return Err("页面资源类型未支持".into())};
  if name.ends_with(".html")&&name!=grant.entry{return Err("页面入口与票据不一致".into());}
- let bytes=if name==grant.entry {let html=String::from_utf8(bytes).map_err(|_|"页面不是 UTF-8")?;format!("<!doctype html><script src=\"/{ticket}/_fish_bridge.js\"></script>{html}").into_bytes()}else{bytes};
+ let bytes=if name==grant.entry {let html=String::from_utf8(bytes).map_err(|_|"页面不是 UTF-8")?;format!("<!doctype html><script src=\"/{ticket}/_atoll_bridge.js\"></script>{html}").into_bytes()}else{bytes};
  // 读文件期间可能已关页或撤销实例，返回前再核对票据与会话。
  let live=GRANTS.lock().map_err(|_|"插件页面锁不可用")?.get(ticket).is_some_and(|g|g.generation==grant.generation&&g.id==grant.id);
  if !live||crate::plugin_window::current_generation(&grant.id)!=grant.generation{return Err("页面会话已撤销".into());}
@@ -171,7 +171,7 @@ pub fn serve(label:&str,request:tauri::http::Request<Vec<u8>>)->tauri::http::Res
  // 票据作废（停用/卸载/换版时 revoke）之后，连取资源也一样不认。
  #[test]fn resources_are_served_from_the_grant_fingerprint_without_rehashing(){
   use sha2::{Digest,Sha256};
-  let root=std::env::temp_dir().join(format!("fish-page-{}-{}",std::process::id(),crate::now_ms()));
+  let root=std::env::temp_dir().join(format!("atoll-page-{}-{}",std::process::id(),crate::now_ms()));
   let directory=root.join("packages/acme.weather/2.0.0").join("a".repeat(64));
   std::fs::create_dir_all(&directory).unwrap();
   let html=b"<!doctype html><title>fixture</title>".to_vec();
@@ -193,7 +193,7 @@ pub fn serve(label:&str,request:tauri::http::Request<Vec<u8>>)->tauri::http::Res
   assert!(resource("plugin-win-2",&ticket,"page.html").is_err(),"另一个插件窗口也不许借票");
   assert_eq!(mime,"text/html; charset=utf-8");
   assert!(String::from_utf8_lossy(&served).contains("<title>fixture</title>"),"入口页要注入桥");
-  assert!(String::from_utf8_lossy(&served).contains(&format!("/{ticket}/_fish_bridge.js")),"入口页要带本票据的桥脚本");
+  assert!(String::from_utf8_lossy(&served).contains(&format!("/{ticket}/_atoll_bridge.js")),"入口页要带本票据的桥脚本");
   // 指纹变了才重算：回写的内容**换成长度不同的**一份，两个信号（size 与 mtime）一起变。
   // 以前这里写回的是同长度内容，判据只剩 mtime——两次写偶尔落在同一 mtime 粒度上就会
   // 跳过哈希直接放行，于是这条用例 FAILED/ok 交替出现（t18 现场撞到过）。判据本身没变，
@@ -206,7 +206,7 @@ pub fn serve(label:&str,request:tauri::http::Request<Vec<u8>>)->tauri::http::Res
   assert!(resource("plugin-win-1",&ticket,"page.html").is_err(),"指纹变了、摘要对不上必须拒绝");
   // 会话撤销先于票据清理时，也不得继续加载桥或资源。
   session.revoke();
-  assert!(resource("plugin-win-1",&ticket,"_fish_bridge.js").is_err());
+  assert!(resource("plugin-win-1",&ticket,"_atoll_bridge.js").is_err());
   // 停用/卸载/换版：revoke 之后同一张票据立刻失效，在途的页面请求也一并被拒。
   revoke("acme.weather");
   assert!(resource("plugin-win-1",&ticket,"page.html").is_err(),"revoke 之后票据必须失效");
@@ -214,15 +214,15 @@ pub fn serve(label:&str,request:tauri::http::Request<Vec<u8>>)->tauri::http::Res
   std::fs::remove_dir_all(&root).unwrap();
  }
  #[test]fn a_grant_for_another_plugin_is_never_served(){
-  let root=std::env::temp_dir().join(format!("fish-page-revoke-{}-{}",std::process::id(),crate::now_ms()));
+  let root=std::env::temp_dir().join(format!("atoll-page-revoke-{}-{}",std::process::id(),crate::now_ms()));
   let directory=root.join("packages");
   std::fs::create_dir_all(&directory).unwrap();
   let ticket="d".repeat(64);
-  GRANTS.lock().unwrap().insert(ticket.clone(),Grant{id:"fish.magpie".into(),digest:"e".repeat(64),entry:"page.html".into(),issued:Instant::now(),host:"island".into(),generation:1,directory,files:BTreeMap::from([("page.html".into(),"f".repeat(64))]),stamps:BTreeMap::new()});
+  GRANTS.lock().unwrap().insert(ticket.clone(),Grant{id:"atoll.magpie".into(),digest:"e".repeat(64),entry:"page.html".into(),issued:Instant::now(),host:"island".into(),generation:1,directory,files:BTreeMap::from([("page.html".into(),"f".repeat(64))]),stamps:BTreeMap::new()});
   // 别人的票据被 revoke 时，这张还在；但 revoke 自己那个 id 时必须一起清掉。
-  revoke("fish.clash");
+  revoke("atoll.clash");
   assert!(GRANTS.lock().unwrap().contains_key(&ticket),"revoke 只作废那一个插件的票据");
-  revoke("fish.magpie");
+  revoke("atoll.magpie");
   assert!(!GRANTS.lock().unwrap().contains_key(&ticket),"停用/卸载必须当场作废它的全部票据");
   std::fs::remove_dir_all(&root).unwrap();
  }

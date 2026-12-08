@@ -1,13 +1,13 @@
 {
   "manifest_version": 2,
-  "name": "FISH Dock Mail",
-  "description": "New mail in FISH Dock island: the unread count, and the island opens for a new letter.",
+  "name": "Atoll Mail",
+  "description": "New mail in Atoll island: the unread count, and the island opens for a new letter.",
   "version": "1.0",
-  "author": "FISH Dock",
-  "homepage_url": "https://github.com/Fish-under-sea/FISH-Dock",
+  "author": "Atoll",
+  "homepage_url": "https://github.com/Fish-under-sea/Atoll",
   "browser_specific_settings": {
     "gecko": {
-      "id": "mail@fish-dock",
+      "id": "mail@atoll",
       "strict_min_version": "115.0"
     }
   },

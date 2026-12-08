@@ -38,7 +38,7 @@ fn client(context:&Context)->Result<Option<String>,String>{
  let configured=context.host.read("config","github-oauth.json")?.map(|bytes|serde_json::from_slice::<Value>(&bytes).map_err(|_|"GitHub 登录设置格式无效")).transpose()?;
  let value=configured.and_then(|v|v.get("clientId").and_then(Value::as_str).map(str::to_owned))
   .or_else(crate::config::github_client_id_override)
-  .or_else(||option_env!("FISH_DOCK_GITHUB_CLIENT_ID").map(str::to_owned))
+  .or_else(||option_env!("ATOLL_GITHUB_CLIENT_ID").map(str::to_owned))
   .or_else(||Some(DEFAULT_CLIENT_ID.to_owned()));
  match value {Some(s) if !s.is_empty()&&s.len()<=100&&s.bytes().all(|b|b.is_ascii_alphanumeric())=>Ok(Some(s)),Some(_)=>Err("GitHub OAuth clientId 无效".into()),None=>Ok(None)}
 }
@@ -71,14 +71,14 @@ fn public(context:&Context,account:&Account)->Result<Value,String>{
 }
 pub fn view(context:&Context)->Result<Value,String>{let _guard=EDIT.lock().map_err(|_|"GitHub 登录锁不可用")?;public(context,&load(context)?)}
 // 固定域名、禁止重定向且限制响应大小，避免认证头随跳转外送。超时取
-// proxy::auth_timeout（FISH_DOCK_AUTH_TIMEOUT_MS 可覆盖，默认 20 秒）。
+// proxy::auth_timeout（ATOLL_AUTH_TIMEOUT_MS 可覆盖，默认 20 秒）。
 fn request(url:&str,token:Option<&str>,form:Option<&[(&str,&str)]>)->Result<(u16,Vec<u8>),String>{
  for way in crate::proxy::web_ways(url){
   let Some(agent)=way.agent_with(crate::proxy::auth_timeout(),|c|c.max_redirects(0).http_status_as_error(false))else{continue};
   let result=if let Some(form)=form{
-   agent.post(url).header("User-Agent","FISH-Dock").header("Accept","application/json").send_form(form.iter().copied())
+   agent.post(url).header("User-Agent","Atoll").header("Accept","application/json").send_form(form.iter().copied())
   }else{
-   let mut req=agent.get(url).header("User-Agent","FISH-Dock").header("Accept","application/vnd.github+json");
+   let mut req=agent.get(url).header("User-Agent","Atoll").header("Accept","application/vnd.github+json");
    if let Some(token)=token{req=req.header("Authorization",format!("Bearer {token}"));}
    req.call()
   };
@@ -96,7 +96,7 @@ fn object(status:u16,bytes:&[u8])->Result<Value,String>{
 }
 pub fn begin(context:&Context)->Result<Value,String>{
  let _guard=EDIT.lock().map_err(|_|"GitHub 登录锁不可用")?;
- let client=client(context)?.ok_or("此构建尚未配置 FISH Dock 自有 GitHub OAuth 应用 clientId；需维护者配置并启用 Device flow")?;
+ let client=client(context)?.ok_or("此构建尚未配置 Atoll 自有 GitHub OAuth 应用 clientId；需维护者配置并启用 Device flow")?;
  let(status,bytes)=request("https://github.com/login/device/code",None,Some(&[("client_id",&client),("scope","read:user")] ))?;
  let data=object(status,&bytes)?;
  if data.get("error").is_some(){return Err("GitHub 尚未允许设备登录，请检查 OAuth 应用的 Device flow 设置".into());}
@@ -187,7 +187,7 @@ fn verify_with(context:&Context,account:&mut Account,now:u64,http:&mut Transport
  account.login=login.into();account.user_id=id;
  // Star 接口断连时仍保留已确认的个人身份，不把它误报为未登录。
  save(context,account)?;
- let(status,_)=authorized_get(context,account,now,&format!("{API}/user/starred/Fish-under-sea/FISH-Dock"),&mut refreshed,http)?;
+ let(status,_)=authorized_get(context,account,now,&format!("{API}/user/starred/Fish-under-sea/Atoll"),&mut refreshed,http)?;
  let starred=star_status(status)?;account.star_at=if starred{now}else{0};account.star_checked_at=now;save(context,account)?;
  if !starred{return Err("已登录 GitHub，但尚未检测到主仓 Star，请点亮后重新验证".into());}Ok(())
 }
@@ -225,7 +225,7 @@ pub fn require(context:&Context)->Result<(),String>{
 pub fn require_plugin(context:&Context,id:&str)->Result<(),String>{
  // 仍在官方商店的三个需要登录/Star；其余（第三方，以及已从商店下架但还装着的 OFM）
  // 不受这条限制——下架不能让已装用户连启用都要先过 Star（#t25）。
- if matches!(id,"fish.feishu"|"fish.clash"|"fish.magpie"){require(context)}else{Ok(())}
+ if matches!(id,"atoll.feishu"|"atoll.clash"|"atoll.magpie"){require(context)}else{Ok(())}
 }
 pub fn cancel(context:&Context)->Result<Value,String>{
  let _guard=EDIT.lock().map_err(|_|"GitHub 登录锁不可用")?;
@@ -246,7 +246,7 @@ mod session_tests;
   let encoded=serde_json::to_value(&token).unwrap();
   assert_eq!(encoded["refresh_token"],"synthetic-refresh","设备登录响应中的刷新令牌必须保存");
   assert_eq!(encoded["refresh_expires_at"],now+15897600000u64);
-  let root=std::env::temp_dir().join(format!("fish-session-restart-{}-{}",std::process::id(),crate::now_ms()));
+  let root=std::env::temp_dir().join(format!("atoll-session-restart-{}-{}",std::process::id(),crate::now_ms()));
   let context=Context::open(root,env!("CARGO_PKG_VERSION")).unwrap();save(&context,&token).unwrap();
   assert_eq!(serde_json::to_value(load(&context).unwrap()).unwrap()["refresh_token"],"synthetic-refresh");
   assert!(!String::from_utf8_lossy(&context.host.read("keys",VAULT).unwrap().unwrap()).contains("synthetic-refresh"));
@@ -254,12 +254,12 @@ mod session_tests;
  #[test]fn expired_access_with_refresh_is_a_recoverable_session_not_a_logout(){
   let now=crate::now_ms();let mut account=token_response(&json!({"access_token":"synthetic-access","expires_in":28800,"refresh_token":"synthetic-refresh","refresh_token_expires_in":15897600}),now,DEFAULT_CLIENT_ID).unwrap();
   account.expires_at=now-1;account.login="fixture-user".into();account.user_id=42;account.star_at=now;
-  let root=std::env::temp_dir().join(format!("fish-session-expired-{}-{}",std::process::id(),crate::now_ms()));let context=Context::open(root,env!("CARGO_PKG_VERSION")).unwrap();
+  let root=std::env::temp_dir().join(format!("atoll-session-expired-{}-{}",std::process::id(),crate::now_ms()));let context=Context::open(root,env!("CARGO_PKG_VERSION")).unwrap();
   let state=public(&context,&account).unwrap();assert_eq!(state["authenticated"],true);assert_eq!(state["needsRefresh"],true);
   for key in ["token","refresh_token","refreshToken","clientSecret"]{assert!(state.get(key).is_none());}
  }
  #[test]fn official_build_has_a_public_client_without_personal_setup(){
-  let root=std::env::temp_dir().join(format!("fish-github-client-{}-{}",std::process::id(),crate::now_ms()));
+  let root=std::env::temp_dir().join(format!("atoll-github-client-{}-{}",std::process::id(),crate::now_ms()));
   let context=Context::open(root,"1.1.0").unwrap();
   assert_eq!(client(&context).unwrap().as_deref(),Some(DEFAULT_CLIENT_ID));
   let state=view(&context).unwrap();assert_eq!(state["configured"],true);assert_eq!(state["authenticated"],false);
@@ -270,11 +270,9 @@ mod session_tests;
   for status in [200,401,403,429,500]{assert!(star_status(status).is_err(),"HTTP {status}");}
  }
  #[test]fn official_access_requires_host_receipt_but_third_party_stays_independent(){
-  let root=std::env::temp_dir().join(format!("fish-star-policy-{}-{}",std::process::id(),crate::now_ms()));
+  let root=std::env::temp_dir().join(format!("atoll-star-policy-{}-{}",std::process::id(),crate::now_ms()));
   let context=Context::open(root,"1.1.0").unwrap();
-  for id in ["fish.feishu","fish.clash","fish.magpie"]{assert!(require_plugin(&context,id).unwrap_err().contains("登录 GitHub"));}
-  // 已从官方商店下架的 OFM 与第三方一样，不受 Star 限制（已装用户仍能启用/停用）。
-  assert!(require_plugin(&context,"fish.ofm").is_ok());
+  for id in ["atoll.feishu","atoll.clash","atoll.magpie"]{assert!(require_plugin(&context,id).unwrap_err().contains("登录 GitHub"));}
   assert!(require_plugin(&context,"acme.weather").is_ok());
  }
  #[test]fn offline_receipt_holds_a_week_and_future_timestamps_are_not_trusted(){

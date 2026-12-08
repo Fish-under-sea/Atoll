@@ -36,7 +36,7 @@ impl Weather {
     }
 
     fn get(&self, url: &str) -> Result<Value, String> {
-        match (self.fetch)(url, &[("user-agent", "wakuwaku")]) {
+        match (self.fetch)(url, &[("user-agent", "atoll")]) {
             Ok(Answer { status: 200..=299, body }) => serde_json::from_str(&body).map_err(|e| e.to_string()),
             Ok(page) => Err(web::refused(&page)),
             Err(fail) => Err(web::trouble(self.lang, &fail)),

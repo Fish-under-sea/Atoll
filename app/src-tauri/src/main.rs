@@ -185,7 +185,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 // The island's own animation of taking her in, before she counts as in.
 const ABSORB_MS: u64 = 380;
 
-// Her port, unless FISH_DOCK_PORT / WAKUWAKU_PORT say another (a test's copy, mostly).
+// Her port, unless ATOLL_PORT / WAKUWAKU_PORT say another (a test's copy, mostly).
 const DEFAULT_PORT: u16 = crate::config::DEFAULT_PORT;
 
 pub fn now_ms() -> u64 {
@@ -1444,7 +1444,7 @@ pub(crate) fn wake_pointer() {
 
 // Nobody at the keyboard or mouse this long: quiet (Shared::check_quiet). The
 // number lives in one place only, config::DEFAULT_QUIET_AFTER_MS, which
-// FISH_DOCK_QUIET_AFTER_MS (then the old WAKUWAKU_QUIET_AFTER_MS) overrides —
+// ATOLL_QUIET_AFTER_MS (then the old WAKUWAKU_QUIET_AFTER_MS) overrides —
 // for a test that cannot wait; 0 never.
 fn quiet_after_ms() -> u64 {
     static AFTER: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
@@ -1660,7 +1660,7 @@ fn agy_hook(port: u16, name: &str) {
                 .timeout_global(Some(Duration::from_secs(connection::AGY_PROMPT_TIMEOUT - 5)))
                 .build()
                 .new_agent();
-            match agent.post(&format!("http://127.0.0.1:{port}/hook?from=fish-dock&agent=agy")).send_json(&event) {
+            match agent.post(&format!("http://127.0.0.1:{port}/hook?from=atoll&agent=agy")).send_json(&event) {
                 Ok(mut res) => events_agy::to_output(&res.body_mut().read_to_string().unwrap_or_default(), is_q),
                 Err(_) => r#"{"decision":"allow"}"#.to_string(),
             }
@@ -1691,7 +1691,7 @@ fn agy_hook(port: u16, name: &str) {
                 .timeout_global(Some(config::agy_sync_timeout()))
                 .build()
                 .new_agent();
-            match agent.post(&format!("http://127.0.0.1:{port}/hook?from=fish-dock&agent=agy")).send_json(&event) {
+            match agent.post(&format!("http://127.0.0.1:{port}/hook?from=atoll&agent=agy")).send_json(&event) {
                 Ok(mut res) => {
                     let raw = res.body_mut().read_to_string().unwrap_or_default();
                     match serde_json::from_str::<Value>(&raw) {
@@ -1930,7 +1930,7 @@ fn main() {
         return ensure_running(port, &args[at + 1..]);
     }
     // 用归一后的 args，不用 std::env::args()：Codex 里现存的钩子可能还写着旧开关
-    // （--wakuwaku-codex-hook），归一之后才是这里认的新名（#t18）。
+    // （--atoll-codex-hook），归一之后才是这里认的新名（#t18）。
     if args.iter().any(|a| a.as_str() == connection::CODEX_FLAG) {
         return codex_hook(port);
     }
@@ -2025,7 +2025,7 @@ fn main() {
             #[cfg(feature = "installed")]
             runtime::show_failure(&error);
             #[cfg(not(feature = "installed"))]
-            eprintln!("FISH Dock: {error}");
+            eprintln!("Atoll: {error}");
             return;
         }
     };
@@ -2082,16 +2082,16 @@ fn main() {
     // 先清掉旧版遗留的失效固定目录、等系统运行时换版本完成；真没有才明确报错退出。
     let mut webview_notes = Vec::new();
     if let Err(error) = webview_runtime::ensure(&mut |line| webview_notes.push(line)) {
-        let message = format!("找不到可用的 Microsoft Edge WebView2 运行时（{error}）。请安装或修复 WebView2 Evergreen 运行时后再打开 FISH Dock。");
+        let message = format!("找不到可用的 Microsoft Edge WebView2 运行时（{error}）。请安装或修复 WebView2 Evergreen 运行时后再打开 Atoll。");
         #[cfg(feature = "installed")]
         runtime::show_failure(&message);
         #[cfg(not(feature = "installed"))]
-        eprintln!("FISH Dock: {message}");
+        eprintln!("Atoll: {message}");
         return;
     }
 
     tauri::Builder::default()
-        .register_asynchronous_uri_scheme_protocol("fish-plugin", |context, request, responder| {
+        .register_asynchronous_uri_scheme_protocol("atoll-plugin", |context, request, responder| {
             let label = context.webview_label().to_owned();
             tauri::async_runtime::spawn_blocking(move || responder.respond(crate::plugin_page::serve(&label, request)));
         })

@@ -1,4 +1,4 @@
-// Her extension for oh-my-pi (integrations/omp/wakuwaku.ts), run against a
+// Her extension for oh-my-pi (integrations/omp/atoll.ts), run against a
 // pretend omp and a pretend her: the handlers it registers, called as omp
 // 18.11.1 calls them, and a port of our own that keeps what comes. What
 // reaches her, in what order; nothing waited on, nothing thrown; the plan
@@ -11,18 +11,18 @@ const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { test } = require('node:test')
 
-const SOURCE = fs.readFileSync(path.join(__dirname, '..', '..', 'integrations', 'omp', 'fish-dock.ts'), 'utf8')
+const SOURCE = fs.readFileSync(path.join(__dirname, '..', '..', 'integrations', 'omp', 'atoll.ts'), 'utf8')
 let loads = 0
 
 // The file as she writes it (connection.rs omp_extension), on this port.
 function render(port, exe = '', data = '') {
-  return SOURCE.replace('"__WAKUWAKU_PORT__"', `"${port}"`).replace('"__WAKUWAKU_EXE__"', JSON.stringify(exe)).replace('"__WAKUWAKU_DATA__"', JSON.stringify(data))
+  return SOURCE.replace('"__ATOLL_PORT__"', `"${port}"`).replace('"__ATOLL_EXE__"', JSON.stringify(exe)).replace('"__ATOLL_DATA__"', JSON.stringify(data))
 }
 
 // A fresh copy of the module (its shared state gone) on a pretend omp.
 async function load(port, exe, data) {
-  delete globalThis.__wakuwakuOmp1; delete globalThis.__fishDockOmp1
-  const file = path.join(os.tmpdir(), `wakuwaku-omp-test-${process.pid}-${++loads}.mjs`)
+  delete globalThis.__atollOmp1
+  const file = path.join(os.tmpdir(), `atoll-omp-test-${process.pid}-${++loads}.mjs`)
   fs.writeFileSync(file, render(port, exe, data))
   try {
     const mod = await import(pathToFileURL(file).href)
@@ -58,8 +58,8 @@ function ctx({ kind = 'main', id = 's1', review } = {}) {
   const resolved = []
   return {
     agent: { kind, id: kind === 'main' ? 'Main' : 'Sub', depth: kind === 'main' ? 0 : 1 },
-    cwd: 'C:\\waku\\omp\\proj',
-    sessionManager: { getSessionId: () => id, getCwd: () => 'C:\\waku\\omp\\proj', getSessionName: () => undefined },
+    cwd: 'C:\\demo\\omp\\proj',
+    sessionManager: { getSessionId: () => id, getCwd: () => 'C:\\demo\\omp\\proj', getSessionName: () => undefined },
     getPendingPlanReview: () => review && review(),
     resolvePlanReview: (...args) => resolved.push(args) > 0,
     resolved,
@@ -79,7 +79,7 @@ test('a turn in omp reaches her as Claude Code events, in order, waited on by no
   assert.equal(on.session_start({ type: 'session_start' }, c), undefined)
   assert.equal(on.before_agent_start({ type: 'before_agent_start', prompt: 'Run echo hi' }, c), undefined)
   on.tool_execution_start({ toolCallId: 't1', toolName: 'edit', args: { path: 'a.txt', old_string: 'hi', new_string: 'bye' }, intent: 'Changing hi to bye' }, c)
-  on.tool_execution_end({ toolCallId: 't1', toolName: 'edit', result: { content: [{ type: 'text', text: '1:bye' }], details: { path: 'C:\\waku\\omp\\proj\\a.txt' } }, isError: false }, c)
+  on.tool_execution_end({ toolCallId: 't1', toolName: 'edit', result: { content: [{ type: 'text', text: '1:bye' }], details: { path: 'C:\\demo\\omp\\proj\\a.txt' } }, isError: false }, c)
   on.tool_execution_start({ toolCallId: 't2', toolName: 'bash', args: { command: 'false' } }, c)
   on.tool_execution_end({ toolCallId: 't2', toolName: 'bash', result: { content: [{ type: 'text', text: 'exit code 1' }] }, isError: true }, c)
   // Going on (async work): no end yet.
@@ -92,14 +92,14 @@ test('a turn in omp reaches her as Claude Code events, in order, waited on by no
   await port.close()
   const { calls } = port
   assert.deepEqual(names(calls), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PreToolUse', 'PostToolUseFailure', 'Stop', 'SessionEnd'])
-  assert.ok(calls.every(x => x.url === '/hook?from=fish-dock&agent=omp'))
-  assert.ok(calls.every(x => x.body.session_id === 's1' && x.body.cwd === 'C:\\waku\\omp\\proj'))
+  assert.ok(calls.every(x => x.url === '/hook?from=atoll&agent=omp'))
+  assert.ok(calls.every(x => x.body.session_id === 's1' && x.body.cwd === 'C:\\demo\\omp\\proj'))
   assert.equal(calls[0].body.source, 'startup')
   assert.equal(calls[1].body.prompt, 'Run echo hi')
   assert.deepEqual(calls[2].body.tool_input, { path: 'a.txt', old_string: 'hi', new_string: 'bye' })
   assert.equal(calls[2].body.intent, 'Changing hi to bye')
   // The end brings the start's arguments and the file as omp resolved it.
-  assert.deepEqual([calls[3].body.tool_input.path, calls[3].body.file, calls[3].body.tool_use_id], ['a.txt', 'C:\\waku\\omp\\proj\\a.txt', 't1'])
+  assert.deepEqual([calls[3].body.tool_input.path, calls[3].body.file, calls[3].body.tool_use_id], ['a.txt', 'C:\\demo\\omp\\proj\\a.txt', 't1'])
   assert.equal(calls[5].body.error, 'exit code 1')
   assert.equal(calls[6].body.last_assistant_message, 'Done.')
 })
@@ -200,16 +200,14 @@ test('her not up as a session starts: her exe asked to start her, saying it is o
   try {
     await new Promise(done => dropping.listen(0, '127.0.0.1', done))
     const port = dropping.address().port
-    const on = await load(port, 'C:\\waku\\pet\\wakuwaku.exe', 'C:\\waku\\data')
+    const on = await load(port, 'C:\\demo\\pet\\Atoll.exe', 'C:\\demo\\data')
     on.session_switch({}, ctx())
     await settle()
     assert.equal(runs.length, 1)
-    assert.equal(runs[0].exe, 'C:\\waku\\pet\\wakuwaku.exe')
-    // #t18：写出名是 --fish-dock-ensure-running（旧 --wakuwaku-ensure-running 只在
-    // 读取侧兼容，见 src-tauri/src/flags.rs 的别名表）。
-    assert.deepEqual(runs[0].args, ['--fish-dock-ensure-running', 'omp', 'resume'])
-    assert.equal(runs[0].options.env.FISH_DOCK_PORT, String(port))
-    assert.equal(runs[0].options.env.FISH_DOCK_DATA, 'C:\\waku\\data')
+    assert.equal(runs[0].exe, 'C:\\demo\\pet\\Atoll.exe')
+    assert.deepEqual(runs[0].args, ['--atoll-ensure-running', 'omp', 'resume'])
+    assert.equal(runs[0].options.env.ATOLL_PORT, String(port))
+    assert.equal(runs[0].options.env.ATOLL_DATA, 'C:\\demo\\data')
     assert.equal(runs[0].options.detached, true)
     // Once in an omp: another session starting runs it no more.
     on.session_start({}, ctx({ id: 's2' }))
@@ -238,7 +236,7 @@ test('a plan review is answered on her, unless the terminal answered first', asy
   // omp says it was resolved (by her): she hears it, as for one answered in the terminal.
   on.plan_review_resolved({ type: 'plan_review_resolved', reviewId: 'r1', choice: 'execute', by: 'extension' }, c)
   await settle()
-  assert.deepEqual(calls[1].body, { session_id: 's1', cwd: 'C:\\waku\\omp\\proj', hook_event_name: 'PostToolUse', tool_name: 'ExitPlanMode', tool_input: { plan: '1. Write hello.txt' }, tool_use_id: 'r1', choice: 'execute', by: 'extension' })
+  assert.deepEqual(calls[1].body, { session_id: 's1', cwd: 'C:\\demo\\omp\\proj', hook_event_name: 'PostToolUse', tool_name: 'ExitPlanMode', tool_input: { plan: '1. Write hello.txt' }, tool_use_id: 'r1', choice: 'execute', by: 'extension' })
 
   // Turned down on her: refined with her words.
   decision = { behavior: 'deny', message: 'The user denied this on the desktop pet.' }
@@ -263,7 +261,7 @@ test('a plan review is answered on her, unless the terminal answered first', asy
 
 test('the file as she writes it is still a module, whatever the exe path', async () => {
   const port = await her()
-  const on = await load(port.port, 'C:\\Program Files\\Wakuwaku\\it\'s "her".exe', 'C:\\waku\\omp\\data')
+  const on = await load(port.port, 'C:\\Program Files\\Atoll\\it\'s "her".exe', 'C:\\demo\\omp\\data')
   on.session_start({}, ctx())
   await settle()
   await port.close()

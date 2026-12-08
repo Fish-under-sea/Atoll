@@ -277,7 +277,7 @@ function main() {
   const head = o.head ? gitinfo.ref(REPO, o.head) : gitinfo.here(REPO, [...PRODUCT, HARNESS])
   const beforeLabel = `改前 · ${gitinfo.labelOf(base)}`
   const afterLabel = `改后 · ${gitinfo.labelOf(head)}`
-  const out = path.resolve(o.out || path.join(os.tmpdir(), 'wakuwaku-compare', `${base.sha}-${o.head ? head.sha : 'here'}`))
+  const out = path.resolve(o.out || path.join(os.tmpdir(), 'atoll-compare', `${base.sha}-${o.head ? head.sha : 'here'}`))
   fs.mkdirSync(out, { recursive: true })
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'wk-compare-'))
   console.log(`${beforeLabel}\n${afterLabel}\ninto ${out}`)

@@ -43,7 +43,7 @@ pub const PORT: u16 = 8085;
 const TIMEOUT: Duration = Duration::from_millis(300);
 const AGAIN: Duration = Duration::from_secs(30);
 // The password's name in Windows' Credential Manager.
-const SECRET: &str = "Wakuwaku LibreHardwareMonitor";
+const SECRET: &str = "Atoll LibreHardwareMonitor";
 pub const MAX_SENSORS: usize = 32;
 
 // The kinds shown; LHM's others (voltages, throughput, …) are left out.

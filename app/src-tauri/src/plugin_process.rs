@@ -101,7 +101,7 @@ impl Process {
             "native"=>Command::new(&entry),
             _=>return Err(StartError::new(Phase::Spawn,"插件运行时不受支持",stages,true)),
         };
-        command.args(&row.manifest.backend.args).current_dir(&directory).env_remove("NODE_OPTIONS").env_remove("NODE_PATH").env_remove("ELECTRON_RUN_AS_NODE").env("FISH_PLUGIN_ID",&row.manifest.id).env("FISH_PLUGIN_AUTOSTART",autostart_flag(autostart)).env("FISH_PLUGIN_DATA",namespace.path()).env("TMP",namespace.path().join("tmp")).env("TEMP",namespace.path().join("tmp")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command.args(&row.manifest.backend.args).current_dir(&directory).env_remove("NODE_OPTIONS").env_remove("NODE_PATH").env_remove("ELECTRON_RUN_AS_NODE").env("ATOLL_PLUGIN_ID",&row.manifest.id).env("ATOLL_PLUGIN_AUTOSTART",autostart_flag(autostart)).env("ATOLL_PLUGIN_DATA",namespace.path()).env("TMP",namespace.path().join("tmp")).env("TEMP",namespace.path().join("tmp")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(windows)] {use std::os::windows::process::CommandExt;command.creation_flags(0x08000000);}
         let mut child=command.spawn().map_err(|error|StartError::new(Phase::Spawn,format!("插件启动失败，请检查运行时路径及系统权限（{error}）"),stages,false))?;
         let owner=match crate::plugin_job::Owner::attach(&child) {Ok(owner)=>owner,Err(error)=>{let _=child.kill();let _=child.wait();return Err(StartError::new(Phase::Spawn,error,stages,false))}};
@@ -323,11 +323,11 @@ where C: FnMut(&str,Value,Duration)->Result<Value,String> {
 }
 fn log_stages(id:&str,budget:Duration,stages:&Stages,service:&Service) {
     let detail=service.detail().map(|text|format!(" detail={text}")).unwrap_or_default();
-    eprintln!("FISH Dock: [plugin-start] id={id} budget_ms={} verify_ms={} spawn_ms={} hello_ms={} activate_ms={} service_ms={} service={}{detail}",
+    eprintln!("Atoll: [plugin-start] id={id} budget_ms={} verify_ms={} spawn_ms={} hello_ms={} activate_ms={} service_ms={} service={}{detail}",
         budget.as_millis(),stages.verify_ms,stages.spawn_ms,stages.hello_ms,stages.activate_ms,stages.service_ms,service.as_str());
 }
 fn log_error(id:&str,budget:Duration,error:&StartError) {
-    eprintln!("FISH Dock: [plugin-start] id={id} budget_ms={} failed_at={} permanent={} verify_ms={} spawn_ms={} hello_ms={} activate_ms={} service_ms={} error={}",
+    eprintln!("Atoll: [plugin-start] id={id} budget_ms={} failed_at={} permanent={} verify_ms={} spawn_ms={} hello_ms={} activate_ms={} service_ms={} error={}",
         budget.as_millis(),error.phase.as_str(),error.permanent,error.stages.verify_ms,error.stages.spawn_ms,error.stages.hello_ms,error.stages.activate_ms,error.stages.service_ms,error.message);
 }
 // 插件 stderr 的落盘线程（#53-1/2）：读到一行就脱敏、截断、写一行。插件退出把
@@ -498,12 +498,12 @@ mod tests {
         format!("version={version} running={running} port=0 dirs={dirs:?}")
     }
     #[test]
-    #[ignore = "需 FISH_DOCK_TEST_NODE；t29 热更新 5 轮×2 + 自启动 10/10 + 重启 5 + 卸载快照"]
+    #[ignore = "需 ATOLL_TEST_NODE；t29 热更新 5 轮×2 + 自启动 10/10 + 重启 5 + 卸载快照"]
     fn t29_hot_update_autostart_uninstall_matrices() {
-        let node=std::env::var_os("FISH_DOCK_TEST_NODE").map(std::path::PathBuf::from).expect("设置 FISH_DOCK_TEST_NODE");
-        let root=std::env::temp_dir().join(format!("fish-t29-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let node=std::env::var_os("ATOLL_TEST_NODE").map(std::path::PathBuf::from).expect("设置 ATOLL_TEST_NODE");
+        let root=std::env::temp_dir().join(format!("fish-t29-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         let host=t29_namespace(root.join("host"),"host","host","1.0.0");
-        let plugins=[("fish.magpie","Magpie",".fishplugin-magpie",true),("acme.weather","Weather",".plugin.acme.weather",false)];
+        let plugins=[("atoll.magpie","Magpie",".atoll-plugin-magpie",true),("acme.weather","Weather",".plugin.acme.weather",false)];
         for (id,_name,dir,_official) in plugins { t29_namespace(root.join(dir),id,dir,"1.0.0"); }
         let context=crate::storage_context::Context{root:root.clone(),host};
         let manager=Manager{context:&context};
@@ -533,10 +533,10 @@ mod tests {
         // D：开/关各 10 次（关→当场停、开→当场起），再模拟 Dock 重启 5 次。
         let mut toggle_mismatch=0u32;
         for _ in 0..10 {
-            runner.set_autostart(&manager,"fish.magpie",false,Some(&node)).unwrap();
-            if runner.is_running("fish.magpie") { toggle_mismatch+=1; }
-            runner.set_autostart(&manager,"fish.magpie",true,Some(&node)).unwrap();
-            if !runner.is_running("fish.magpie") { toggle_mismatch+=1; }
+            runner.set_autostart(&manager,"atoll.magpie",false,Some(&node)).unwrap();
+            if runner.is_running("atoll.magpie") { toggle_mismatch+=1; }
+            runner.set_autostart(&manager,"atoll.magpie",true,Some(&node)).unwrap();
+            if !runner.is_running("atoll.magpie") { toggle_mismatch+=1; }
         }
         let mut restart_mismatch=0u32;
         for _ in 0..5 {
@@ -567,12 +567,12 @@ mod tests {
         let _=std::fs::remove_dir_all(root.parent().unwrap());
     }
     #[test]
-    #[ignore = "需通过 FISH_DOCK_TEST_NODE 指定测试运行时；仅操作合成插件"]
+    #[ignore = "需通过 ATOLL_TEST_NODE 指定测试运行时；仅操作合成插件"]
     fn node_sdk_roundtrip_and_owned_process_shutdown() {
         use std::collections::BTreeMap;
         use sha2::{Digest,Sha256};
-        let node=std::env::var_os("FISH_DOCK_TEST_NODE").map(std::path::PathBuf::from).expect("设置 FISH_DOCK_TEST_NODE");
-        let root=std::env::temp_dir().join(format!("fish-process-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let node=std::env::var_os("ATOLL_TEST_NODE").map(std::path::PathBuf::from).expect("设置 ATOLL_TEST_NODE");
+        let root=std::env::temp_dir().join(format!("atoll-process-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         fn namespace(root:std::path::PathBuf,id:&str,directory:&str)->Namespace {
             crate::storage::initialize(&root,id,"1.0.0",1).unwrap();
             let identity=crate::storage_context::Identity{plugin_id:id.into(),directory:directory.into(),plugin_version:"1.0.0".into(),data_schema:1};
@@ -684,10 +684,10 @@ mod tests {
     // 旧实现把回调帧塞进 output，只有 request/handshake 在等响应时才顺手服务；自启流程一结束
     // 就没有任何线程读它，插件的 storage 调用只能干等到 SDK 超时，自启动必然失败。
     #[test]
-    #[ignore = "需 FISH_DOCK_TEST_NODE；验证空闲窗口里的回调"]
+    #[ignore = "需 ATOLL_TEST_NODE；验证空闲窗口里的回调"]
     fn a_callback_is_served_while_no_request_is_in_flight() {
-        let node=std::env::var_os("FISH_DOCK_TEST_NODE").map(std::path::PathBuf::from).expect("设置 FISH_DOCK_TEST_NODE");
-        let root=std::env::temp_dir().join(format!("fish-idle-call-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let node=std::env::var_os("ATOLL_TEST_NODE").map(std::path::PathBuf::from).expect("设置 ATOLL_TEST_NODE");
+        let root=std::env::temp_dir().join(format!("fish-idle-call-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         let host=t29_namespace(root.join("host"),"host","host","1.0.0");
         t29_namespace(root.join(".plugin.acme.weather"),"acme.weather",".plugin.acme.weather","1.0.0");
         let context=crate::storage_context::Context{root:root.clone(),host};let manager=Manager{context:&context};
@@ -716,10 +716,10 @@ mod tests {
     // t38/B1：新包已落地但服务起不来 → 注册表回滚到 1.0.0 之外，packages/<id>/ 也只
     // 留旧版本（失败的新版本目录一并删掉），旧服务仍在运行。
     #[test]
-    #[ignore = "需 FISH_DOCK_TEST_NODE；B1 回滚目录终态"]
+    #[ignore = "需 ATOLL_TEST_NODE；B1 回滚目录终态"]
     fn t38_b1_failed_start_removes_the_new_version_directory() {
-        let node=std::env::var_os("FISH_DOCK_TEST_NODE").map(std::path::PathBuf::from).expect("设置 FISH_DOCK_TEST_NODE");
-        let root=std::env::temp_dir().join(format!("fish-t38-b1-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let node=std::env::var_os("ATOLL_TEST_NODE").map(std::path::PathBuf::from).expect("设置 ATOLL_TEST_NODE");
+        let root=std::env::temp_dir().join(format!("fish-t38-b1-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         let host=t29_namespace(root.join("host"),"host","host","1.0.0");
         t29_namespace(root.join(".plugin.acme.weather"),"acme.weather",".plugin.acme.weather","1.0.0");
         let context=crate::storage_context::Context{root:root.clone(),host};
@@ -758,22 +758,22 @@ mod tests {
     // 引号与非 ASCII 词让路。单行截断，1 MB 只留 2 份。
     #[test] fn plugin_stderr_is_redacted_clipped_and_rolled_in_two_files() {
         let root=std::env::temp_dir().join(format!("fish-stderr-{}-{}",std::process::id(),crate::now_ms()));
-        let log=root.join("host/plugin-logs/fish.clash.log");
+        let log=root.join("host/plugin-logs/atoll.clash.log");
         let redactor=crate::crash::Redactor::here(&root,&[]);
-        let line=stderr_line(&redactor,"fish.clash","console.error: 内核启动失败 token=ghp_abcdefghijklmnopqrstuvwxyz0123456789\n");
+        let line=stderr_line(&redactor,"atoll.clash","console.error: 内核启动失败 token=ghp_abcdefghijklmnopqrstuvwxyz0123456789\n");
         assert!(line.contains("console.error"),"console.error 要查得到：{line}");
-        assert!(line.contains("fish.clash"),"每行带插件 id：{line}");
+        assert!(line.contains("atoll.clash"),"每行带插件 id：{line}");
         assert!(line.contains("内核启动失败"),"中文报错不许被整段抹掉：{line}");
         assert!(!line.contains("ghp_abcdefghijklmnopqrstuvwxyz0123456789"),"令牌不许落明文：{line}");
         assert!(line.contains("<token>"),"{line}");
         // 未捕获异常（node 打到 stderr 的原样文本）也要能查到栈位置。
-        let thrown=stderr_line(&redactor,"fish.clash","Uncaught Error: synthetic failure at backend.mjs:12:5");
+        let thrown=stderr_line(&redactor,"atoll.clash","Uncaught Error: synthetic failure at backend.mjs:12:5");
         assert!(thrown.contains("Uncaught Error")&&thrown.contains("backend.mjs:12:5"),"{thrown}");
         // JSON 日志行（引擎侧常见）：引号与 msg 都在，不塌成 ‹…›。
-        let json=stderr_line(&redactor,"fish.clash","{\"level\":\"error\",\"msg\":\"连接失败\"}");
+        let json=stderr_line(&redactor,"atoll.clash","{\"level\":\"error\",\"msg\":\"连接失败\"}");
         assert!(json.contains("\"level\":\"error\"")&&json.contains("连接失败"),"{json}");
         // 单行截断：4000 字符的一行只留 ~300 字符（redact.rs MAX_LINE）。
-        let long=stderr_line(&redactor,"fish.clash",&"x".repeat(4000));
+        let long=stderr_line(&redactor,"atoll.clash",&"x".repeat(4000));
         assert!(long.chars().count()<=512,"单行必须截断：{}",long.chars().count());
         // 1 MB × 2 滚动：写 3 MB 之后只剩两块文件、总量 ≤ 2 MB。
         let mut sink=Log::open(&log,LOG_LIMIT,LOG_KEEP).unwrap();
@@ -782,7 +782,7 @@ mod tests {
         let mut names:Vec<String>=std::fs::read_dir(folder).unwrap().flatten().map(|entry|entry.file_name().to_string_lossy().to_string()).collect();
         names.sort();
         let total:u64=std::fs::read_dir(folder).unwrap().flatten().map(|entry|entry.metadata().map(|meta|meta.len()).unwrap_or(0)).sum();
-        assert_eq!(names,vec!["fish.clash.log".to_string(),"fish.clash.log.1".to_string()],"只留当前 + 上一份：{names:?}");
+        assert_eq!(names,vec!["atoll.clash.log".to_string(),"atoll.clash.log.1".to_string()],"只留当前 + 上一份：{names:?}");
         assert!(total<=2*LOG_LIMIT,"滚动后总量要 ≤ 2 MB，实际 {total}");
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -799,7 +799,7 @@ mod tests {
     // 进程层不再自己重试，避免「重试次数 × 阶段预算」的乘法（A02）。这里锁定新契约：
     // 一次 Process::start 只尝试一次、不退避，错误要能说清卡在哪一步。
     #[test] fn a_process_start_is_one_bounded_attempt_without_the_old_cold_sleep() {
-        let root=std::env::temp_dir().join(format!("fish-one-attempt-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-one-attempt-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         let host=t29_namespace(root.join("host"),"host","host","1.0.0");
         t29_namespace(root.join(".plugin.acme.weather"),"acme.weather",".plugin.acme.weather","1.0.0");
         let context=crate::storage_context::Context{root:root.clone(),host};
@@ -817,7 +817,7 @@ mod tests {
     }
     // t33/F4：清单/摘要类校验失败是永久错误（不重试），错误结构里要说清阶段与 permanent。
     #[test] fn a_missing_package_is_a_permanent_verify_failure() {
-        let root=std::env::temp_dir().join(format!("fish-permanent-{}-{}",std::process::id(),crate::now_ms())).join(".fish-dock");
+        let root=std::env::temp_dir().join(format!("fish-permanent-{}-{}",std::process::id(),crate::now_ms())).join(".atoll");
         let host=t29_namespace(root.join("host"),"host","host","1.0.0");
         t29_namespace(root.join(".plugin.acme.weather"),"acme.weather",".plugin.acme.weather","1.0.0");
         let context=crate::storage_context::Context{root:root.clone(),host};

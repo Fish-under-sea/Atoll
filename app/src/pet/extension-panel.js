@@ -54,7 +54,7 @@
     if (!(q > 0 && q < 1)) return null
     return { q, slot, trigger }
   }
-  const official = id => ['fish.feishu', 'fish.clash', 'fish.magpie'].includes(id)
+  const official = id => ['atoll.feishu', 'atoll.clash', 'atoll.magpie'].includes(id)
   // 官方目录的作者（#22-4）：2.0.0 目录里 authors 总是存在（≥1，顺序即展示顺序），
   // 「A、B」由这里拼。旧目录的 author/maintainer 由宿主 plugin_store.rs 归一成同一
   // 结构，前端不再读那两个键。
@@ -110,7 +110,7 @@
     let thirdLast = null, thirdDiscovery = false
     const THIRD_PAGE = 20
     // 第一次进第三方页时用它做默认发现（与包名规范同一个前缀，不用先认识任何包名）。
-    const THIRD_DISCOVERY = 'fish-dock-plugin'
+    const THIRD_DISCOVERY = 'atoll-plugin'
     const text = (zh, en) => lang() === 'en' ? en : zh
     const fail = e => typeof e === 'string' ? e : e?.message || text('插件操作失败，请重试。', 'Extension operation failed. Please retry.')
     // t45：把宿主的「一句人话 + 逐源详情」JSON 解析出来；不是结构化错误就退回纯文本。
@@ -417,7 +417,7 @@
       return run('runtime', async () => acceptView(await invoke('extension_manage', { action: 'runtime', id: null, enabled: null, nodePath: value.trim(), confirm: true })))
     }
     // 第三方插件：按 npm 包名检索与安装。来源是公开 registry，Dock 不审核其行为。
-    // T-C：首次进入用 fish-dock-plugin 做默认发现；精确包名与普通关键字各走各的
+    // T-C：首次进入用 atoll-plugin 做默认发现；精确包名与普通关键字各走各的
     // （后端决定的，前端只把词和 discovery 标志传过去）；分页按包名累加去重；
     // 旧请求迟到一律丢弃——按 generation 判断，不靠「谁先返回」。
     //
@@ -457,7 +457,7 @@
         // 否则用户只会以为「官方插件不见了 / 搜索坏了」。
         const official = Number(report?.official || 0)
         const notes = []
-        if (hidden > 0) notes.push(text(`本页已隐藏 ${hidden} 个不符合 fish-dock-plugin-* 命名的包`, `Hidden ${hidden} package(s) on this page that do not match fish-dock-plugin-*`))
+        if (hidden > 0) notes.push(text(`本页已隐藏 ${hidden} 个不符合 atoll-plugin-* 命名的包`, `Hidden ${hidden} package(s) on this page that do not match atoll-plugin-*`))
         if (official > 0) notes.push(text(`本页另有 ${official} 个官方插件的 npm 包：官方插件请到「官方插件」页安装或更新`, `Also ${official} official plugin package(s) on this page: install or update them from Official plugins`))
         thirdNote = notes.join(' · ')
       } catch (failure) {
@@ -638,7 +638,7 @@
       // 输入框补了可访问名（aria-label），placeholder 只当提示，不当名字（WUI-02）。
       // T-C / #63：placeholder 只留一句短话（整句命名规则原来在窄窗被截断），
       // 规则改到下方 note；空结果、registry 报错、加载更多各有自己的位置。
-      const thirdRule = text('包名需为 fish-dock-plugin-<名字>（可带 @scope），如 @acme/fish-dock-plugin-weather；官方插件不在本页，请到「官方插件」页安装或更新', 'Package name is fish-dock-plugin-<name> (a scope is allowed), e.g. @acme/fish-dock-plugin-weather; official plugins are not listed here — install or update them from Official plugins')
+      const thirdRule = text('包名需为 atoll-plugin-<名字>（可带 @scope），如 @acme/atoll-plugin-weather；官方插件不在本页，请到「官方插件」页安装或更新', 'Package name is atoll-plugin-<name> (a scope is allowed), e.g. @acme/atoll-plugin-weather; official plugins are not listed here — install or update them from Official plugins')
       const thirdCount = thirdTotal > 0
         ? `<p class="extension-third-count">${esc(text(`共 ${thirdTotal} 个结果，本页可用 ${thirdFiltered || hits.length} 个`, `${thirdTotal} result(s), ${thirdFiltered || hits.length} usable on this page`))}</p>`
         : ''
@@ -647,7 +647,7 @@
         ? `<p class="note">${esc(text('没有找到可安装的包。可换一个包名再试。', 'No installable package found. Try another package name.'))}</p>`
         : ''
       const thirdActions = `${thirdHasMore ? `<button type="button" class="pbtn sm" data-extension-third="more"${disabled}>${esc(text('加载更多', 'Load more'))}</button>` : ''}${thirdError ? `<button type="button" class="pbtn sm" data-extension-third="retry"${disabled}>${esc(text('重试', 'Retry'))}</button>` : ''}${thirdBusy ? `<span class="note" role="status">${esc(text('正在检索…', 'Searching…'))}</span>` : ''}`
-      const thirdPanel = `<div class="extension-third"><div class="extension-search" role="search"><input id="extension-third-query" class="extension-search-input" type="text" aria-label="${esc(text('npm 包名或关键字', 'npm package name or keyword'))}" placeholder="${esc(text('搜索 npm 包，如 fish-dock-plugin-weather', 'Search npm packages, e.g. fish-dock-plugin-weather'))}" value="${esc(thirdQuery)}" autocomplete="off" spellcheck="false"${disabled}><button type="button" class="pbtn sm extension-search-go" data-extension-third="search"${disabled}>${esc(text('检索', 'Search'))}</button></div><p class="note">${esc(thirdRule)}</p>${thirdNote ? `<p role="status" class="note">${esc(thirdNote)}</p>` : ''}${thirdError ? `<p class="bad" role="alert">${esc(thirdError)}</p>` : ''}${thirdCount}${hits.map(hit => `<article class="extension-card"><header class="extension-card-header"><div class="extension-card-title"><strong>${esc(hit.name)}</strong><span class="extension-version">${esc(hit.version)}</span></div><div class="extension-card-actions"><button type="button" class="pbtn sm" data-extension-third="install" data-third="${esc(hit.name + '@' + hit.version)}"${disabled}>${esc(text('安装', 'Install'))}</button></div></header><p class="extension-description">${esc(hit.description || '')}</p><dl class="extension-meta"><div><dt>${esc(text('发布者', 'Publisher'))}</dt><dd>${esc(hit.publisher || '—')}</dd></div><div><dt>${esc(text('更新', 'Updated'))}</dt><dd>${esc(String(hit.updated || '').slice(0, 10) || '—')}</dd></div></dl></article>`).join('')}${thirdEmpty}${thirdActions ? `<div class="extension-third-actions">${thirdActions}</div>` : ''}<p class="note">${esc(text('第三方插件来自公开 npm registry，由发布者维护；Dock 只校验包结构与摘要，不审核其行为。', 'Third-party extensions come from the public npm registry and are maintained by their publishers; Dock only checks structure and digests.'))}</p></div>`
+      const thirdPanel = `<div class="extension-third"><div class="extension-search" role="search"><input id="extension-third-query" class="extension-search-input" type="text" aria-label="${esc(text('npm 包名或关键字', 'npm package name or keyword'))}" placeholder="${esc(text('搜索 npm 包，如 atoll-plugin-weather', 'Search npm packages, e.g. atoll-plugin-weather'))}" value="${esc(thirdQuery)}" autocomplete="off" spellcheck="false"${disabled}><button type="button" class="pbtn sm extension-search-go" data-extension-third="search"${disabled}>${esc(text('检索', 'Search'))}</button></div><p class="note">${esc(thirdRule)}</p>${thirdNote ? `<p role="status" class="note">${esc(thirdNote)}</p>` : ''}${thirdError ? `<p class="bad" role="alert">${esc(thirdError)}</p>` : ''}${thirdCount}${hits.map(hit => `<article class="extension-card"><header class="extension-card-header"><div class="extension-card-title"><strong>${esc(hit.name)}</strong><span class="extension-version">${esc(hit.version)}</span></div><div class="extension-card-actions"><button type="button" class="pbtn sm" data-extension-third="install" data-third="${esc(hit.name + '@' + hit.version)}"${disabled}>${esc(text('安装', 'Install'))}</button></div></header><p class="extension-description">${esc(hit.description || '')}</p><dl class="extension-meta"><div><dt>${esc(text('发布者', 'Publisher'))}</dt><dd>${esc(hit.publisher || '—')}</dd></div><div><dt>${esc(text('更新', 'Updated'))}</dt><dd>${esc(String(hit.updated || '').slice(0, 10) || '—')}</dd></div></dl></article>`).join('')}${thirdEmpty}${thirdActions ? `<div class="extension-third-actions">${thirdActions}</div>` : ''}<p class="note">${esc(text('第三方插件来自公开 npm registry，由发布者维护；Dock 只校验包结构与摘要，不审核其行为。', 'Third-party extensions come from the public npm registry and are maintained by their publishers; Dock only checks structure and digests.'))}</p></div>`
       const runtime = view?.runtime
       const sourceLabel = source => ({ saved: text('手动配置', 'Manual override'), bundled: text('随包运行时', 'Bundled runtime'), path: text('系统 PATH', 'System PATH'), development: text('开发环境覆盖', 'Development override') })[source] || text('尚未找到', 'Not found')
       // 运行依赖：标题栏右侧放置构建档与来源两枚胶囊徽章；展开区左对齐展示当前生效路径、输入框与保存按钮同行排布。

@@ -1,14 +1,14 @@
 {
-  "name": "fish-dock",
+  "name": "atoll",
   "owner": {
     "name": "Pengjie Zhou"
   },
-  "description": "FISH Dock hooks for Claude Code.",
+  "description": "Atoll hooks for Claude Code.",
   "plugins": [
     {
-      "name": "fish-dock",
+      "name": "atoll",
       "source": "./integrations/claude-code",
-      "description": "Tells the FISH Dock desktop pet what Claude Code is doing, and lets you answer its prompts on her."
+      "description": "Tells the Atoll desktop pet what Claude Code is doing, and lets you answer its prompts on her."
     }
   ]
 }

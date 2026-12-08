@@ -407,7 +407,7 @@ fn keep_turns(sh: Arc<Shared>) {
 
 // The scripts she ran them by before, written out to <her folder>/plugins
 // (<id>.ps1, and <id>.log, what each printed), taken away once as she
-// starts: nothing runs them now, and they would only grow old there. waku.ps1
+// starts: nothing runs them now, and they would only grow old there. atoll.ps1
 // beside them stays (scripts.rs), and anything else of anyone's.
 fn clean_up(folder: &Path) -> Vec<String> {
     let mut gone = Vec::new();
@@ -720,16 +720,16 @@ pub(crate) mod tests {
 
     #[test]
     fn the_old_scripts_are_taken_away_and_nothing_else() {
-        let dir = std::env::temp_dir().join(format!("wakuwaku-plugins-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("atoll-plugins-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        for f in ["weather.ps1", "weather.log", "ci.ps1", "waku.ps1", "mine.ps1"] {
+        for f in ["weather.ps1", "weather.log", "ci.ps1", "atoll.ps1", "mine.ps1"] {
             std::fs::write(dir.join(f), "x").unwrap();
         }
         assert_eq!(clean_up(&dir), ["weather.ps1", "weather.log", "ci.ps1"]);
         let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         left.sort();
-        assert_eq!(left, ["mine.ps1", "waku.ps1"]);
+        assert_eq!(left, ["atoll.ps1", "mine.ps1"]);
         assert!(clean_up(&dir).is_empty());
         assert!(clean_up(&dir.join("none")).is_empty());
         let _ = std::fs::remove_dir_all(&dir);

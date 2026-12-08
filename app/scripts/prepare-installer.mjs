@@ -9,9 +9,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const MANIFEST_SCHEMA = 2
-// 2.0.0 起资源清单里的 product 与安装归属清单统一成 "FISH Dock"（#27 P1）。
-// 旧包写的是 "DSH-FISH"：宿主 runtime.rs 与安装器都还认它（升级链不断）。
-export const PRODUCT = 'FISH Dock'
+// 3.0.0 起资源清单里的 product 与安装归属清单统一为 "Atoll"。
+// 旧 2.x 安装包写的是 "FISH Dock"：安装器单层升级链仍可识别并平滑迁移。
+export const PRODUCT = 'Atoll'
 export const ARCHITECTURE = 'x86_64'
 /// 程序启动必需的文件；与 src-tauri/src/runtime.rs 的 REQUIRED 保持一致。
 export const REQUIRED = [
@@ -87,7 +87,7 @@ export function upstreamLicenseSource() {
 /// 安装包里随附的第三方许可说明。2.1.9 起不再随包分发固定版 WebView2 与它的许可原文，
 /// 这段文字里也就不能再出现固定版与它的条款文件（Setup 只负责检测系统 Evergreen 运行时）。
 export const NOTICE_TEXT = [
-  'FISH Dock runtime resources',
+  'Atoll runtime resources',
   'Node.js and its third-party terms: ../node/LICENSE',
   'Wakuwaku terms: Wakuwaku.txt',
   '',

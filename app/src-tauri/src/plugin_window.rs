@@ -2853,7 +2853,7 @@ mod tests {
     #[test]
     fn dock_reserve_and_release_route_for_page_and_backend() {
         let root = std::env::temp_dir().join(format!("fish-win-route-{}-{}", std::process::id(), crate::now_ms()));
-        let host_dir = root.join(".fish-dock").join("host");
+        let host_dir = root.join(".atoll").join("host");
         for sub in ["config", "tmp", "backups"] {
             std::fs::create_dir_all(host_dir.join(sub)).unwrap();
         }
@@ -2866,7 +2866,7 @@ mod tests {
                 data_schema: 1,
             },
         };
-        let context = Context { root: root.join(".fish-dock"), host };
+        let context = Context { root: root.join(".atoll"), host };
         let plugin = "acme.route-dock";
         let registry = json!({
             "schema": 1,

@@ -894,7 +894,7 @@ pub fn handle(api: &Arc<AgentApi>, port: u16, req: Request, snapshot: &dyn Fn(&F
 fn info(api: &Arc<AgentApi>, req: Request, query: &str) {
     let (epoch, seq, details) = api.boundary();
     let mut body = json!({
-        "app": "fish-dock",
+        "app": "atoll",
         "version": env!("CARGO_PKG_VERSION"),
         "epoch": epoch,
         "seq": seq,
@@ -1051,7 +1051,7 @@ mod tests {
     use serde_json::json;
 
     fn api_in(tag: &str) -> (Arc<AgentApi>, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("fish-dock-agent-api-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("atoll-agent-api-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(&dir);
         (AgentApi::new(dir.clone(), true), dir)
@@ -1432,7 +1432,7 @@ mod tests {
         // info：无鉴权，不带路径、会话内容或 token；带 details 镜像。
         let (code, body) = get(port, "/v1/info", "");
         assert_eq!(code, 200);
-        assert!(body.contains("\"app\":\"fish-dock\"") && body.contains("\"epoch\"") && body.contains("\"seq\"") && body.contains("\"details\""));
+        assert!(body.contains("\"app\":\"atoll\"") && body.contains("\"epoch\"") && body.contains("\"seq\"") && body.contains("\"details\""));
         assert!(!body.contains(&token) && !body.contains("agent-api"));
         // Host：缺失/重复/伪 localhost 都拒绝。
         assert_eq!(ask(port, "GET /v1/info HTTP/1.1\r\nConnection: close\r\n\r\n").0, 400, "missing host");

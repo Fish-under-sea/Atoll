@@ -381,7 +381,7 @@ mod tests {
     // no rollout, and a patch are done as before.
     #[test]
     fn a_command_failed_by_its_exit_code() {
-        let dir = std::env::temp_dir().join(format!("fish-dock-codex-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("atoll-codex-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let rollout = dir.join("rollout.jsonl");
         let ended = |id: &str, code: i64, status: &str| {
@@ -414,7 +414,7 @@ mod tests {
     // the person; the person's to answer waits as ever, as with no rollout.
     #[test]
     fn a_request_codex_approves_itself() {
-        let dir = std::env::temp_dir().join(format!("fish-dock-codex-review-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("atoll-codex-review-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let turn = |id: &str, reviewer: Option<&str>| {
             let mut payload = json!({ "turn_id": id, "cwd": "D:\\w", "approval_policy": "on-request", "sandbox_policy": { "type": "workspace-write" }, "model": "gpt-5.6" });
@@ -447,7 +447,7 @@ mod tests {
     // T-I：会话记录里写着的线程来源与每一轮的旁注，决定这一轮要不要听。
     // 造一份会话记录（格式照本机 13 份真记录的字段，不抄内容）。
     fn origin_dir(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("fish-dock-codex-origin-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("atoll-codex-origin-{tag}-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         dir
     }

@@ -86,7 +86,7 @@ mod tests {
         for code in ["", "ABCD-EFGH\n", "gho_secret", "ABCD&EFGH", "设备验证码", "ABCD-EFGH-IJKL"] { assert!(!super::valid_device_code(code)); }
     }
     #[test] fn browser_accepts_only_web_links() {
-        for url in ["https://github.com/Fish-under-sea/FISH-Dock", "https://github.com/login/device", "http://127.0.0.1:38080/ui"] { assert!(super::web_url(url)); }
+        for url in ["https://github.com/Fish-under-sea/Atoll", "https://github.com/login/device", "http://127.0.0.1:38080/ui"] { assert!(super::web_url(url)); }
         for url in ["file:///C:/Windows/notepad.exe", "javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "vbscript:msgbox(1)", "https://u:p@github.com/", "https://github.com/\0evil", "", "   "] { assert!(!super::web_url(url)); }
     }
     // #67：插件页外链的判定就是这一条 —— 网页地址放行，危险协议与畸形 URL 明确拒绝；
@@ -100,6 +100,6 @@ mod tests {
     }
     #[test] fn desktop_browser_integration() {
         if std::env::var("FISH_TEST_OPEN_BROWSER").as_deref() != Ok("1") { return; }
-        super::open("https://github.com/Fish-under-sea/FISH-Dock").unwrap();
+        super::open("https://github.com/Fish-under-sea/Atoll").unwrap();
     }
 }

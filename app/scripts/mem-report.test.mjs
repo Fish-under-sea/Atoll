@@ -9,7 +9,7 @@ const HEADER = 'sample_utc,elapsed_sec,label,depth,pid,ppid,name,role,ws_bytes,p
 const MB = 1024 * 1024
 
 // 一行样本。字段顺序与采样器（MemSample.psm1 New-MemSampleRow）一致。
-function line({ elapsed, label = 'before', depth = 0, pid, ppid = 0, name = 'wakuwaku.exe', role = 'host', ws = 0, priv = 0, handles = 0, threads = 0, detail = '' }) {
+function line({ elapsed, label = 'before', depth = 0, pid, ppid = 0, name = 'Atoll.exe', role = 'host', ws = 0, priv = 0, handles = 0, threads = 0, detail = '' }) {
   return `2026-10-30T00:00:00.000Z,${elapsed},${label},${depth},${pid},${ppid},${name},${role},${ws},${priv},${handles},${threads},${priv},${detail}`
 }
 
@@ -54,7 +54,7 @@ test('汇总：分组小计、renderer 计数与合计', () => {
     line({ elapsed: 300, pid: 1, role: 'host', ws: 50 * MB, priv: 20 * MB, handles: 500, threads: 36 }),
     line({ elapsed: 300, pid: 2, ppid: 1, depth: 1, name: 'msedgewebview2.exe', role: 'webview:renderer', ws: 60 * MB, priv: 70 * MB, handles: 400, threads: 40 }),
     line({ elapsed: 300, pid: 3, ppid: 1, depth: 1, name: 'msedgewebview2.exe', role: 'webview:renderer', ws: 20 * MB, priv: 140 * MB, handles: 500, threads: 42 }),
-    line({ elapsed: 300, pid: 4, ppid: 1, depth: 1, name: 'node.exe', role: 'plugin-backend', ws: 70 * MB, priv: 80 * MB, handles: 250, threads: 15, detail: 'fish.magpie@1.2.3' }),
+    line({ elapsed: 300, pid: 4, ppid: 1, depth: 1, name: 'node.exe', role: 'plugin-backend', ws: 70 * MB, priv: 80 * MB, handles: 250, threads: 15, detail: 'atoll.magpie@3.0.0' }),
     line({ elapsed: 300, pid: 5, ppid: 1, depth: 1, name: 'conhost.exe', role: 'console', ws: 7 * MB, priv: 1 * MB, handles: 95, threads: 2 }),
   ].join('\n'))
   const summary = summarizeTick(rows, 300)

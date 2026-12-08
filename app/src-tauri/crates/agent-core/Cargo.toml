@@ -2,7 +2,7 @@
 # 2.0.4 T-A：中性事件与各 agent 可独立转换的纯逻辑。
 # 这里不依赖 tauri，也不依赖 windows：`cargo test -p agent-core` 在任何一台机器上都能跑。
 name = "agent-core"
-version = "2.0.3"
+version = "3.0.0"
 edition = "2021"
 license = "MIT"
 authors = ["Pengjie Zhou"]

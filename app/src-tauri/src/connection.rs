@@ -16,21 +16,16 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
-// #t18：写出名一律 --fish-dock-*；旧名（--wakuwaku-*、--claude-pets-ensure-running）
-// 只作读取兼容，表在 flags.rs，进程启动时归一。
-pub const ENSURE_FLAG: &str = "--fish-dock-ensure-running";
-pub const CODEX_FLAG: &str = "--fish-dock-codex-hook";
-pub const AGY_FLAG: &str = "--fish-dock-agy-hook";
-// 2.0.4：新写出用 from=fish-dock；旧 from=wakuwaku 仍被读（server.rs 双读）。
-const URL_MARK: &str = "from=fish-dock";
-const LEGACY_WAKUWAKU_URL_MARK: &str = "from=wakuwaku";
-// What the app wrote before it was called Wakuwaku (claude-pets).
-pub const LEGACY_ENSURE_FLAG: &str = "--claude-pets-ensure-running";
-const LEGACY_URL_MARK: &str = "from=claude-pets";
-pub const PLUGIN_ID: &str = "wakuwaku@fish-dock";
-// 旧 marketplace 里的插件名：只读兼容，不再写新安装。
-pub const LEGACY_PLUGIN_ID: &str = "wakuwaku@wakuwaku";
-pub const PLUGIN_COMMANDS: [&str; 2] = ["/plugin marketplace add Fish-under-sea/FISH-Dock", "/plugin install wakuwaku@fish-dock"];
+// 3.0.0：写出名一律 --atoll-*；单层 2.x 旧名（--fish-dock-*）作读取兼容，表在 flags.rs。
+pub const ENSURE_FLAG: &str = "--atoll-ensure-running";
+pub const CODEX_FLAG: &str = "--atoll-codex-hook";
+pub const AGY_FLAG: &str = "--atoll-agy-hook";
+const URL_MARK: &str = "from=atoll";
+const LEGACY_URL_MARK: &str = "from=fish-dock";
+pub const LEGACY_ENSURE_FLAG: &str = "--fish-dock-ensure-running";
+pub const PLUGIN_ID: &str = "atoll@atoll";
+pub const LEGACY_PLUGIN_ID: &str = "wakuwaku@fish-dock";
+pub const PLUGIN_COMMANDS: [&str; 2] = ["/plugin marketplace add Fish-under-sea/Atoll", "/plugin install atoll@atoll"];
 
 // Each event Claude Code reports, and whether it takes a matcher; the prompt
 // waits for the person (up to 300 s) instead of the default 2.
@@ -63,7 +58,7 @@ pub fn claude_here() -> bool {
 
 // The copy write_json keeps of a settings file (made once, beside it).
 pub fn backup_of(file: &Path) -> PathBuf {
-    PathBuf::from(format!("{}.wakuwaku.bak", file.display()))
+    PathBuf::from(format!("{}.atoll.bak", file.display()))
 }
 
 // A path as the person reads it: ~ for the home folder when it is under it.
@@ -355,13 +350,13 @@ pub fn is_plugin_enabled() -> bool {
 // 插件键形如 `<插件>` 或 `<插件>@<marketplace>`。只认三种：
 //  · 本产品的确切键（PLUGIN_ID 原样比较）；
 //  · 旧 marketplace 的键（LEGACY_PLUGIN_ID，只读兼容，用户不必先卸载再装）；
-//  · `<名字>@<marketplace>` 且**名字段恰好是** `fish-dock`、marketplace 非空。
-// 不用后缀匹配：`my-fish-dock`、`acme-fish-dock@tools` 这类第三方插件不能被判成已连接（t20 F5）。
+//  · `<名字>@<marketplace>` 且**名字段恰好是** `atoll`、marketplace 非空。
+// 不用后缀匹配：`my-atoll`、`acme-atoll@tools` 这类第三方插件不能被判成已连接（t20 F5）。
 fn plugin_key_is_ours(key: &str) -> bool {
-    if key == "fish-dock" || key == PLUGIN_ID || key == LEGACY_PLUGIN_ID {
+    if key == "atoll" || key == PLUGIN_ID || key == LEGACY_PLUGIN_ID {
         return true;
     }
-    matches!(key.rsplit_once('@'), Some((name, marketplace)) if name == "fish-dock" && !marketplace.is_empty())
+    matches!(key.rsplit_once('@'), Some((name, marketplace)) if name == "atoll" && !marketplace.is_empty())
 }
 
 // 'plugin', 'hooks' (written into settings.json), 'both' (every event twice), or 'none'.
@@ -812,7 +807,8 @@ pub fn write_codex_hooks(action: &str, waiting: &str) -> Result<(), String> {
 // told back in cmd's code page, not UTF-8: agy's turn failed on it (invalid
 // UTF-8). Ours answers at once whatever comes (main.rs agy_hook).
 
-const AGY_BLOCK: &str = "wakuwaku";
+const AGY_BLOCK: &str = "atoll";
+const LEGACY_AGY_BLOCK: &str = "wakuwaku";
 const AGY_TIMEOUT: u64 = 10;
 pub const AGY_PROMPT_TIMEOUT: u64 = 300;
 
@@ -856,7 +852,7 @@ fn short_path(_path: &str) -> Option<String> {
 
 // This program as agy's cmd reads it: bare path if safe, else its 8.3 short
 // name when bare, else `call "<exe>"` (so paths with spaces or parentheses on
-// non-OS drives without 8.3 short names, like H:\FISH Dock, still run cleanly
+// non-OS drives without 8.3 short names, like H:\Atoll, still run cleanly
 // inside `cmd /c "<command>"`). None only if the path holds `"`, `%` or newline.
 pub fn agy_program(exe: &str) -> Option<String> {
     if is_bare(exe) {
@@ -889,6 +885,7 @@ fn agy_block(program: &str) -> Value {
 
 pub fn agy_install(file: &Value, program: &str) -> Value {
     let mut out = file.as_object().cloned().unwrap_or_default();
+    out.remove(LEGACY_AGY_BLOCK);
     out.insert(AGY_BLOCK.into(), agy_block(program));
     Value::Object(out)
 }
@@ -896,6 +893,7 @@ pub fn agy_install(file: &Value, program: &str) -> Value {
 pub fn agy_uninstall(file: &Value) -> Value {
     let mut out = file.as_object().cloned().unwrap_or_default();
     out.remove(AGY_BLOCK);
+    out.remove(LEGACY_AGY_BLOCK);
     Value::Object(out)
 }
 
@@ -903,7 +901,9 @@ pub fn agy_uninstall(file: &Value) -> Value {
 // stale (another copy of the program, or another version's) / off (turned
 // off in the file: enabled false).
 pub fn agy_status_of(file: &Value, program: Option<&str>) -> &'static str {
-    let Some(ours) = file.get(AGY_BLOCK) else { return "missing" };
+    let Some(ours) = file.get(AGY_BLOCK) else {
+        return if file.get(LEGACY_AGY_BLOCK).is_some() { "stale" } else { "missing" };
+    };
     if ours.get("enabled").and_then(Value::as_bool) == Some(false) {
         return "off";
     }
@@ -982,11 +982,11 @@ pub fn write_agy_hooks(action: &str) -> Result<(), String> {
 // folder, as OpenCode 2.0.29 finds it: OPENCODE_CONFIG_DIR, else
 // $XDG_CONFIG_HOME/opencode, else ~/.config/opencode (on Windows too).
 
-const OPENCODE_PLUGIN: &str = include_str!("../../../integrations/opencode/fish-dock.js");
+const OPENCODE_PLUGIN: &str = include_str!("../../../integrations/opencode/atoll.js");
 // The template's first line: ours, whatever port it was written with.
-const OPENCODE_MARK: &str = "// fish-dock-opencode-plugin";
-// 旧版同名插件的首行：仍是本产品写的，但按 stale 重写。
-const LEGACY_OPENCODE_MARK: &str = "// wakuwaku-opencode-plugin";
+const OPENCODE_MARK: &str = "// atoll-opencode-plugin";
+// 2.x 旧版插件的首行：仍是本产品写的，按 stale 重写并清理。
+const LEGACY_OPENCODE_MARK: &str = "// fish-dock-opencode-plugin";
 const OPENCODE_PORT_LINE: &str = "const PORT = 47213";
 
 fn home_dir() -> PathBuf {
@@ -1002,7 +1002,7 @@ pub fn opencode_dir() -> PathBuf {
 }
 
 pub fn opencode_plugin_file() -> PathBuf {
-    opencode_dir().join("plugins").join("fish-dock.js")
+    opencode_dir().join("plugins").join("atoll.js")
 }
 
 // Whether OpenCode is on this computer: its config folder, or its data
@@ -1024,7 +1024,7 @@ fn is_our_plugin(text: &str) -> bool {
 // 旧版插件文件（2.0.4 之前的名字）：只读识别，确认是本产品写的才在写出新文件后移除，
 // 免得 OpenCode 把同一份逻辑加载两次。
 fn opencode_legacy_file() -> PathBuf {
-    opencode_dir().join("plugins").join("wakuwaku.js")
+    opencode_dir().join("plugins").join("fish-dock.js")
 }
 
 // 备份后移除旧名文件；不是我们的文件一律不动。
@@ -1122,10 +1122,10 @@ pub fn write_opencode_plugin(action: &str, port: u16) -> Result<(), String> {
 // <name>, or OMP_PROFILE) has one of its own, ~/.omp/profiles/<name>/agent,
 // which she cannot tell from here: the extension goes into each one there is.
 
-pub const OMP_FILE: &str = "fish-dock.ts";
-// 旧版扩展文件名：只读识别，安装时备份后移除，避免同一份被加载两次。
-pub const LEGACY_OMP_FILE: &str = "wakuwaku.ts";
-const OMP_SOURCE: &str = include_str!("../../../integrations/omp/fish-dock.ts");
+pub const OMP_FILE: &str = "atoll.ts";
+// 2.x 旧版扩展文件名：只读识别，安装时备份后移除，避免同一份被加载两次。
+pub const LEGACY_OMP_FILE: &str = "fish-dock.ts";
+const OMP_SOURCE: &str = include_str!("../../../integrations/omp/atoll.ts");
 
 fn env_dir(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
@@ -1170,7 +1170,7 @@ pub fn omp_legacy_files() -> Vec<PathBuf> {
 
 // omp 扩展没有首行标记：按内容判定是不是本产品写的（报告路径 + 产品名）。
 fn is_our_omp(text: &str) -> bool {
-    text.contains("agent=omp") && (text.contains("fish-dock") || text.contains("wakuwaku") || text.contains("WAKUWAKU"))
+    text.contains("agent=omp") && (text.contains("atoll") || text.contains("fish-dock") || text.contains("FISH_DOCK"))
 }
 
 fn retire_omp_legacy() -> Result<(), String> {
@@ -1190,24 +1190,24 @@ pub fn omp_here() -> bool {
 // The extension as a copy of her on this port, this exe and this data
 // folder ("" for her own) writes it.
 //
-// #t16 占位符双写：模板里新名（__FISH_DOCK_*__）与旧名（__WAKUWAKU_*__）都在，
+// #t16 占位符双写：模板里新名（__ATOLL_*__）与旧名（__WAKUWAKU_*__）都在，
 // 这里两套都填。旧名不能删——已经发出去的 2.0.0 插件副本只认旧字面量，删了它们
 // 读到的就是未填的占位符；读取侧也两套都认（模板里的 choose）。
 pub fn omp_extension(port: u16, exe: &str, data: &str) -> String {
     let filled = |source: String| {
         source
+            .replace("\"__ATOLL_PORT__\"", &format!("\"{port}\""))
             .replace("\"__FISH_DOCK_PORT__\"", &format!("\"{port}\""))
-            .replace("\"__WAKUWAKU_PORT__\"", &format!("\"{port}\""))
+            .replace("\"__ATOLL_EXE__\"", &json!(exe).to_string())
             .replace("\"__FISH_DOCK_EXE__\"", &json!(exe).to_string())
-            .replace("\"__WAKUWAKU_EXE__\"", &json!(exe).to_string())
+            .replace("\"__ATOLL_DATA__\"", &json!(data).to_string())
             .replace("\"__FISH_DOCK_DATA__\"", &json!(data).to_string())
-            .replace("\"__WAKUWAKU_DATA__\"", &json!(data).to_string())
     };
     filled(OMP_SOURCE.to_string())
 }
 
 // What this copy writes: her data folder only when she was given one
-// (WAKUWAKU_USER_DATA, a test's copy; via config::user_data_override), for the one the extension starts.
+// (ATOLL_USER_DATA, a test's copy; via config::user_data_override), for the one the extension starts.
 fn omp_wanted(port: u16) -> String {
     omp_extension(port, &launch_command(), &crate::config::user_data_override().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default())
 }
@@ -1307,7 +1307,7 @@ fn write_omp_files(files: &[PathBuf], action: &str, want: &str) -> Result<(), St
 // Tried with the desktop app 3.15.3 (2026-10-15): it reads the file for each
 // new session, no restart needed.
 
-pub const ZCODE_FLAG: &str = "--fish-dock-zcode-hook";
+pub const ZCODE_FLAG: &str = "--atoll-zcode-hook";
 // ZCode's 7 events, and how long each may run (ms): the prompt waits for the
 // person, past her own wait (asks.rs ASK_TIMEOUT_MS); ZCode's default is 60 s.
 pub const ZCODE_PROMPT_TIMEOUT_MS: u64 = 600_000;
@@ -1509,16 +1509,16 @@ pub fn write_zcode_hooks(action: &str) -> Result<(), String> {
 // so, not "connected" because a file was written. DSH watches its patch
 // layers (dsh-hmr), so a row added while it runs may load at once.
 
-pub const DSH_FLAG: &str = "--fish-dock-dsh-hook";
-const DSH_PLUGIN: &str = include_str!("../../../integrations/dsh/fish-dock.js");
+pub const DSH_FLAG: &str = "--atoll-dsh-hook";
+const DSH_PLUGIN: &str = include_str!("../../../integrations/dsh/atoll.js");
 const DSH_PACKAGE: &str = include_str!("../../../integrations/dsh/package.json");
 // Its folder in DSH's home, its file there, and the row's name for it: its
 // path beside the patch file.
-const DSH_DIR: &str = "fish-dock";
+const DSH_DIR: &str = "atoll";
 // 旧安装写出的目录：存在即视为旧安装，迁移前备份、新插件写入后移除（防双加载）。
-const LEGACY_DSH_DIR: &str = "wakuwaku";
-const DSH_PLUGIN_FILE: &str = "fish-dock.js";
-const DSH_ROW_NAME: &str = "./fish-dock/fish-dock.js";
+const LEGACY_DSH_DIR: &str = "fish-dock";
+const DSH_PLUGIN_FILE: &str = "atoll.js";
+const DSH_ROW_NAME: &str = "./atoll/atoll.js";
 // The other way's rows insert DSH's own Claude Code hook bridge (and 0.3.2's did).
 const DSH_BRIDGE: &str = crate::dsh_bridge::HOOKS_PACKAGE;
 // The two ways' rows by ids of their own (the bridge's as 0.3.2 wrote it):
@@ -1526,15 +1526,15 @@ const DSH_BRIDGE: &str = crate::dsh_bridge::HOOKS_PACKAGE;
 // plugin it has and only gives it the new config, so a switch while DSH runs
 // went on with the way left (seen on 0.2.1-rc.2); a row gone and another
 // come, it lets the one go and loads the other.
-const DSH_PLUGIN_ID: &str = "fish-dock-plugin";
-const LEGACY_DSH_PLUGIN_ID: &str = "wakuwaku-plugin";
-const DSH_BRIDGE_ID: &str = "fish-dock";
-const LEGACY_DSH_BRIDGE_ID: &str = "wakuwaku";
+const DSH_PLUGIN_ID: &str = "atoll-plugin";
+const LEGACY_DSH_PLUGIN_ID: &str = "fish-dock-plugin";
+const DSH_BRIDGE_ID: &str = "atoll";
+const LEGACY_DSH_BRIDGE_ID: &str = "fish-dock";
 // Our rows in the patch file, between these lines.
-const DSH_BEGIN: &str = "# fish-dock begin";
-const LEGACY_DSH_BEGIN: &str = "# wakuwaku begin";
-const DSH_END: &str = "# fish-dock end";
-const LEGACY_DSH_END: &str = "# wakuwaku end";
+const DSH_BEGIN: &str = "# atoll begin";
+const LEGACY_DSH_BEGIN: &str = "# fish-dock begin";
+const DSH_END: &str = "# atoll end";
+const LEGACY_DSH_END: &str = "# fish-dock end";
 // How long DSH may take from starting to loading its plugins before ours,
 // not loaded, is said to be so.
 const DSH_LOAD_GRACE_MS: u64 = 60_000;
@@ -1580,7 +1580,7 @@ pub fn dsh_plugin_version() -> u32 {
 // Our rows: the plugin inserted by its path, her port its config.
 fn dsh_block(port: u16) -> String {
     format!(
-        "{DSH_BEGIN}: FISH Dock follows DeepSeek Harness through its own plugin in ./fish-dock (remove it from her settings)\n\
+        "{DSH_BEGIN}: Atoll follows DeepSeek Harness through its own plugin in ./atoll (remove it from her settings)\n\
          - insert:\n    - id: {DSH_PLUGIN_ID}\n      name: '{DSH_ROW_NAME}'\n      config:\n        port: {port}\n{DSH_END}\n"
     )
 }
@@ -1814,7 +1814,7 @@ pub fn dsh_hooks(exe: &str) -> Value {
 // The bridge's rows, pointed at the hooks.json (0.3.2's, word for word).
 fn dsh_bridge_block(config_path: &str) -> String {
     format!(
-        "{DSH_BEGIN}: FISH Dock follows DeepSeek Harness through its Claude Code hook bridge (remove it from her settings)\n\
+        "{DSH_BEGIN}: Atoll follows DeepSeek Harness through its Claude Code hook bridge (remove it from her settings)\n\
          - insert:\n    - id: {DSH_BRIDGE_ID}\n      name: '{DSH_BRIDGE}'\n      config:\n        configPath: '{}'\n{DSH_END}\n",
         config_path.replace('\'', "''")
     )
@@ -2104,11 +2104,11 @@ fn write_dsh_files(dir: &Path, all: bool) -> Result<(), String> {
 fn retire_legacy_dsh() {
     let dir = dsh_home().join(LEGACY_DSH_DIR);
     let package = dir.join("package.json");
-    let ours = fs::read_to_string(&package).is_ok_and(|text| text.contains("fish-dock-dsh-plugin") || text.contains("wakuwaku-dsh-plugin"));
+    let ours = fs::read_to_string(&package).is_ok_and(|text| text.contains("atoll-dsh-plugin") || text.contains("fish-dock-dsh-plugin"));
     if !ours {
         return;
     }
-    let backup = PathBuf::from(format!("{}.fish-dock.bak", package.display()));
+    let backup = PathBuf::from(format!("{}.atoll.bak", package.display()));
     if !backup.exists() {
         let _ = fs::copy(&package, &backup);
     }
@@ -2405,7 +2405,7 @@ pub fn dsh_at_start(port: u16, setting: &Value) -> Vec<String> {
 // ~/.reasonix/settings.json, 4 of these events and no session id
 // (reasonix_line).
 
-pub const REASONIX_FLAG: &str = "--fish-dock-reasonix-hook";
+pub const REASONIX_FLAG: &str = "--atoll-reasonix-hook";
 // The events she follows, each with a hook of ours; how long each may run
 // (ms): Reasonix waits on every one of them, and one of its gating events
 // (PreToolUse, UserPromptSubmit) timing out blocks the call or the prompt,
@@ -2414,7 +2414,7 @@ pub const REASONIX_FLAG: &str = "--fish-dock-reasonix-hook";
 pub const REASONIX_EVENTS: [&str; 10] = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "Notification", "Stop", "StopFailure"];
 const REASONIX_TIMEOUT_MS: u64 = 5_000;
 // What `/hooks` in Reasonix names ours by.
-const REASONIX_DESCRIPTION: &str = "Wakuwaku: tells her how this session is doing";
+const REASONIX_DESCRIPTION: &str = "Atoll: tells her how this session is doing";
 
 // Its home, as its config package's ReasonixHomeDir finds it: REASONIX_HOME,
 // else %APPDATA%\reasonix on Windows (~\AppData\Roaming\reasonix without
@@ -2808,10 +2808,9 @@ pub fn versions() -> Value {
 // Run from the source tree (cargo, its target folder), she writes no build's
 // path over another exe's; her own value she keeps up.
 
-pub const AT_LOGIN_FLAG: &str = "--fish-dock-at-login";
-// #27 P0：1.x 写下的自启动与登录任务用的是旧开关名，旧安装包的卸载器也用它。
-// 留着识别、不删 —— 认不出就会把用户原来的开机自启动当成别人的。
-pub const LEGACY_AT_LOGIN_FLAG: &str = "--wakuwaku-at-login";
+pub const AT_LOGIN_FLAG: &str = "--atoll-at-login";
+// 3.0.0 单层迁移：2.x 写下的自启动与登录任务用的是 --fish-dock-at-login，留着识别与迁移。
+pub const LEGACY_AT_LOGIN_FLAG: &str = "--fish-dock-at-login";
 pub const BY_TASK: &str = "task";
 const BY_RUN: &str = "run";
 
@@ -2819,8 +2818,8 @@ const BY_RUN: &str = "run";
 // installation's own, taken away before the uninstaller deletes her program.
 // The task's name holds the user's SID, which the uninstaller cannot work
 // out, so it asks her.
-pub const UNINSTALL_CLEANUP_FLAG: &str = "--fish-dock-uninstall-cleanup";
-pub const LEGACY_UNINSTALL_CLEANUP_FLAG: &str = "--wakuwaku-uninstall-cleanup";
+pub const UNINSTALL_CLEANUP_FLAG: &str = "--atoll-uninstall-cleanup";
+pub const LEGACY_UNINSTALL_CLEANUP_FLAG: &str = "--fish-dock-uninstall-cleanup";
 
 // Started at login: by her logon task (task) or the Run value (run); none
 // when started any other way. The 2.0.0 flag and the old one both count.
@@ -3001,77 +3000,77 @@ mod rules {
             TaskSeen { program: program.to_string(), args: args.to_string(), enabled }
         }
 
-        const TASK: &str = "Wakuwaku at logon-S-1-5-21-1-2-3-1001";
-        const EXE: &str = r"C:\Users\me\AppData\Local\Programs\DSH-FISH\DSH-FISH.exe";
+        const TASK: &str = "Atoll at logon-S-1-5-21-1-2-3-1001";
+        const EXE: &str = r"C:\Users\me\AppData\Local\Programs\Atoll\Atoll.exe";
 
         #[test] fn this_installations_own_task_is_taken_away() {
-            assert_eq!(own_task("Wakuwaku", TASK, Some(&seen(EXE, "--wakuwaku-at-login task", true)), EXE), Own::Mine);
+            assert_eq!(own_task("Atoll", TASK, Some(&seen(EXE, "--atoll-at-login task", true)), EXE), Own::Mine);
         }
 
         // Another installation (another folder) or another program: never hers
         // to delete, uninstalling one copy must not touch the other's start.
         #[test] fn another_installations_task_is_left_alone() {
-            let other = r"D:\Tools\DSH-FISH\DSH-FISH.exe";
-            assert_eq!(own_task("Wakuwaku", TASK, Some(&seen(other, "--wakuwaku-at-login task", true)), EXE), Own::Theirs);
-            assert_eq!(own_task("Wakuwaku", TASK, Some(&seen(r"C:\Windows\notepad.exe", "", true)), EXE), Own::Theirs);
+            let other = r"D:\Tools\Atoll\Atoll.exe";
+            assert_eq!(own_task("Atoll", TASK, Some(&seen(other, "--atoll-at-login task", true)), EXE), Own::Theirs);
+            assert_eq!(own_task("Atoll", TASK, Some(&seen(r"C:\Windows\notepad.exe", "", true)), EXE), Own::Theirs);
         }
 
         // The same program, written another way (case, slashes): still hers.
         #[test] fn the_same_program_written_another_way_is_hers() {
-            let written = r"c:/users/ME/appdata/local/programs/dsh-fish/dsh-fish.EXE";
-            assert_eq!(own_task("Wakuwaku", TASK, Some(&seen(written, "", false)), EXE), Own::Mine);
+            let written = r"c:/users/ME/appdata/local/programs/atoll/atoll.EXE";
+            assert_eq!(own_task("Atoll", TASK, Some(&seen(written, "", false)), EXE), Own::Mine);
         }
 
         // A name this start at login never writes is not hers to judge.
         #[test] fn a_task_named_otherwise_is_not_hers() {
-            let other = "WakuwakuTest at logon-S-1-5-21-1-2-3-1001";
-            assert_eq!(own_task("Wakuwaku", other, Some(&seen(EXE, "", true)), EXE), Own::Theirs);
-            assert_eq!(own_task("Wakuwaku", "Wakuwaku", Some(&seen(EXE, "", true)), EXE), Own::Theirs);
-            assert_eq!(own_task("Wakuwaku", "Wakuwaku at logon-", Some(&seen(EXE, "", true)), EXE), Own::Theirs);
+            let other = "AtollTest at logon-S-1-5-21-1-2-3-1001";
+            assert_eq!(own_task("Atoll", other, Some(&seen(EXE, "", true)), EXE), Own::Theirs);
+            assert_eq!(own_task("Atoll", "Atoll", Some(&seen(EXE, "", true)), EXE), Own::Theirs);
+            assert_eq!(own_task("Atoll", "Atoll at logon-", Some(&seen(EXE, "", true)), EXE), Own::Theirs);
         }
 
         // Nothing there: nothing to take away, and no error.
         #[test] fn no_task_at_all_is_nothing_to_do() {
-            assert_eq!(own_task("Wakuwaku", TASK, None, EXE), Own::Missing);
+            assert_eq!(own_task("Atoll", TASK, None, EXE), Own::Missing);
         }
 
         // Without a program of her own (run from the source tree) no task is
         // hers to delete: an empty path would match anything Windows calls the
         // same, and that is everyone's.
         #[test] fn without_a_program_of_her_own_nothing_is_deleted() {
-            assert_eq!(own_task("Wakuwaku", TASK, Some(&seen("", "", true)), ""), Own::Theirs);
+            assert_eq!(own_task("Atoll", TASK, Some(&seen("", "", true)), ""), Own::Theirs);
         }
     }
 
-    // #27 P0：旧发行名 Wakuwaku 的 Run 项怎么处理。
+    // 3.0.0 单层迁移：旧发行名 FISH Dock 的 Run 项怎么处理。
     #[cfg(test)]
     mod legacy_tests {
         use super::{legacy_fix, Legacy};
 
-        const EXE: &str = r"C:\Users\me\AppData\Local\Programs\FISH Dock\FISH-Dock.exe";
+        const EXE: &str = r"C:\Users\me\AppData\Local\Programs\Atoll\Atoll.exe";
 
         // ① 旧项指向本安装目录里的这个程序：搬到新名下。
         #[test] fn an_old_name_pointing_at_this_program_is_moved() {
-            let was = format!(r#""{EXE}" --wakuwaku-at-login run"#);
+            let was = format!(r#""{EXE}" --atoll-at-login run"#);
             assert_eq!(legacy_fix(Some(&was), None, EXE), Legacy::Move(was.clone()));
             // 旧版本写的裸路径（没有开关）也算本程序。
             let bare = format!(r#""{EXE}""#);
             assert_eq!(legacy_fix(Some(&bare), None, EXE), Legacy::Move(bare));
             // 大小写、斜杠不同，同一个程序。
-            let written = r"c:/users/ME/appdata/local/programs/fish dock/fish-dock.EXE --wakuwaku-at-login run";
+            let written = r"c:/users/ME/appdata/local/programs/atoll/atoll.EXE --atoll-at-login run";
             assert!(matches!(legacy_fix(Some(written), None, EXE), Legacy::Move(_)));
         }
 
-        // ② 旧项指向别的程序（真的 Wakuwaku）：原样保留，只提示。
+        // ② 旧项指向别的程序：原样保留，只提示。
         #[test] fn an_old_name_pointing_elsewhere_is_left_alone() {
-            let theirs = r#""D:\Tools\Wakuwaku\wakuwaku.exe" --wakuwaku-at-login run"#;
+            let theirs = r#""D:\Tools\Other\other.exe" --atoll-at-login run"#;
             assert_eq!(legacy_fix(Some(theirs), None, EXE), Legacy::Theirs(theirs.to_string()));
             assert_eq!(legacy_fix(Some(r#""C:\Windows\notepad.exe""#), None, EXE), Legacy::Theirs(r#""C:\Windows\notepad.exe""#.to_string()));
         }
 
         // 没有旧项，或新名已经有值：什么都不动（绝不覆盖用户现在的设置）。
         #[test] fn no_old_name_or_a_value_already_there_changes_nothing() {
-            let was = format!(r#""{EXE}" --wakuwaku-at-login run"#);
+            let was = format!(r#""{EXE}" --atoll-at-login run"#);
             assert_eq!(legacy_fix(None, None, EXE), Legacy::Nothing);
             assert_eq!(legacy_fix(Some(&was), Some("something the person set"), EXE), Legacy::Nothing);
         }
@@ -3090,10 +3089,9 @@ mod login {
     // Task Manager's Startup apps: those turned off there, by name, their
     // first byte odd (03; turned on again, 02).
     const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-    const NAME: &str = "FISH Dock";
-    // 旧发行名（#27 P0）：1.x 的 Run 值与登录任务都叫这个。留着识别与迁移，
-    // 卸载时也按它认自己写过的那条任务。
-    const LEGACY_NAME: &str = "Wakuwaku";
+    const NAME: &str = "Atoll";
+    // 单层旧发行名：2.x 的 Run 值与登录任务叫 FISH Dock，留着识别与迁移。
+    const LEGACY_NAME: &str = "FISH Dock";
 
     fn value(name: &str) -> Option<String> {
         RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN, KEY_READ).and_then(|k| k.get_value::<String, _>(name)).ok()
@@ -3262,7 +3260,7 @@ mod login {
         let exe = launch_command();
         let mut said = Vec::new();
         // Both names: a 1.x installation's task is `Wakuwaku at logon-<SID>`,
-        // 2.0.0's is `FISH Dock at logon-<SID>`; only this program's go.
+        // 2.0.0's is `Atoll at logon-<SID>`; only this program's go.
         for name in [NAME, LEGACY_NAME] {
             let (task, _) = task_of(name)?;
             let seen = logon::xml(&task)?.map(|xml| logon::seen(&xml));
@@ -3417,42 +3415,48 @@ mod tests {
 
     #[test]
     fn agy_hooks_install_status_and_uninstall() {
-        let program = r"D:\pet\wakuwaku.exe";
+        let program = r"D:\pet\Atoll.exe";
         let theirs = json!({ "my-linter-hook": { "PostToolUse": [{ "matcher": "run_command", "hooks": [{ "command": "./lint.sh" }] }] } });
         assert_eq!(agy_status_of(&theirs, Some(program)), "missing");
         let with = agy_install(&theirs, program);
         assert_eq!(agy_status_of(&with, Some(program)), "ok");
-        assert_eq!(with["wakuwaku"]["Stop"][0]["command"], r"D:\pet\wakuwaku.exe --fish-dock-agy-hook Stop");
-        assert_eq!(with["wakuwaku"]["PostToolUse"][0]["matcher"], "");
+        assert_eq!(with["atoll"]["Stop"][0]["command"], r"D:\pet\Atoll.exe --atoll-agy-hook Stop");
+        assert_eq!(with["atoll"]["PostToolUse"][0]["matcher"], "");
         // Theirs kept, ours alone taken out.
         assert_eq!(with["my-linter-hook"], theirs["my-linter-hook"]);
         assert_eq!(agy_uninstall(&with), theirs);
-        assert_eq!(agy_status_of(&with, Some(r"E:\elsewhere\wakuwaku.exe")), "stale");
+        assert_eq!(agy_status_of(&with, Some(r"E:\elsewhere\Atoll.exe")), "stale");
         assert_eq!(agy_status_of(&with, None), "stale");
         let mut off = with.clone();
-        off["wakuwaku"]["enabled"] = json!(false);
+        off["atoll"]["enabled"] = json!(false);
         assert_eq!(agy_status_of(&off, Some(program)), "off");
-        off["wakuwaku"]["enabled"] = json!(true);
+        off["atoll"]["enabled"] = json!(true);
         assert_eq!(agy_status_of(&off, Some(program)), "ok");
+        // 旧版 wakuwaku 块按 stale 识别并在重新安装时自动清掉
+        let old = json!({ "wakuwaku": { "Stop": [] }, "my-linter-hook": theirs["my-linter-hook"] });
+        assert_eq!(agy_status_of(&old, Some(program)), "stale");
+        let migrated = agy_install(&old, program);
+        assert!(migrated.get("wakuwaku").is_none());
+        assert_eq!(agy_status_of(&migrated, Some(program)), "ok");
     }
 
     // agy 岛上审批与提问（PreToolUse）：装上全部五个事件（PreToolUse matcher ""，
     // 超时 300 s 给用户审批留够时间）；缺少 PreToolUse 的旧配置按 stale 提示修复。
     #[test]
     fn agy_hooks_include_pre_tool_use() {
-        let program = r"D:\pet\wakuwaku.exe";
+        let program = r"D:\pet\Atoll.exe";
         let with = agy_install(&json!({}), program);
-        let events: Vec<&str> = with["wakuwaku"].as_object().unwrap().keys().map(String::as_str).collect();
+        let events: Vec<&str> = with["atoll"].as_object().unwrap().keys().map(String::as_str).collect();
         assert_eq!(events.len(), 5, "{events:?}");
         for name in ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"] {
             assert!(events.contains(&name), "{name}");
         }
-        assert_eq!(with["wakuwaku"]["PreToolUse"][0]["matcher"], "");
-        assert_eq!(with["wakuwaku"]["PreToolUse"][0]["hooks"][0]["timeout"], AGY_PROMPT_TIMEOUT);
-        assert_eq!(with["wakuwaku"]["PreToolUse"][0]["hooks"][0]["command"], r"D:\pet\wakuwaku.exe --fish-dock-agy-hook PreToolUse");
+        assert_eq!(with["atoll"]["PreToolUse"][0]["matcher"], "");
+        assert_eq!(with["atoll"]["PreToolUse"][0]["hooks"][0]["timeout"], AGY_PROMPT_TIMEOUT);
+        assert_eq!(with["atoll"]["PreToolUse"][0]["hooks"][0]["command"], r"D:\pet\Atoll.exe --atoll-agy-hook PreToolUse");
         assert_eq!(agy_status_of(&with, Some(program)), "ok");
         let mut legacy = with.clone();
-        legacy["wakuwaku"].as_object_mut().unwrap().remove("PreToolUse");
+        legacy["atoll"].as_object_mut().unwrap().remove("PreToolUse");
         assert_eq!(agy_status_of(&legacy, Some(program)), "stale");
     }
 
@@ -3478,7 +3482,7 @@ mod tests {
         // Changing the process's environment: only here, and put back.
         let was = (std::env::var_os("OPENCODE_CONFIG_DIR"), std::env::var_os("XDG_CONFIG_HOME"));
         std::env::set_var("OPENCODE_CONFIG_DIR", "Z:\\oc-config");
-        assert_eq!(opencode_plugin_file(), PathBuf::from("Z:\\oc-config").join("plugins").join("fish-dock.js"));
+        assert_eq!(opencode_plugin_file(), PathBuf::from("Z:\\oc-config").join("plugins").join("atoll.js"));
         std::env::remove_var("OPENCODE_CONFIG_DIR");
         std::env::set_var("XDG_CONFIG_HOME", "Z:\\xdg");
         assert_eq!(opencode_dir(), PathBuf::from("Z:\\xdg").join("opencode"));
@@ -3493,16 +3497,14 @@ mod tests {
 
     #[test]
     fn the_omp_extension_is_written_for_this_copy() {
-        let exe = r#"C:\Program Files\Wakuwaku\it's "her".exe"#;
-        let text = omp_extension(47312, exe, r"C:\waku\omp\data");
-        // 占位符双写（#t16）：新名与旧名都要出现在写出来的文件里，且两套都被填上。
-        assert!(text.contains(r#"const PORT = Number(choose("47312", "47312")) || 47213"#), "the port filled in, in both spellings");
+        let exe = r#"C:\Program Files\Atoll\it's "her".exe"#;
+        let text = omp_extension(47312, exe, r"C:\atoll\omp\data");
+        assert!(text.contains(r#"const PORT = Number(filled("47312")) || 47213"#), "the port filled in");
         let exe_js = json!(exe).to_string();
-        assert!(text.contains(&format!("const EXE = choose({exe_js}, {exe_js})")), "the exe as a JS string, in both spellings");
-        assert!(text.contains(r#"const DATA = choose("C:\\waku\\omp\\data", "C:\\waku\\omp\\data")"#));
-        assert!(!text.contains("__FISH_DOCK_") && !text.contains("__WAKUWAKU_"), "nothing left to fill in, new name or old");
-        assert!(omp_extension(47213, "", "").contains(r#"const DATA = choose("", "")"#));
-        // Every agent folder has it as this copy writes it, or not.
+        assert!(text.contains(&format!("const EXE = filled({exe_js})")), "the exe as a JS string");
+        assert!(text.contains(r#"const DATA = filled("C:\\atoll\\omp\\data")"#));
+        assert!(!text.contains("__ATOLL_") && !text.contains("__WAKUWAKU_"), "nothing left to fill in");
+        assert!(omp_extension(47213, "", "").contains(r#"const DATA = filled("")"#));
         let (ours, old) = (Some(text.clone()), Some(omp_extension(47213, exe, "")));
         assert_eq!(omp_status_of(&[None, None], &text), "missing");
         assert_eq!(omp_status_of(&[ours.clone()], &text), "ok");
@@ -3563,7 +3565,7 @@ mod tests {
         assert_eq!(with["hooks"]["events"]["Stop"][0], theirs["hooks"]["events"]["Stop"][0]);
         assert_eq!(
             with["hooks"]["events"]["Stop"][1],
-            json!({ "matcher": "*", "hooks": [{ "type": "process", "command": exe, "args": ["--fish-dock-zcode-hook", "Stop"], "timeoutMs": 10000 }] })
+            json!({ "matcher": "*", "hooks": [{ "type": "process", "command": exe, "args": ["--atoll-zcode-hook", "Stop"], "timeoutMs": 10000 }] })
         );
         assert_eq!(with["hooks"]["events"]["PermissionRequest"][0]["hooks"][0]["timeoutMs"], 600_000);
         assert_eq!(with["hooks"]["events"].as_object().unwrap().len(), 7);
@@ -3620,12 +3622,12 @@ mod tests {
         assert_eq!(with["hooks"]["PreToolUse"][0], theirs["hooks"]["PreToolUse"][0]);
         assert_eq!(
             with["hooks"]["PreToolUse"][1],
-            json!({ "command": r#""C:\Program Files\Wakuwaku\wakuwaku.exe" --fish-dock-reasonix-hook PreToolUse"#, "timeout": 5000, "description": REASONIX_DESCRIPTION })
+            json!({ "command": r#""C:\Program Files\Wakuwaku\wakuwaku.exe" --atoll-reasonix-hook PreToolUse"#, "timeout": 5000, "description": REASONIX_DESCRIPTION })
         );
         assert_eq!(with["hooks"]["PreCompact"], theirs["hooks"]["PreCompact"]);
         assert_eq!(with["hooks"].as_object().unwrap().len(), REASONIX_EVENTS.len() + 1);
         for event in REASONIX_EVENTS {
-            assert!(with["hooks"][event].as_array().unwrap().iter().any(|h| h["command"].as_str().unwrap().ends_with(&format!("--fish-dock-reasonix-hook {event}"))), "{event}");
+            assert!(with["hooks"][event].as_array().unwrap().iter().any(|h| h["command"].as_str().unwrap().ends_with(&format!("--atoll-reasonix-hook {event}"))), "{event}");
         }
         // Installing twice replaces, never doubles; removing gives theirs back.
         let again = reasonix_install(&with, exe).unwrap();
@@ -3657,8 +3659,8 @@ mod tests {
     fn reasonix_commands_for_cmd() {
         if cfg!(windows) {
             // In double quotes, as cmd /d /s /c "<command>" takes it whole.
-            assert_eq!(reasonix_command(r"D:\pet\wakuwaku.exe", "Stop").as_deref(), Some(r#""D:\pet\wakuwaku.exe" --fish-dock-reasonix-hook Stop"#));
-            assert_eq!(reasonix_command(r"C:\Program Files (x86)\W\wakuwaku.exe", "Stop").as_deref(), Some(r#""C:\Program Files (x86)\W\wakuwaku.exe" --fish-dock-reasonix-hook Stop"#));
+            assert_eq!(reasonix_command(r"D:\pet\wakuwaku.exe", "Stop").as_deref(), Some(r#""D:\pet\wakuwaku.exe" --atoll-reasonix-hook Stop"#));
+            assert_eq!(reasonix_command(r"C:\Program Files (x86)\W\wakuwaku.exe", "Stop").as_deref(), Some(r#""C:\Program Files (x86)\W\wakuwaku.exe" --atoll-reasonix-hook Stop"#));
             // What would send it to Git Bash, or that cmd reads as its own: none.
             for odd in [r"C:\Users\O'Brien\w.exe", r"C:\$w\w.exe", r"C:\a`b\w.exe", r"C:\100%\w.exe", r"C:\hi!\w.exe", r#"C:\"\w.exe"#] {
                 assert_eq!(reasonix_command(odd, "Stop"), None, "{odd}");
@@ -3666,7 +3668,7 @@ mod tests {
             }
             assert_eq!(super::error_kind(&format!(r"C:\100%\w.exe: {REASONIX_NO_NAME}")), "pathChars");
         } else {
-            assert_eq!(reasonix_command("/opt/it's/wakuwaku", "Stop").as_deref(), Some(r"'/opt/it'\''s/wakuwaku' --fish-dock-reasonix-hook Stop"));
+            assert_eq!(reasonix_command("/opt/it's/wakuwaku", "Stop").as_deref(), Some(r"'/opt/it'\''s/wakuwaku' --atoll-reasonix-hook Stop"));
         }
         assert_eq!(reasonix_command("", "Stop"), None);
         assert_eq!(super::error_kind(&format!("x: {REASONIX_OLD}")), "old");
@@ -3787,7 +3789,7 @@ mod tests {
         let theirs = "# Your patch layer\n- id: ui-chat\n  name: \"@deepseek-ai/dsh-client-ui-chat\"\n  config:\n    transcriptView: standard\n";
         let with = dsh_install(Some(theirs), 47213).unwrap();
         assert!(with.starts_with(theirs), "{with}");
-        assert!(with.contains("\n- insert:\n    - id: fish-dock-plugin\n      name: './fish-dock/fish-dock.js'\n      config:\n        port: 47213\n# fish-dock end\n"), "{with}");
+        assert!(with.contains("\n- insert:\n    - id: atoll-plugin\n      name: './atoll/atoll.js'\n      config:\n        port: 47213\n# atoll end\n"), "{with}");
         assert_eq!(dsh_strip(&with).1, DshRows::Plugin { name: DSH_ROW_NAME.into(), port: Some(47213) });
         // Installing twice replaces, never doubles; removing gives theirs back.
         let again = dsh_install(Some(&with), 47299).unwrap();
@@ -3800,16 +3802,16 @@ mod tests {
         assert_eq!(dsh_uninstall(&alone), None);
         let empty = "# comments\n[]\n";
         let filled = dsh_install(Some(empty), 47213).unwrap();
-        assert!(filled.starts_with("# comments\n# fish-dock begin") && !filled.contains("[]"), "{filled}");
+        assert!(filled.starts_with("# comments\n# atoll begin") && !filled.contains("[]"), "{filled}");
         assert_eq!(dsh_uninstall(&filled).as_deref(), Some(empty));
         // A list written as [ … ] is not added to.
         assert_eq!(super::error_kind(&dsh_install(Some("[ { id: x, disabled: true } ]\n"), 47213).unwrap_err()), "flowList");
 
-        // The old rows, as 0.3.2 wrote them (zhoupengjie/Wakuwaku#61): the
+        // The old rows, as 2.x FISH Dock wrote them: the
         // bridge, read as such; installing puts the plugin in their place.
-        let old = "# wakuwaku begin: Wakuwaku follows DeepSeek Harness through its Claude Code hook bridge (remove it from her settings)\n\
-                   - insert:\n    - id: wakuwaku\n      name: '@deepseek-ai/dsh-hooks-claude-code'\n      config:\n        configPath: 'D:\\wakuaku\\wakuwaku-data\\dsh-hooks.json'\n# wakuwaku end\n";
-        assert_eq!(dsh_strip(old).1, DshRows::Bridge { config_path: r"D:\wakuaku\wakuwaku-data\dsh-hooks.json".into() });
+        let old = "# fish-dock begin: FISH Dock follows DeepSeek Harness through its Claude Code hook bridge (remove it from her settings)\n\
+                   - insert:\n    - id: fish-dock\n      name: '@deepseek-ai/dsh-hooks-claude-code'\n      config:\n        configPath: 'D:\\atoll\\atoll-data\\dsh-hooks.json'\n# fish-dock end\n";
+        assert_eq!(dsh_strip(old).1, DshRows::Bridge { config_path: r"D:\atoll\atoll-data\dsh-hooks.json".into() });
         assert_eq!(dsh_status_of(&format!("{theirs}{old}"), true, 47213), ("stale", "bridge"));
         let moved = dsh_install(Some(&format!("{theirs}{old}")), 47213).unwrap();
         assert_eq!(moved, with);
@@ -3819,28 +3821,28 @@ mod tests {
         assert_eq!(dsh_status_of(theirs, true, 47213), ("missing", ""));
         assert_eq!(dsh_status_of(&with, true, 47213), ("ok", ""));
         assert_eq!(dsh_status_of(&with, true, 47299), ("stale", "row"));
-        assert_eq!(dsh_status_of(&with.replace("./fish-dock/fish-dock.js", "D:/elsewhere/fish-dock.js"), true, 47213), ("stale", "row"));
+        assert_eq!(dsh_status_of(&with.replace("./atoll/atoll.js", "D:/elsewhere/atoll.js"), true, 47213), ("stale", "row"));
         assert_eq!(dsh_status_of(&with, false, 47213), ("stale", "files"));
         // Quoted otherwise, or not at all: the same.
-        assert_eq!(dsh_status_of(&with.replace("'./fish-dock/fish-dock.js'", "\"./fish-dock/fish-dock.js\""), true, 47213), ("ok", ""));
-        assert_eq!(dsh_status_of(&with.replace("'./fish-dock/fish-dock.js'", "./fish-dock/fish-dock.js"), true, 47213), ("ok", ""));
+        assert_eq!(dsh_status_of(&with.replace("'./atoll/atoll.js'", "\"./atoll/atoll.js\""), true, 47213), ("ok", ""));
+        assert_eq!(dsh_status_of(&with.replace("'./atoll/atoll.js'", "./atoll/atoll.js"), true, 47213), ("ok", ""));
     }
 
     #[test]
     fn dsh_bridge_rows_and_hooks_the_other_way() {
-        let hooks = r"C:\Users\Me\wakuwaku-data\dsh-hooks.json";
+        let hooks = r"C:\Users\Me\atoll-data\dsh-hooks.json";
         let theirs = "# Your patch layer\n- id: ui-chat\n  name: \"@deepseek-ai/dsh-client-ui-chat\"\n";
         // The rows as 0.3.2 wrote them, word for word (the issue's file).
         let with = dsh_install_bridge(Some(theirs), hooks).unwrap();
         assert_eq!(
             with,
-            format!("{theirs}# fish-dock begin: FISH Dock follows DeepSeek Harness through its Claude Code hook bridge (remove it from her settings)\n- insert:\n    - id: fish-dock\n      name: '@deepseek-ai/dsh-hooks-claude-code'\n      config:\n        configPath: '{hooks}'\n# fish-dock end\n")
+            format!("{theirs}# atoll begin: Atoll follows DeepSeek Harness through its Claude Code hook bridge (remove it from her settings)\n- insert:\n    - id: atoll\n      name: '@deepseek-ai/dsh-hooks-claude-code'\n      config:\n        configPath: '{hooks}'\n# atoll end\n")
         );
         assert_eq!(dsh_strip(&with).1, DshRows::Bridge { config_path: hooks.into() });
         // Switching: the plugin's rows in place of the bridge's, and back; theirs kept.
         // Each way's row an id of its own, so DSH running lets the one go and loads the other.
         let plugin = dsh_install(Some(&with), 47213).unwrap();
-        assert!(plugin.contains("- id: fish-dock-plugin\n") && !plugin.contains("- id: wakuwaku\n"), "{plugin}");
+        assert!(plugin.contains("- id: atoll-plugin\n") && !plugin.contains("- id: wakuwaku\n"), "{plugin}");
         assert_eq!(dsh_install_bridge(Some(&plugin), hooks).unwrap(), with);
         assert_eq!(dsh_uninstall(&with).as_deref(), Some(theirs));
         // A quote in the path.
@@ -3853,9 +3855,9 @@ mod tests {
         let exe = r"C:\Program Files\Wakuwaku\wakuwaku.exe";
         let want = dsh_hooks(exe);
         let stop = &want["hooks"]["Stop"][0]["hooks"][0];
-        assert_eq!(stop["command"], r"& 'C:\Program Files\Wakuwaku\wakuwaku.exe' --fish-dock-dsh-hook Stop | Out-Null");
+        assert_eq!(stop["command"], r"& 'C:\Program Files\Wakuwaku\wakuwaku.exe' --atoll-dsh-hook Stop | Out-Null");
         assert_eq!((stop["type"].as_str(), stop["timeout"].as_u64()), (Some("command"), Some(DSH_TIMEOUT)));
-        assert_eq!(dsh_command(r"D:\pet\wakuwaku.exe", "PostToolUse"), r"D:\pet\wakuwaku.exe --fish-dock-dsh-hook PostToolUse | Out-Null");
+        assert_eq!(dsh_command(r"D:\pet\wakuwaku.exe", "PostToolUse"), r"D:\pet\wakuwaku.exe --atoll-dsh-hook PostToolUse | Out-Null");
         assert_eq!(want["hooks"]["PostToolUse"][0]["matcher"], DSH_POST_TOOLS);
         assert_eq!(want["hooks"]["PreToolUse"][0]["matcher"], "ask_user_question");
         assert_eq!(want["hooks"].as_object().unwrap().len(), 5);
@@ -3919,7 +3921,7 @@ mod tests {
         let package: Value = serde_json::from_str(DSH_PACKAGE).unwrap();
         assert_eq!((package["type"].as_str(), package["main"].as_str()), (Some("module"), Some(DSH_PLUGIN_FILE)));
         assert!(package.get("engines").is_none() && package.get("peerDependencies").is_none() && package.get("dependencies").is_none());
-        assert!(DSH_PLUGIN.starts_with("// fish-dock-dsh-plugin"));
+        assert!(DSH_PLUGIN.starts_with("// atoll-dsh-plugin"));
         assert!(dsh_plugin_version() >= 1);
         // Node's own modules alone.
         for line in DSH_PLUGIN.lines().filter(|l| l.starts_with("import ")) {
@@ -3998,25 +4000,25 @@ mod tests {
     #[test]
     fn a_dsh_row_turned_off() {
         // As DSH's plugin settings turn a row off, in a profile's own patch file.
-        let off = "# Your patch layer\n- id: ui-chat\n  name: \"@deepseek-ai/dsh-client-ui-chat\"\n- id: wakuwaku\n  disabled: true\n";
-        assert!(row_disabled(off, "wakuwaku"));
-        assert!(row_disabled("- disabled: true\n  id: 'wakuwaku'\n- id: other\n", "wakuwaku"));
-        assert!(!row_disabled("- id: wakuwaku\n  disabled: false\n", "wakuwaku"));
-        assert!(!row_disabled("- id: other\n  disabled: true\n- id: wakuwaku\n", "wakuwaku"));
+        let off = "# Your patch layer\n- id: ui-chat\n  name: \"@deepseek-ai/dsh-client-ui-chat\"\n- id: atoll\n  disabled: true\n";
+        assert!(row_disabled(off, "atoll"));
+        assert!(row_disabled("- disabled: true\n  id: 'atoll'\n- id: other\n", "atoll"));
+        assert!(!row_disabled("- id: atoll\n  disabled: false\n", "atoll"));
+        assert!(!row_disabled("- id: other\n  disabled: true\n- id: atoll\n", "atoll"));
         // One inside another's insert is not a row of this list.
-        assert!(!row_disabled("- insert:\n    - id: wakuwaku\n      disabled: true\n", "wakuwaku"));
+        assert!(!row_disabled("- insert:\n    - id: atoll\n      disabled: true\n", "atoll"));
         // In the home patch file, after our rows (dsh_turned_off reads it past them).
         let ours = dsh_install(None, 47213).unwrap();
-        let home = format!("{ours}- id: fish-dock-plugin\n  disabled: true\n");
+        let home = format!("{ours}- id: atoll-plugin\n  disabled: true\n");
         assert!(row_disabled(&dsh_strip(&home).0, DSH_PLUGIN_ID));
         assert!(!row_disabled(&dsh_strip(&ours).0, DSH_PLUGIN_ID));
         // Repair takes a row that only turns ours off away (either way's); the person's rows stay.
         let theirs = "# mine\n- id: ui-chat\n  config:\n    transcriptView: standard\n";
         assert_eq!(dsh_install(Some(&home), 47213).unwrap(), ours);
         assert_eq!(dsh_install(Some(&format!("{theirs}{home}")), 47213).unwrap(), format!("{theirs}{ours}"));
-        assert_eq!(dsh_install(Some(&format!("{ours}- id: wakuwaku\n  disabled: true\n")), 47213).unwrap(), ours);
+        assert_eq!(dsh_install(Some(&format!("{ours}- id: fish-dock\n  disabled: true\n")), 47213).unwrap(), ours);
         // One that says more is the person's: kept.
-        let more = "- id: wakuwaku-plugin\n  disabled: true\n  config:\n    port: 1\n";
+        let more = "- id: fish-dock-plugin\n  disabled: true\n  config:\n    port: 1\n";
         assert!(dsh_install(Some(&format!("{theirs}{more}")), 47213).unwrap().contains(more));
     }
 
@@ -4054,9 +4056,9 @@ mod tests {
         assert!(!is_bare(r"C:\Program Files (x86)\w.exe"));
         assert!(!is_bare(r"C:\a&b\w.exe"));
         assert_eq!(agy_program(r"D:\pet\wakuwaku.exe").as_deref(), Some(r"D:\pet\wakuwaku.exe"));
-        assert_eq!(agy_program(r"H:\FISH Dock\FISH-Dock.exe").as_deref(), Some(r#"call "H:\FISH Dock\FISH-Dock.exe""#));
-        assert_eq!(agy_program(r"Z:\Program Files (x86)\FISH Dock\FISH-Dock.exe").as_deref(), Some(r#"call "Z:\Program Files (x86)\FISH Dock\FISH-Dock.exe""#));
-        assert_eq!(agy_program(r"Z:\bad%dir\FISH-Dock.exe"), None);
+        assert_eq!(agy_program(r"H:\Atoll App\Atoll.exe").as_deref(), Some(r#"call "H:\Atoll App\Atoll.exe""#));
+        assert_eq!(agy_program(r"Z:\Program Files (x86)\Atoll\Atoll.exe").as_deref(), Some(r#"call "Z:\Program Files (x86)\Atoll\Atoll.exe""#));
+        assert_eq!(agy_program(r"Z:\bad%dir\Atoll.exe"), None);
         assert_eq!(super::error_kind(&format!("x: {AGY_NO_NAME} (a space)")), "path");
     }
 
@@ -4101,7 +4103,7 @@ mod tests {
     #[test]
     fn codex_hooks_install_status_and_uninstall() {
         let cmd = codex_command(r"D:\pet\wakuwaku.exe");
-        assert_eq!(cmd, r"D:\pet\wakuwaku.exe --fish-dock-codex-hook");
+        assert_eq!(cmd, r"D:\pet\wakuwaku.exe --atoll-codex-hook");
         let mine = json!({ "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "notify-me" }] }] }, "other": 1 });
         assert_eq!(codex_status_of(&mine, &cmd, true), "missing");
 
@@ -4189,30 +4191,26 @@ mod tests {
 
     // #t18 迁移：用户机器上现存的 hooks 写的还是旧开关。它们必须
     // ①被认成「我们这一条」（否则去重认不出自己，会再插一条新的），
-    // ②装一次就被改写成新名，③卸载时三种写法（新名、--wakuwaku-*、更早的
+    // ②装一次就被改写成新名，③卸载时三种写法（新名、--atoll-*、更早的
     // --claude-pets-ensure-running）一起清得掉。
     #[test]
     fn old_flag_hooks_are_ours_are_migrated_and_removed_in_every_spelling() {
-        let exe = r"D:\pet\wakuwaku.exe";
+        let exe = r"D:\pet\Atoll.exe";
         let now = codex_command(exe);
-        let older = format!("{exe} --wakuwaku-codex-hook");
-        let oldest = format!("{exe} --claude-pets-ensure-running");
+        let older = format!("{exe} --fish-dock-codex-hook");
+        let oldest = format!("{exe} --fish-dock-ensure-running");
         let with = json!({"hooks":{
             "SessionEnd":[{"hooks":[{"type":"command","command":older,"timeout":3}]}],
             "Stop":[{"hooks":[{"type":"command","command":oldest,"timeout":3}]}],
         }});
         assert_eq!(codex_ours(&with).len(), 2, "旧开关的两条都要认成自己的");
         assert_eq!(codex_status_of(&with, &now, true), "stale", "是我们的、但名字是旧的");
-        // ② 装一次：旧写法从配置里消失，换成新名。
         let after = codex_install(&with, &now, "w", true);
         let text = after.to_string();
-        assert!(!text.contains("--wakuwaku-codex-hook"), "旧开关要被换掉：{text}");
-        assert!(!text.contains("--claude-pets-ensure-running"), "更早的开关同样要被换掉：{text}");
-        // 写出的每一条命令都必须是新开关（比的是解析出来的值，不比 JSON 转义后的串）。
+        assert!(!text.contains("--fish-dock-codex-hook"), "旧开关要被换掉：{text}");
+        assert!(!text.contains("--fish-dock-ensure-running"), "旧开关同样要被换掉：{text}");
         assert!(codex_ours(&after).iter().all(|(_, _, hook)| hook["command"].as_str() == Some(now.as_str())), "写出的必须是新开关：{text}");
-        // ③ 去重同口径：迁移后的条数 = 从空配置装一次的条数，改名不会多插一条。
         assert_eq!(codex_ours(&after).len(), codex_ours(&codex_install(&json!({}), &now, "w", true)).len(), "改名不该让条目翻倍");
-        // ④ 卸载：新写的与仍带旧名的都清干净。
         assert!(codex_ours(&uninstall(&after)).is_empty(), "卸载后不许留我们自己的条目");
         assert!(codex_ours(&uninstall(&with)).is_empty(), "仍写着旧开关的条目也要被卸载删掉");
     }
@@ -4220,7 +4218,7 @@ mod tests {
     // Codex's own hashes of these hooks (the ones its trust keeps).
     #[test]
     fn codex_hashes_a_hook_as_codex_does() {
-        let cmd = codex_command(r"D:\pet\wakuwaku.exe");
+        let cmd = codex_command(r"D:\pet\Atoll.exe");
         let hook = |more: Value| {
             let mut h = json!({ "type": "command", "command": cmd, "timeout": 10 });
             for (k, v) in more.as_object().unwrap() {
@@ -4229,22 +4227,15 @@ mod tests {
             h
         };
         let none = json!({});
-        // 这条钉的是「我们算出的哈希 = Codex 对同一份 hook 的哈希」。
-        //
-        // 为什么这四个 SHA 在 #t18 变了：hook 里含 `command` 字段，而 #t18 把写出名从
-        // `--wakuwaku-codex-hook` 换成 `--fish-dock-codex-hook` —— 命令串变了，被哈希的
-        // JSON 就变了。变的只有与 `cmd` 有关的那四条；`timeout` / `matcher` 的不变性
-        // （下面两条断言）与名字无关，照旧成立。旧值留着是有意义的：它证明改名前后是
-        // 两份不同的 hook（第一条 assert_ne 就是钉这一点的），别当噪声删。
-        assert_eq!(codex_hook_hash("session_end", &none, &hook(json!({ "timeout": 3 }))), "sha256:a800951c3313e569fac6da099346c26e3cc7b802b9dc55df2610768d3d6bc176");
-        assert_ne!(codex_hook_hash("session_end", &none, &hook(json!({ "timeout": 3 }))), "sha256:16edcbf293c15c5ee4fb0676738d9120abacbe1847b436a5cb228fe4e7eab2a4", "旧命令名（--wakuwaku-codex-hook）的哈希不再是这一份");
+        assert_eq!(codex_hook_hash("session_end", &none, &hook(json!({ "timeout": 3 }))), "sha256:b5b0963ae079a19a7d5d4a26b94cb77f7b3d95e59b6d5c4db4dc4ac27aa44aea");
+        assert_ne!(codex_hook_hash("session_end", &none, &hook(json!({ "timeout": 3 }))), "sha256:a800951c3313e569fac6da099346c26e3cc7b802b9dc55df2610768d3d6bc176", "旧命令名的哈希不再是这一份");
         // As Codex runs it: SessionEnd's timeout 3 at most.
         assert_eq!(codex_hook_hash("session_end", &none, &hook(json!({ "timeout": 10 }))), codex_hook_hash("session_end", &none, &hook(json!({ "timeout": 3 }))));
         let ask = hook(json!({ "timeout": 300, "statusMessage": "等她" }));
-        assert_eq!(codex_hook_hash("permission_request", &none, &ask), "sha256:f2d1f1bbc0f7a1fc6a30a59f765bd9e63ca541b866a51f528c3e170de0d0dc71");
-        assert_eq!(codex_hook_hash("pre_tool_use", &none, &hook(json!({ "async": true }))), "sha256:66f15cac19098dd3df878f14db6bba165e5ddc2d40d5abd7f8c4f03033c964a4");
+        assert_eq!(codex_hook_hash("permission_request", &none, &ask), "sha256:2d9ae4feec938c914cdb8a79d27355b7fd006c1efaa8a8ec75edd8d3c66293bb");
+        assert_eq!(codex_hook_hash("pre_tool_use", &none, &hook(json!({ "async": true }))), "sha256:1c0581b745167c39af911ead1dad6e7b84c825e99dabffcef5d1ac1f078efcbe");
         let question = json!({ "matcher": "^request_user_input$" });
-        assert_eq!(codex_hook_hash("pre_tool_use", &question, &hook(json!({}))), "sha256:2b8f6d4c3b2df6c9a5d7fc0027bef8a1c327260764760bc680587268de16a1aa");
+        assert_eq!(codex_hook_hash("pre_tool_use", &question, &hook(json!({}))), "sha256:9db4006ba75b8bc182142f66c76f1b37ffac9a94e84ad16a9e775fd987727203");
     }
 
     // Trusted as they are, or not (new, changed, moved, off): never the
@@ -4303,10 +4294,10 @@ mod tests {
     #[test]
     fn codex_commands_quote_what_needs_it() {
         if cfg!(windows) {
-            assert_eq!(codex_command(r"C:\Program Files\Waku\wakuwaku.exe"), r"& 'C:\Program Files\Waku\wakuwaku.exe' --fish-dock-codex-hook");
-            assert_eq!(codex_command(r"D:\宠物\it's.exe"), r"& 'D:\宠物\it''s.exe' --fish-dock-codex-hook");
+            assert_eq!(codex_command(r"C:\Program Files\Waku\wakuwaku.exe"), r"& 'C:\Program Files\Waku\wakuwaku.exe' --atoll-codex-hook");
+            assert_eq!(codex_command(r"D:\宠物\it's.exe"), r"& 'D:\宠物\it''s.exe' --atoll-codex-hook");
         } else {
-            assert_eq!(codex_command("/opt/my pets/wakuwaku"), "'/opt/my pets/wakuwaku' --fish-dock-codex-hook");
+            assert_eq!(codex_command("/opt/my pets/wakuwaku"), "'/opt/my pets/wakuwaku' --atoll-codex-hook");
         }
     }
 
@@ -4314,19 +4305,18 @@ mod tests {
     fn start_at_login_moves_with_her() {
         use super::rules::*;
         use crate::logon::TaskSeen;
-        let exe = r"D:\Program Files\Wakuwaku\wakuwaku.exe";
+        let exe = r"D:\Program Files\Atoll\Atoll.exe";
         let ours = run_command(exe);
-        // ① 写进去的必须是新开关（#27 P0）。旧值 --wakuwaku-at-login 只用于「读」。
-        assert_eq!(ours, r#""D:\Program Files\Wakuwaku\wakuwaku.exe" --fish-dock-at-login run"#);
-        assert!(!ours.contains("--wakuwaku-at-login"), "写出的一律是新开关：{ours}");
-        // ② 读的时候旧开关仍要认（迁移兼容）：老机器升级后，Run 值与登录任务里
-        //    还写着 --wakuwaku-at-login，认不出就会被当成「不是她」而丢掉自启动。
-        let older = r#""D:\Program Files\Wakuwaku\wakuwaku.exe" --wakuwaku-at-login run"#;
+        // ① 写进去的必须是新开关（--atoll-at-login）。单层旧值 --fish-dock-at-login 只用于「读」。
+        assert_eq!(ours, r#""D:\Program Files\Atoll\Atoll.exe" --atoll-at-login run"#);
+        assert!(!ours.contains("--fish-dock-at-login"), "写出的一律是新开关：{ours}");
+        // ② 读的时候单层旧开关仍要认（迁移兼容）。
+        let older = r#""D:\Program Files\Atoll\Atoll.exe" --fish-dock-at-login run"#;
         let args_of = |line: &str| line.split(' ').map(String::from).collect::<Vec<_>>();
         assert_eq!(started_by(&args_of(older)), Some("run"), "旧开关的 Run 值仍要认出是「按登录启动」");
-        assert_eq!(started_by(&args_of(&format!("wakuwaku.exe {}", LEGACY_AT_LOGIN_FLAG))), Some("run"));
-        assert_eq!(started_by(&args_of(&format!("wakuwaku.exe {LEGACY_AT_LOGIN_FLAG} task"))), Some("task"), "旧开关的登录任务同样认");
-        assert_eq!(started_by(&args_of(&format!("wakuwaku.exe {AT_LOGIN_FLAG} task"))), Some("task"), "新开关照常认");
+        assert_eq!(started_by(&args_of(&format!("Atoll.exe {}", LEGACY_AT_LOGIN_FLAG))), Some("run"));
+        assert_eq!(started_by(&args_of(&format!("Atoll.exe {LEGACY_AT_LOGIN_FLAG} task"))), Some("task"), "旧开关的登录任务同样认");
+        assert_eq!(started_by(&args_of(&format!("Atoll.exe {AT_LOGIN_FLAG} task"))), Some("task"), "新开关照常认");
         // 旧版本写的那条值指向的正是她：仍算「开」；下一次启动会搬成新写法。
         assert_eq!(login_of(Some(older), false, exe), Login::Mine);
         assert_eq!(run_fix(Some(older), exe, false, |_: &str| true), RunFix::Rewrite("as an older version wrote it"));
@@ -4382,7 +4372,7 @@ mod tests {
         let args = |line: &str| line.split(' ').map(String::from).collect::<Vec<_>>();
         assert_eq!(started_by(&args("wakuwaku.exe")), None);
         assert_eq!(started_by(&args(&format!("wakuwaku.exe {}", &ours[ours.find(" --").unwrap() + 1..]))), Some("run"));
-        assert_eq!(started_by(&args(&format!("wakuwaku.exe {} --wakuwaku-out-of-job", task_args()))), Some("task"));
+        assert_eq!(started_by(&args(&format!("wakuwaku.exe {} --atoll-out-of-job", task_args()))), Some("task"));
         // And what her log says of it.
         assert_eq!(said_by(started_by(&args(&format!("wakuwaku.exe {}", task_args())))), ", by her logon task");
         assert_eq!(said_by(Some(BY_RUN)), ", by the Run value");
@@ -4396,21 +4386,20 @@ mod plugin_key_tests {
     use super::{plugin_key_is_ours, LEGACY_PLUGIN_ID, PLUGIN_ID};
     #[test]
     fn plugin_keys_are_matched_by_identity_not_suffix() {
-        // 本产品：确切键、旧 marketplace 键、以及名字段恰为 fish-dock 的 marketplace 形态。
+        // 本产品：确切键、旧 marketplace 键、以及名字段恰为 atoll 的 marketplace 形态。
         assert!(plugin_key_is_ours(PLUGIN_ID));
         assert!(plugin_key_is_ours(LEGACY_PLUGIN_ID));
-        assert!(plugin_key_is_ours("fish-dock"));
-        assert!(plugin_key_is_ours("fish-dock@FISH-Dock"));
-        assert!(plugin_key_is_ours("fish-dock@fish-dock"));
+        assert!(plugin_key_is_ours("atoll"));
+        assert!(plugin_key_is_ours("atoll@Atoll"));
+        assert!(plugin_key_is_ours("atoll@atoll"));
         // 第三方插件：名字只是带着同样的后缀，或 marketplace 为空，都不算已连接。
         for key in [
-            "my-fish-dock",
-            "acme-fish-dock",
-            "my-fish-dock@tools",
-            "not-fish-dock@fish-dock",
-            "fish-dock@",
-            "@fish-dock",
-            "fish_dock",
+            "my-atoll",
+            "acme-atoll",
+            "my-atoll@tools",
+            "not-atoll@atoll",
+            "atoll@",
+            "@atoll",
             "",
         ] {
             assert!(!plugin_key_is_ours(key), "{key} 不能被当成本产品");

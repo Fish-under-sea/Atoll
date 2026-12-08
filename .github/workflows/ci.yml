@@ -1,4 +1,4 @@
-# FISH Dock · CI（2.3.4，上游 v0.4.3 b32e9352 的等价实现）
+# Atoll · CI
 #
 # Windows runner 上跑：Rust 单测、Node 页面/SDK 测试、README 引用与版本一致性检查。
 # 任一失败即阻断（本 job 失败即红），不做「继续但不报告」。不放任何令牌或发布凭据：

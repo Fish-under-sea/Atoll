@@ -3,7 +3,7 @@
 // the bottom, or the island at the top) and the desktop's (desk.html) run in
 // frames (preview/page.html, play mode), each where its window would be on a
 // 1600 x 900 screen over the wallpaper, scaled to fit. This page plays the
-// Rust side for both (window.WakuHost): it holds the world (fake-tauri.js,
+// Rust side for both (window.AtollHost): it holds the world (fake-tauri.js,
 // as a host page), answers what they ask first, sends them what main would,
 // and stands in for what Windows draws: her own right-click menu (a native
 // menu), the windows' live pictures, the acrylic under the island.
@@ -24,7 +24,7 @@
 // reduced motion; and starts the scene over. As main does, an ending goes
 // back to rest once its hold is up, or once the pointer leaves her home.
 //
-// Served by publish.js dev (window.WAKU_DEV), it follows the repo's files:
+// Served by publish.js dev (window.ATOLL_DEV), it follows the repo's files:
 // a page's stylesheet changed is swapped in its frame, a script or page
 // changed reloads the frames it is in (the world kept, the settings or the
 // layout editing open again), and the playground's own files reload it
@@ -255,7 +255,7 @@
 
   // Her home's window: the island's at the top where it sits (islandPos: a
   // top corner, or the middle), as island.rs puts it (scenes.js
-  // islandWindow, zhoupengjie/Wakuwaku#59); the taskbar's along its edge.
+  // islandWindow, upstream #59); the taskbar's along its edge.
   function homeRect() {
     if (world.home === 'island') return Scenes.islandWindow(Fake.config().islandPos)
     return { top: [0, 0, W, STRIP + ROOM], left: [0, 0, STRIP + SIDE_ROOM, H], right: [W - STRIP - SIDE_ROOM, 0, STRIP + SIDE_ROOM, H] }[world.edge] || [0, H - STRIP - ROOM, W, STRIP + ROOM]
@@ -409,7 +409,7 @@
     })
   }
 
-  // A frame's own events, once its stand-in is up (WakuHost.attach): the
+  // A frame's own events, once its stand-in is up (AtollHost.attach): the
   // pointer routed, presses told back, where a right press was.
   function hook(f, win) {
     f.win = win
@@ -699,7 +699,7 @@
     return { value: false }
   }
 
-  window.WakuHost = {
+  window.AtollHost = {
     attach(label, win) {
       const f = byLabel(label)
       if (f) hook(f, win)
@@ -927,7 +927,7 @@
       ['left', '左'],
       ['right', '右'],
     ],
-    // Where the island sits at the top (islandPos, zhoupengjie/Wakuwaku#59).
+    // Where the island sits at the top (islandPos, upstream #59).
     islandPos: [
       ['left', '左上'],
       ['center', '居中'],
@@ -938,7 +938,7 @@
       ['ring', '流光'],
       ['none', '只留小点'],
     ],
-    // How long it stays (hold, zhoupengjie/Wakuwaku#65): as the settings
+    // How long it stays (hold, upstream #65): as the settings
     // offer it, Custom's seconds in the box under it.
     hold: [
       ['8', '8 秒'],
@@ -1255,7 +1255,7 @@
   // --- Go ----------------------------------------------------------------------------------
   // For checks from outside (a headless browser): what is shown, how often
   // the frames loaded and the stylesheets were swapped.
-  window.WakuPlay = {
+  window.AtollPlay = {
     world,
     scene: () => current,
     loads: () => loads,
@@ -1267,5 +1267,5 @@
   const back = carried()
   if (back) restore(back)
   else applyScene(hashScene() || DEFAULT_SCENE, { overrides: true })
-  if (window.WAKU_DEV) follow()
+  if (window.ATOLL_DEV) follow()
 })()

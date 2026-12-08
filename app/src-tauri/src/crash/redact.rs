@@ -28,7 +28,7 @@ const HOSTS: [&str; 9] = ["github.com", "api.github.com", "gitee.com", "codex-pe
 
 // Folders kept in a path: everyone has them (or they are hers).
 const FOLDERS: [&str; 32] = [
-    "appdata", "local", "locallow", "roaming", "temp", "tmp", "desktop", "documents", "downloads", "pictures", "music", "videos", "onedrive", "windows", "system32", "syswow64", "microsoft", "windowsapps", "programs", ".claude", ".codex", ".cargo", "wakuwaku-data", "webview", "ebwebview", "pets", "plugins", "mail", "crashes", "themes", "wallpaper", "users",
+    "appdata", "local", "locallow", "roaming", "temp", "tmp", "desktop", "documents", "downloads", "pictures", "music", "videos", "onedrive", "windows", "system32", "syswow64", "microsoft", "windowsapps", "programs", ".claude", ".codex", ".cargo", "atoll-data", "webview", "ebwebview", "pets", "plugins", "mail", "crashes", "themes", "wallpaper", "users",
 ];
 
 // The ends of host names taken for one (not "wakuwaku.exe").
@@ -237,7 +237,7 @@ fn is_known_program(exe: &str) -> bool {
 // never a path or the project's name).
 fn is_own_program(exe: &str) -> bool {
     let exe = exe.to_ascii_lowercase();
-    exe.starts_with("wakuwaku") || exe.starts_with("fish-dock") || exe.starts_with("dsh-fish")
+    exe.starts_with("atoll") || exe.starts_with("fish-dock")
 }
 
 // Each URL to its scheme and host (<host> unless hers), its path "/…".
@@ -553,8 +553,8 @@ mod tests {
     fn redactor() -> Redactor {
         Redactor::new(
             &[
-                (r"C:\Users\zhang\AppData\Local\wakuwaku-data".to_string(), "<data>"),
-                (r"C:\Users\zhang\Apps\Wakuwaku".to_string(), "<exe>"),
+                (r"C:\Users\zhang\AppData\Local\atoll-data".to_string(), "<data>"),
+                (r"C:\Users\zhang\Apps\Atoll".to_string(), "<exe>"),
                 (r"C:\Users\zhang".to_string(), "%USERPROFILE%"),
             ],
             &[("zhang".to_string(), "<user>"), ("ZHANG-PC".to_string(), "<pc>"), ("secret-app".to_string(), "<name>")],
@@ -565,10 +565,10 @@ mod tests {
     fn hers_and_theirs() {
         let r = redactor();
         let cases = [
-            (r"up on port 47213, data in C:\Users\zhang\AppData\Local\wakuwaku-data", "up on port 47213, data in <data>"),
+            (r"up on port 47213, data in C:\Users\zhang\AppData\Local\atoll-data", "up on port 47213, data in <data>"),
             (r#"taskbar: tray: Taskmgr.exe tip "CPU 12%⏎内存 40%""#, r#"taskbar: tray: <app> tip "‹…›""#),
             (r#"taskbar: tray: Slack.exe tip "slack""#, r#"taskbar: tray: <app> tip "‹…›""#),
-            ("taskbar: tray: explorer.exe speaks version 4; wakuwaku-test.exe too", "taskbar: tray: explorer.exe speaks version 4; <self> too"),
+            ("taskbar: tray: explorer.exe speaks version 4; atoll-test.exe too", "taskbar: tray: explorer.exe speaks version 4; <self> too"),
             ("taskbar: Windows' pins taken: ‹Everything›, ‹Google Chrome›; hers kept after them: ", "taskbar: Windows' pins taken: ‹…›, ‹…›; hers kept after them: "),
             (r#"taskbar: wallpaper: Some("D:\\Library\\Pictures\\家里.jpg")"#, r#"taskbar: wallpaper: Some("‹…›")"#),
             (r"settings: wallpaper set D:\Library\Pictures\家里.jpg: true", r"settings: wallpaper set D:\…\Pictures\*.jpg: true"),
@@ -579,7 +579,7 @@ mod tests {
             ("update: from https://github.com/zhoupengjie/Wakuwaku/releases", "update: from https://github.com/…"),
             ("relay http://127.0.0.1:47391/report: 503", "relay http://127.0.0.1:47391/…: 503"),
             (r"open C:\Users\zhang\Documents\secret-app\notes.txt", r"open %USERPROFILE%\Documents\…\*.txt"),
-            (r"exe at C:\Users\zhang\Apps\Wakuwaku\wakuwaku.exe", r"exe at <exe>\<self>"),
+            (r"exe at C:\Users\zhang\Apps\Atoll\Atoll.exe", r"exe at <exe>\<self>"),
             ("project secret-app on ZHANG-PC by zhang", "project <name> on <pc> by <user>"),
             ("mail: imap.qq.com said no, 203.0.113.9 refused", "mail: <host> said no, <ip> refused"),
             ("token sk-ant-api03-AbCdEf123456 and xY9aB8cD7eF6gH5iJ4kL3mN2", "token <token> and <token>"),
@@ -593,7 +593,7 @@ mod tests {
             ("settings: wallpaper: next: from pixiewall-3mckjo-3840x2160.jpg; to Slack.lnk", "settings: wallpaper: next: from *.jpg; to *.lnk"),
             ("another app full screen: true, ‹Chrome_WidgetWin_1› (chrome.exe) exstyle 0x8", "another app full screen: true, ‹…› (<app>) exstyle 0x8"),
             (r"panic at src\taskbar.rs:12:5 reading config.json", r"panic at src\taskbar.rs:12:5 reading config.json"),
-            ("frame wakuwaku.exe+0x4c1d20 in v0.2.2", "frame <self>+0x4c1d20 in v0.2.2"),
+            ("frame atoll.exe+0x4c1d20 in v0.2.2", "frame <self>+0x4c1d20 in v0.2.2"),
             ("--renderer-process-limit=1 --disable-features=msWebOOUI", "--renderer-process-limit=1 --disable-features=msWebOOUI"),
             (r"\\fileserver\share\plan.docx opened", r"\\… opened"),
         ];
@@ -618,8 +618,8 @@ mod tests {
     fn hang_frames() {
         let r = redactor();
         let cases = [
-            ("frame=FISH-Dock.exe+0x4c1d", "frame=<self>+0x4c1d"),
-            (r"frame=C:\Users\zhang\src\secret-app\target\release\FISH-Dock.exe+0x4c1d", r"frame=%USERPROFILE%\…"),
+            ("frame=Atoll.exe+0x4c1d", "frame=<self>+0x4c1d"),
+            (r"frame=C:\Users\zhang\src\secret-app\target\release\Atoll.exe+0x4c1d", r"frame=%USERPROFILE%\…"),
             ("frame=zhang.dll+0x1", "frame=<user>.dll+0x1"),
             ("frame=secret-app.dll+0x1", "frame=<name>.dll+0x1"),
         ];
@@ -629,12 +629,12 @@ mod tests {
     }
 
     // By hand, on a real log, to look for what slips through:
-    // WAKUWAKU_REDACT_FILE=<log> WAKUWAKU_REDACT_DATA=<her data folder> cargo test redact_a_file -- --ignored --nocapture
+    // ATOLL_REDACT_FILE=<log> ATOLL_REDACT_DATA=<her data folder> cargo test redact_a_file -- --ignored --nocapture
     #[test]
     #[ignore]
     fn redact_a_file() {
-        let Ok(path) = std::env::var("WAKUWAKU_REDACT_FILE") else { return };
-        let data = std::env::var("WAKUWAKU_REDACT_DATA").unwrap_or_default();
+        let Ok(path) = std::env::var("ATOLL_REDACT_FILE") else { return };
+        let data = std::env::var("ATOLL_REDACT_DATA").unwrap_or_default();
         let r = Redactor::here(std::path::Path::new(&data), &[]);
         for line in std::fs::read_to_string(path).unwrap_or_default().lines() {
             println!("{}", r.text(line.split_once(" [tauri] ").map_or(line, |(_, rest)| rest)));

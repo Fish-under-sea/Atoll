@@ -1,6 +1,6 @@
 {
-  "format": "fish-dock/source-snapshot",
-  "version": "2.3.9",
+  "format": "atoll/source-snapshot",
+  "version": "3.0.0",
   "projects": [
     {
       "path": "app",
@@ -63,13 +63,13 @@
       ],
       "historicalPath": "dsh-our-free-model",
       "status": "Historical attribution only; source snapshot removed from the host repository in 1.1.0",
-      "pluginRepository": "https://github.com/Fish-under-sea/FISH-DOCK-Plugins"
+      "pluginRepository": "https://github.com/Fish-under-sea/Atoll-Plugins"
     }
   ],
   "notes": [
     "Host SDK, runtime, storage, installer and independent-plugin management are published here.",
     "OFM business source and distribution are maintained separately; the old snapshot and staging scripts are removed.",
-    "Selected Wakuwaku v0.3.7–v0.3.9 fixes preserve FISH Dock plugin protocols and storage isolation.",
+    "Selected Wakuwaku v0.3.7–v0.4.3 fixes preserve Atoll plugin protocols and storage isolation.",
     "2.0.3 drops a claim carried since 2.0.1: 5a0fee56 (globalPermissionGrants) was listed as selected but no such code exists here — there is no agy approval subsystem to attach it to, and it is now recorded as excluded under issue #51.",
     "Upstream v0.4.0–v0.4.3 evaluated for 2.3.4 in docs/plans/plan-20261115-upstream-043.md: only e143563e (local-port security) is ported as-is; 0.4.x product-level items (top bar/dock, taskbar embed, any-display home, calendar/now-playing, mail HTML, POST /ask, whole-page TS, CI) are recorded as excluded-until-decided (DEC-2…DEC-9) and are not claimed as selected.",
     "Original author copyright notices are retained. No user credentials or runtime state are published."

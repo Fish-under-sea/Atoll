@@ -1,4 +1,4 @@
-﻿# A reminder for Wakuwaku's island: every so often it asks her to open the
+﻿# A reminder for Atoll's island: every so often it asks her to open the
 # island and say it (a nudge), unless a session needs you just then. Between
 # reminders it shows when the next one comes.
 #

@@ -15,10 +15,10 @@
 //
 // Three ways it runs:
 //   alone         in page.html for the gallery (scenes.js), its own world;
-//   a host page   the playground's own page (window.WAKU_HOST_PAGE): the
+//   a host page   the playground's own page (window.ATOLL_HOST_PAGE): the
 //                 world and what is built from it, nothing of Tauri's;
 //   in its frame  a page in the playground: the playground's world, and
-//                 what is asked goes to the playground first (WakuHost),
+//                 what is asked goes to the playground first (AtollHost),
 //                 which plays the Rust side for all its frames.
 //
 // The clock: alone, Date starts at a fixed moment (Fake.T0, 14:42 on a
@@ -35,11 +35,11 @@
   const PAGES = new URL(IN_REPO ? 'app/src/pet/' : 'pet/', ROOT).href
   const ASSETS = IN_REPO ? new URL('assets/', HERE).href : new URL('assets/', ROOT).href
   const Q = new URLSearchParams(location.search)
-  const HOST_PAGE = window.WAKU_HOST_PAGE === true
+  const HOST_PAGE = window.ATOLL_HOST_PAGE === true
   const host = (() => {
     if (HOST_PAGE || window.parent === window) return null
     try {
-      return window.parent.WakuHost && window.parent.Fake ? { api: window.parent.WakuHost, fake: window.parent.Fake } : null
+      return window.parent.AtollHost && window.parent.Fake ? { api: window.parent.AtollHost, fake: window.parent.Fake } : null
     } catch {
       return null
     }
@@ -339,7 +339,7 @@
       ...(world.home !== 'taskbar' ? { winLight: world.mode === 'light' } : {}),
       // At the top of the screen, the side her window is at (anchor.js): as
       // island.rs says it, having placed the window by islandPos
-      // (zhoupengjie/Wakuwaku#59). The playground and the gallery put the
+      // (upstream #59). The playground and the gallery put the
       // island's page there (scenes.js islandWindow).
       ...(world.home !== 'taskbar' ? { islandAt: ISLAND_POS.includes(config().islandPos) ? config().islandPos : 'center' } : {}),
       widgets: widgetsNow(),
@@ -354,14 +354,14 @@
     return {
       settings: config(),
       lang: world.lang,
-      pets: [{ id: 'claude-chan', name: 'Claude', author: 'Wakuwaku', url: world.sprite, version: 2, codex: false }],
+      pets: [{ id: 'claude-chan', name: 'Claude', author: 'Atoll', url: world.sprite, version: 2, codex: false }],
       now: payload(),
       sessions: world.sessions,
       asks: world.asks,
       isVisible: true,
       hidden: false,
       connection: on ? 'hooks' : 'none',
-      pluginCommands: ['/plugin marketplace add zhoupengjie/Wakuwaku', '/plugin install wakuwaku@wakuwaku'],
+      pluginCommands: ['/plugin marketplace add Fish-under-sea/Atoll', '/plugin install atoll@atoll'],
       hooks: on ? 'ok' : 'missing',
       claudeSeen: on,
       settingsFile: 'C:\\Users\\you\\.claude\\settings.json',
@@ -375,7 +375,7 @@
       zcode: { hooks: 'absent' },
       // DeepSeek Harness as a shot's world has it (settings.rs dsh_block), else not here.
       dsh: world.dsh || { hooks: 'absent' },
-      // Reasonix on this computer too (zhoupengjie/Wakuwaku#60): connected
+      // Reasonix on this computer too (upstream #60): connected
       // with the others, unless the world says how it stands (world.reasonix).
       reasonix: { hooks: on ? 'ok' : 'missing', file: 'C:\\Users\\you\\AppData\\Roaming\\reasonix\\settings.json', fileShown: '~\\AppData\\Roaming\\reasonix\\settings.json', backup: true, seen: on, line: '2.x', ...(world.reasonix || {}) },
       agentVersions: { claude: '2.1.0', reasonix: world.reasonix?.version || '2.43.0', ...(world.dsh ? { dsh: world.dsh.dshVersion || '0.2.1-rc.2' } : {}) },
@@ -403,7 +403,7 @@
       mailTalks: clone(mailWorld().talks),
       mailSystemProxy: clone(mailWorld().systemProxy) ?? null,
       mailRev: mailWorld().rev,
-      waku: 'C:\\Users\\you\\AppData\\Local\\wakuwaku\\waku.ps1',
+      atoll: 'C:\\Users\\you\\AppData\\Local\\Atoll\\atoll.ps1',
       port: 47213,
     }
   }

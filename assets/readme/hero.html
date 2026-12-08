@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FISH Dock README 排版源稿</title>
+<title>Atoll README 排版源稿</title>
 <style>
 @font-face{font-family:Jersey;src:url('Jersey20-Regular.ttf') format('truetype');font-display:block}
 :root{color-scheme:light;--frame:#ddd4bf;--paper:#f6f3e9;--line:#5a544a;--bright:#f6f1e3;--low:#bdb39c;--shadow:#9c927b;--ink:#25241e;--muted:#6f695c;--vent:#a89e87;--green:#8fd6a0;--lamp:#4ed381;--yellow:#ffd84a;--orange:#f08a5d;--dots:rgba(0,0,0,.05)}
@@ -57,22 +57,22 @@ h1{margin:0;font-size:140px;line-height:1;height:140px;white-space:nowrap}
 <body>
 <section id="hero" class="hero">
 <div class="window frame">
-<div class="titlebar"><span class="lights"><i></i><i></i><i></i></span><span class="system-name pixel">FISH // DESKTOP &amp; MODEL WORKSPACE</span><i class="vent"></i><i class="lamp"></i></div>
+<div class="titlebar"><span class="lights"><i></i><i></i><i></i></span><span class="system-name pixel">ATOLL // DESKTOP &amp; MODEL WORKSPACE</span><i class="vent"></i><i class="lamp"></i></div>
 <div class="panes">
-<div class="pane copy"><p class="kicker"><i></i><span id="kicker">桌面停靠 · 模型接入</span></p>
-<h1 class="pixel">FISH DOCK</h1><span class="product pixel">DESKTOP + MODEL WORKSPACE</span>
+<div class="pane copy"><p class="kicker"><i></i><span id="kicker">桌面环礁 · 插件工作台</span></p>
+<h1 class="pixel">ATOLL</h1><span class="product pixel">DESKTOP + MODEL WORKSPACE</span>
 <div class="rule"><i></i><i></i><i></i></div>
-<p id="tagline" class="tagline">AI 会话有处停靠，模型连接集中管理</p>
-<p id="translation" class="translation pixel">Your sessions. Your models. Your dock.</p>
-<div class="chips pixel"><span>WINDOWS X64</span><span id="chip-version">2.0.0</span><span>MIT CODE</span></div>
+<p id="tagline" class="tagline">AI 会话有处停靠，模型与工具一切皆插件</p>
+<p id="translation" class="translation pixel">Your sessions. Your models. Your atoll.</p>
+<div class="chips pixel"><span>WINDOWS X64</span><span id="chip-version">3.0.0</span><span>MIT CODE</span></div>
 </div>
-<div class="pane portrait"><img id="portrait" src="fish-dock-portrait.png" width="360" height="360" alt="FISH Dock 吉祥物"></div>
+<div class="pane portrait"><img id="portrait" src="atoll-portrait.png" width="360" height="360" alt="Atoll 吉祥物"></div>
 </div>
 </div>
 <img class="mascot" src="mascot.png" width="188" height="239" alt="用户指定的求佛透明挂件">
 </section>
 <section class="metrics">
-<div id="stat-version" class="metric frame"><div class="metric-head pixel">VERSION<i class="lamp"></i></div><div class="metric-value"><span id="stat-version-number" class="number pixel">2.0.0</span><span class="metric-label" data-zh="当前版本" data-en="CURRENT RELEASE"></span></div></div>
+<div id="stat-version" class="metric frame"><div class="metric-head pixel">VERSION<i class="lamp"></i></div><div class="metric-value"><span id="stat-version-number" class="number pixel">3.0.0</span><span class="metric-label" data-zh="当前版本" data-en="CURRENT RELEASE"></span></div></div>
 <div id="stat-desktop" class="metric frame"><div class="metric-head pixel">DESKTOP<i class="lamp"></i></div><div class="metric-value"><span class="number pixel">2 MODES</span><span class="metric-label" data-zh="任务栏 / 岛" data-en="BAR / ISLAND"></span></div></div>
 <div id="stat-mail" class="metric frame"><div class="metric-head pixel">MAIL<i class="lamp"></i></div><div class="metric-value"><span class="number pixel" data-zh="邮件管理" data-en="INBOX"></span><span class="metric-label" data-zh="聚合收件 / 一键已读" data-en="COMBINED / MARK READ"></span></div></div>
 <div id="stat-channels" class="metric frame"><div class="metric-head pixel">PLUGINS<i class="lamp"></i></div><div class="metric-value"><span class="number pixel">3</span><span class="metric-label" data-zh="官方插件" data-en="OFFICIAL PLUGINS"></span></div></div>
@@ -88,7 +88,7 @@ const en=params.get('lang')==='en';document.documentElement.lang=en?'en':'zh-CN'
 for(const el of document.querySelectorAll('[data-zh]'))el.textContent=en?el.dataset.en:el.dataset.zh;
 // 版本号由渲染器从 tauri.conf.json 传入（?version=）：不在这里写死，免得发布时图片与文档不同步
 {const v=params.get('version');if(v){document.querySelector('#stat-version .number').textContent=v;const chip=document.querySelector('#chip-version');if(chip)chip.textContent=v;}}
-if(en){document.querySelector('#kicker').textContent='DESKTOP DOCK + MODEL GATEWAY';document.querySelector('#tagline').textContent='A dock for AI sessions. A home for model APIs.';document.querySelector('#tagline').style.fontSize='27px';}
+if(en){document.querySelector('#kicker').textContent='DESKTOP ISLAND + PLUGIN WORKSPACE';document.querySelector('#tagline').textContent='A quiet desktop island for AI sessions & plugins.';document.querySelector('#tagline').style.fontSize='27px';}
 </script>
 </body>
 </html>

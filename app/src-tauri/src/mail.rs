@@ -717,7 +717,11 @@ pub(crate) mod secret {
 
     // A mail account's, by its id.
     fn target(id: &str) -> String {
-        format!("Wakuwaku mail {id}")
+        format!("Atoll mail {id}")
+    }
+
+    fn legacy_targets(id: &str) -> [String; 2] {
+        [format!("FISH Dock mail {id}"), format!("Wakuwaku mail {id}")]
     }
 
     pub fn write(id: &str, password: &str) -> Result<(), String> {
@@ -726,20 +730,28 @@ pub(crate) mod secret {
 
     pub fn read_legacy(id: &str) -> Result<Option<String>, String> {
         if !crate::mail_secrets::valid_id(id) { return Err("旧邮件账号 ID 无效".into()); }
-        let target = wide(&target(id));
-        let mut found: *mut Credential = std::ptr::null_mut();
-        unsafe {
-            if CredReadW(target.as_ptr(), GENERIC, 0, &mut found) == 0 {
-                return if std::io::Error::last_os_error().raw_os_error() == Some(1168) { Ok(None) } else { Err("无法读取旧邮件凭据，旧数据未修改".into()) };
+        for legacy in legacy_targets(id) {
+            let target = wide(&legacy);
+            let mut found: *mut Credential = std::ptr::null_mut();
+            unsafe {
+                if CredReadW(target.as_ptr(), GENERIC, 0, &mut found) == 0 {
+                    if std::io::Error::last_os_error().raw_os_error() == Some(1168) {
+                        continue;
+                    }
+                    return Err("无法读取旧邮件凭据，旧数据未修改".into());
+                }
+                if found.is_null() { return Err("旧邮件凭据返回无效结果".into()); }
+                let size = (*found).blob_size as usize;
+                if size > 65536 || (size > 0 && (*found).blob.is_null()) { CredFree(found); return Err("旧邮件凭据大小或格式无效".into()); }
+                let bytes = if size == 0 { vec![] } else { std::slice::from_raw_parts((*found).blob, size).to_vec() };
+                CredFree(found);
+                let password = String::from_utf8(bytes).map_err(|_| "旧邮件凭据不是有效 UTF-8")?;
+                if !password.is_empty() {
+                    return Ok(Some(password));
+                }
             }
-            if found.is_null() { return Err("旧邮件凭据返回无效结果".into()); }
-            let size = (*found).blob_size as usize;
-            if size > 65536 || (size > 0 && (*found).blob.is_null()) { CredFree(found); return Err("旧邮件凭据大小或格式无效".into()); }
-            let bytes = if size == 0 { vec![] } else { std::slice::from_raw_parts((*found).blob, size).to_vec() };
-            CredFree(found);
-            let password = String::from_utf8(bytes).map_err(|_| "旧邮件凭据不是有效 UTF-8")?;
-            Ok((!password.is_empty()).then_some(password))
         }
+        Ok(None)
     }
 
     pub fn read(id: &str) -> Option<String> {
@@ -752,7 +764,7 @@ pub(crate) mod secret {
 
     // One by its whole name there (LibreHardwareMonitor's, lhm.rs).
     pub fn write_named(name: &str, password: &str) -> Result<(), String> {
-        let (target, user) = (wide(name), wide("wakuwaku"));
+        let (target, user) = (wide(name), wide("atoll"));
         let blob = password.as_bytes();
         let credential = Credential {
             flags: 0,

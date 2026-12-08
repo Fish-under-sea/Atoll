@@ -253,9 +253,9 @@ mod tests {
     #[test]
     fn a_download_failure_is_one_sentence_plus_three_source_rows() {
         let failures = vec![
-            row("npm 官方源", "2.1.7", "https://registry.npmjs.org/@fish-under-sea/fish-dock-plugin-magpie/-/fish-dock-plugin-magpie-2.1.7.tgz", None, "npm 包里的插件归档大小与官方目录不一致（30859277 ≠ 30957961）"),
-            row("npm 镜像", "2.1.7", "https://registry.npmmirror.com/@fish-under-sea/fish-dock-plugin-magpie/-/fish-dock-plugin-magpie-2.1.7.tgz", None, "插件下载跳转不属于官方发行资源服务"),
-            row("GitHub 发行包", "2.1.7", "https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.1.7/magpie.fish-plugin", None, "插件下载中断或超过大小限制"),
+            row("npm 官方源", "2.1.7", "https://registry.npmjs.org/@fish-under-sea/atoll-plugin-magpie/-/atoll-plugin-magpie-2.1.7.tgz", None, "npm 包里的插件归档大小与官方目录不一致（30859277 ≠ 30957961）"),
+            row("npm 镜像", "2.1.7", "https://registry.npmmirror.com/@fish-under-sea/atoll-plugin-magpie/-/atoll-plugin-magpie-2.1.7.tgz", None, "插件下载跳转不属于官方发行资源服务"),
+            row("GitHub 发行包", "2.1.7", "https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.1.7/magpie.atoll-plugin", None, "插件下载中断或超过大小限制"),
         ];
         let json = download_failed(&failures, Some("2.1.7"), None, &[]);
         assert!(is_structured(&json), "应是带标记的结构化 JSON：{json}");
@@ -282,13 +282,13 @@ mod tests {
     #[test]
     fn a_catalog_miss_gets_its_own_kind_and_names_the_version_it_fell_back_to() {
         let failures = vec![
-            row("npm 官方源", "2.1.7", "https://registry.npmjs.org/@fish-under-sea/fish-dock-plugin-magpie/-/fish-dock-plugin-magpie-2.1.7.tgz", Some(404), "官方商店请求失败（HTTP 404）"),
-            row("npm 镜像", "2.1.7", "https://registry.npmmirror.com/@fish-under-sea/fish-dock-plugin-magpie/-/fish-dock-plugin-magpie-2.1.7.tgz", Some(404), "官方商店请求失败（HTTP 404）"),
-            row("GitHub 发行包", "2.1.7", "https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.1.7/magpie.fish-plugin", Some(404), "官方商店请求失败（HTTP 404）"),
+            row("npm 官方源", "2.1.7", "https://registry.npmjs.org/@fish-under-sea/atoll-plugin-magpie/-/atoll-plugin-magpie-2.1.7.tgz", Some(404), "官方商店请求失败（HTTP 404）"),
+            row("npm 镜像", "2.1.7", "https://registry.npmmirror.com/@fish-under-sea/atoll-plugin-magpie/-/atoll-plugin-magpie-2.1.7.tgz", Some(404), "官方商店请求失败（HTTP 404）"),
+            row("GitHub 发行包", "2.1.7", "https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.1.7/magpie.atoll-plugin", Some(404), "官方商店请求失败（HTTP 404）"),
         ];
         let attempts = vec![
-            serde_json::json!({"origin":"npmRegistry","url":"https://registry.npmjs.org/fish-dock-plugin-magpie-2.1.7.tgz","ok":false,"elapsedMs":12,"httpStatus":404,"phase":"HTTP"}),
-            serde_json::json!({"origin":"githubRelease","url":"https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.1.7/magpie.fish-plugin","ok":false,"elapsedMs":31,"httpStatus":404,"phase":"HTTP"}),
+            serde_json::json!({"origin":"npmRegistry","url":"https://registry.npmjs.org/atoll-plugin-magpie-2.1.7.tgz","ok":false,"elapsedMs":12,"httpStatus":404,"phase":"HTTP"}),
+            serde_json::json!({"origin":"githubRelease","url":"https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.1.7/magpie.atoll-plugin","ok":false,"elapsedMs":31,"httpStatus":404,"phase":"HTTP"}),
         ];
         let value: serde_json::Value = serde_json::from_str(&download_failed(&failures, Some("2.1.7"), Some("2.1.6"), &attempts)).unwrap();
         assert_eq!(value["kind"], "catalog", "三源全 404 归目录类：{value}");
@@ -309,7 +309,7 @@ mod tests {
         assert!(none["hint"].as_str().unwrap().contains("没有已验证"), "{}", none["hint"]);
         // 只要有一条不是 404，就回到网络类口径。
         let mut mixed = failures.clone();
-        mixed[2] = row("GitHub 发行包", "2.1.7", "https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.1.7/magpie.fish-plugin", None, "官方商店连接失败，请检查网络后重试");
+        mixed[2] = row("GitHub 发行包", "2.1.7", "https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.1.7/magpie.atoll-plugin", None, "官方商店连接失败，请检查网络后重试");
         assert_eq!(serde_json::from_str::<serde_json::Value>(&download_failed(&mixed, Some("2.1.7"), Some("2.1.6"), &[])).unwrap()["kind"], "download");
     }
 
@@ -329,7 +329,7 @@ mod tests {
         let all_403 = vec![
             row("npm 官方源", "2.1.7", "https://registry.npmjs.org/x.tgz", Some(403), raw),
             row("npm 镜像", "2.1.7", "https://registry.npmmirror.com/x.tgz", Some(403), raw),
-            row("GitHub 发行包", "2.1.7", "https://github.com/a/b.fish-plugin", Some(403), raw),
+            row("GitHub 发行包", "2.1.7", "https://github.com/a/b.atoll-plugin", Some(403), raw),
         ];
         assert_eq!(serde_json::from_str::<serde_json::Value>(&download_failed(&all_403, Some("2.1.7"), Some("2.1.6"), &[])).unwrap()["kind"], "download");
         // 404 仍然落 catalog（两条路径一致，不是各说各话）。
@@ -342,9 +342,9 @@ mod tests {
         let data = std::env::temp_dir().join(format!("fish-failure-log-{}-{}", std::process::id(), crate::now_ms()));
         std::fs::create_dir_all(&data).unwrap();
         let failures = vec![
-            row("npm 官方源", "2.1.7", "https://registry.npmjs.org/@fish-under-sea/fish-dock-plugin-magpie/-/fish-dock-plugin-magpie-2.1.7.tgz", Some(404), "官方商店请求失败（HTTP 404）"),
-            row("npm 镜像", "2.1.7", "https://registry.npmmirror.com/@fish-under-sea/fish-dock-plugin-magpie/-/fish-dock-plugin-magpie-2.1.7.tgz", Some(404), "官方商店请求失败（HTTP 404）"),
-            row("GitHub 发行包", "2.1.7", "https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.1.7/magpie.fish-plugin", Some(404), "官方商店请求失败（HTTP 404）"),
+            row("npm 官方源", "2.1.7", "https://registry.npmjs.org/@fish-under-sea/atoll-plugin-magpie/-/atoll-plugin-magpie-2.1.7.tgz", Some(404), "官方商店请求失败（HTTP 404）"),
+            row("npm 镜像", "2.1.7", "https://registry.npmmirror.com/@fish-under-sea/atoll-plugin-magpie/-/atoll-plugin-magpie-2.1.7.tgz", Some(404), "官方商店请求失败（HTTP 404）"),
+            row("GitHub 发行包", "2.1.7", "https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.1.7/magpie.atoll-plugin", Some(404), "官方商店请求失败（HTTP 404）"),
         ];
         let json = download_failed(&failures, Some("2.1.7"), Some("2.1.6"), &[]);
         log_structured(&data, "download", &json);
@@ -353,7 +353,7 @@ mod tests {
         let logged = std::fs::read_to_string(data.join("recent.log")).unwrap_or_default();
         assert!(logged.contains("HTTP 404"), "recent.log 要能读到 404：{logged}");
         assert!(logged.contains("registry.npmmirror.com"), "recent.log 要能读到逐源 url：{logged}");
-        assert!(logged.contains("cdn") || logged.contains("magpie.fish-plugin"), "github 那一行也要在：{logged}");
+        assert!(logged.contains("cdn") || logged.contains("magpie.atoll-plugin"), "github 那一行也要在：{logged}");
         assert_eq!(logged.matches("[plugin] download:").count(), 1, "同一份失败不许记两遍：{logged}");
         // 非结构化串不进这条通道（由 wrap 自己记）。
         log_structured(&data, "download", "短错误");

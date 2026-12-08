@@ -61,12 +61,12 @@ fn choose(owner:isize, directory:Option<&Path>, suggested:Option<&str>, filter:&
     Ok(Some(path))
 }
 #[cfg(windows)]
-pub fn save(owner:isize,directory:&Path,name:&str)->Result<Option<PathBuf>,String>{choose(owner,Some(directory),Some(name),"ZIP 备份 (*.zip)\0*.zip\0\0","保存 FISH Dock 配置备份 ZIP\0","zip\0")}
+pub fn save(owner:isize,directory:&Path,name:&str)->Result<Option<PathBuf>,String>{choose(owner,Some(directory),Some(name),"ZIP 备份 (*.zip)\0*.zip\0\0","保存 Atoll 配置备份 ZIP\0","zip\0")}
 #[cfg(windows)]
-pub fn open(owner:isize)->Result<Option<PathBuf>,String>{choose(owner,None,None,"ZIP 备份 (*.zip)\0*.zip\0\0","选择 FISH Dock 配置备份 / 旧身份 ZIP\0","zip\0")}
+pub fn open(owner:isize)->Result<Option<PathBuf>,String>{choose(owner,None,None,"ZIP 备份 (*.zip)\0*.zip\0\0","选择 Atoll 配置备份 / 旧身份 ZIP\0","zip\0")}
 /// 2.0.4 T-M：把脱敏崩溃报告存成 .txt 时复用同一个系统保存对话框（不另造选择器）。
 #[cfg(windows)]
-pub fn save_text(owner:isize,directory:&Path,name:&str)->Result<Option<PathBuf>,String>{choose(owner,Some(directory),Some(name),"文本文件 (*.txt)\0*.txt\0\0","保存 FISH Dock 崩溃报告\0","txt\0")}
+pub fn save_text(owner:isize,directory:&Path,name:&str)->Result<Option<PathBuf>,String>{choose(owner,Some(directory),Some(name),"文本文件 (*.txt)\0*.txt\0\0","保存 Atoll 崩溃报告\0","txt\0")}
 #[cfg(not(windows))]
 pub fn save(_owner:isize,_directory:&Path,_name:&str)->Result<Option<PathBuf>,String>{Err("身份文件选择仅支持 Windows".into())}
 #[cfg(not(windows))]

@@ -14,7 +14,7 @@
 #
 # Needs node (the scene list) and Edge; draws nothing on the screen.
 param(
-    [string]$Out = (Join-Path ([IO.Path]::GetTempPath()) 'wakuwaku-gallery'),
+    [string]$Out = (Join-Path ([IO.Path]::GetTempPath()) 'atoll-gallery'),
     [string[]]$Only = @('*'),
     [ValidateSet('dark', 'light')][string[]]$Modes = @('dark', 'light'),
     [double]$Scale = 2,
@@ -32,7 +32,7 @@ if (-not (Test-Path -LiteralPath $Edge)) { throw "Edge not found at $Edge (-Edge
 # The live gallery, in an Edge of its own that may read her pages over file://.
 if ($Open) {
     $url = [Uri]::new((Join-Path $here 'gallery.html')).AbsoluteUri + '?mode=dark'
-    $viewer = Join-Path ([IO.Path]::GetTempPath()) 'wakuwaku-gallery-edge'
+    $viewer = Join-Path ([IO.Path]::GetTempPath()) 'atoll-gallery-edge'
     Start-Process -FilePath $Edge -ArgumentList @('--allow-file-access-from-files', '--no-first-run', "--user-data-dir=$viewer", "`"$url`"")
     return
 }
@@ -148,7 +148,7 @@ function Overview([string]$mode) {
     $g.TextRenderingHint = 'AntiAliasGridFit'
     $g.Clear($bg)
     $inkB = [System.Drawing.SolidBrush]::new($ink); $softB = [System.Drawing.SolidBrush]::new($soft); $pen = [System.Drawing.Pen]::new($line)
-    $g.DrawString("Wakuwaku gallery - $mode", $fontTitle, $inkB, $pad, $pad)
+    $g.DrawString("Atoll gallery - $mode", $fontTitle, $inkB, $pad, $pad)
     foreach ($p in $placed) {
         if ($p.Kind -eq 'head') { $g.DrawString($p.Text, $fontHead, $inkB, $p.X, $p.Y); continue }
         $j = $p.Job

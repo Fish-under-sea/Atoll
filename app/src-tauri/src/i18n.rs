@@ -71,9 +71,9 @@ pub fn t(lang: &str, key: &str) -> String {
         "crash.out" => if zh { "她上次意外退出了，要发崩溃报告吗？" } else { "She quit unexpectedly. Send a crash report?" },
         "crash.tap" => if zh { "点一下看看" } else { "Tap to see" },
         "crash.box" => if zh {
-            "FISH Dock 最近连续崩溃了 {n} 次。\n\n要从现在起自动发送崩溃报告吗？报告会公开发到 GitHub 或 Gitee 的 issue 里，用户名、路径、其他程序的名字和窗口标题、邮箱这类内容会先去掉。\n\n以后可以在 设置 → 通用 → 崩溃报告 里关掉。"
+            "Atoll 最近连续崩溃了 {n} 次。\n\n要从现在起自动发送崩溃报告吗？报告会公开发到 GitHub 或 Gitee 的 issue 里，用户名、路径、其他程序的名字和窗口标题、邮箱这类内容会先去掉。\n\n以后可以在 设置 → 通用 → 崩溃报告 里关掉。"
         } else {
-            "FISH Dock has crashed {n} times in a row.\n\nSend crash reports automatically from now on? They are posted publicly as issues on GitHub or Gitee, with user names, paths, other programs' names and window titles, mail addresses and the like taken out first.\n\nYou can turn this off in Settings → General → Crash reports."
+            "Atoll has crashed {n} times in a row.\n\nSend crash reports automatically from now on? They are posted publicly as issues on GitHub or Gitee, with user names, paths, other programs' names and window titles, mail addresses and the like taken out first.\n\nYou can turn this off in Settings → General → Crash reports."
         },
         "wallpaper.pickPicture" => if zh { "选择壁纸图片" } else { "Pick a picture for the desktop" },
         // 插件后端选文件夹的默认标题（plugin_dialog.rs，2.3.4）。
@@ -82,19 +82,19 @@ pub fn t(lang: &str, key: &str) -> String {
         "wallpaper.pictures" => if zh { "图片" } else { "Pictures" },
         "menu.quit" => if zh { "退出" } else { "Quit" },
         "deny.message" => if zh { "用户在桌宠上拒绝了。" } else { "The user denied this on the desktop pet." },
-        "codex.waiting" => if zh { "等你在 FISH Dock 上确认…" } else { "Waiting for your answer on FISH Dock…" },
+        "codex.waiting" => if zh { "等你在 Atoll 上确认…" } else { "Waiting for your answer on Atoll…" },
         "notify.waiting" => if zh { "{project}需要你确认" } else { "{project}needs your OK" },
         "notify.done" => if zh { "{project}做完了" } else { "{project}is done" },
         "notify.review" => if zh { "{project}改好了，等你看看" } else { "{project}has changes for you to review" },
         "notify.error" => if zh { "{project}出错了" } else { "{project}hit an error" },
         "notify.project" => if zh { "{project}：" } else { "{project}: " },
         // 飞书页"发送测试消息"发的那一条（feishu.rs）。
-        "feishu.testText" => if zh { "FISH Dock：飞书通知测试" } else { "FISH Dock: Feishu test" },
+        "feishu.testText" => if zh { "Atoll：飞书通知测试" } else { "Atoll: Feishu test" },
         // 飞书卡片的字（feishu.rs card）：标题按动静变色，字段只有一行行。
         "feishu.cardWaiting" => if zh { "⚠️ 需要你确认" } else { "⚠️ Needs your OK" },
         "feishu.cardDone" => if zh { "✅ 完成了" } else { "✅ Done" },
         "feishu.cardError" => if zh { "❌ 出错了" } else { "❌ Error" },
-        "feishu.cardSubtitle" => if zh { "FISH Dock · 本地模型工作台" } else { "FISH Dock · Local models" },
+        "feishu.cardSubtitle" => if zh { "Atoll · 本地模型工作台" } else { "Atoll · Local models" },
         "feishu.labelRepo" => if zh { "仓库" } else { "Repo" },
         "feishu.labelChat" => if zh { "对话" } else { "Chat" },
         "feishu.labelWorkspace" => if zh { "工作区" } else { "Workspace" },
@@ -105,9 +105,9 @@ pub fn t(lang: &str, key: &str) -> String {
         "feishu.statusError" => if zh { "出错了" } else { "Failed" },
         "feishu.chatUnknown" => if zh { "（未命名对话）" } else { "(unnamed chat)" },
         // 卡片正文的通用句子（名字在下面的字段里，正文不再重复）。
-        "feishu.sentenceWaiting" => if zh { "FISH Dock 正在等你确认一个操作。" } else { "FISH Dock is waiting for your OK." },
-        "feishu.sentenceDone" => if zh { "FISH Dock 这边做完了。" } else { "FISH Dock has finished." },
-        "feishu.sentenceError" => if zh { "FISH Dock 出错了。" } else { "FISH Dock hit an error." },
+        "feishu.sentenceWaiting" => if zh { "Atoll 正在等你确认一个操作。" } else { "Atoll is waiting for your OK." },
+        "feishu.sentenceDone" => if zh { "Atoll 这边做完了。" } else { "Atoll has finished." },
+        "feishu.sentenceError" => if zh { "Atoll 出错了。" } else { "Atoll hit an error." },
         // "发送测试消息"那张卡片。
         "feishu.testSentence" => if zh { "这是一条测试消息，用来确认地址和网络都通。" } else { "A test message, to check the address and the network." },
         "feishu.testChat" => if zh { "飞书通知测试" } else { "Feishu test" },

@@ -179,7 +179,7 @@
   transform: translate(-50%, 0);
 }
 
-/* Her island at a top corner (anchor.js, zhoupengjie/Wakuwaku#59): under
+/* Her island at a top corner (anchor.js, upstream #59): under
    it there, lined up with its side, as far in from the screen's side. */
 .isl-at-left .pk[data-home='island'] {
   left: 8px;

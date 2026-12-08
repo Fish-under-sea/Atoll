@@ -1,4 +1,4 @@
-﻿# A pomodoro in Wakuwaku's island: focus for a while, then a break, round
+﻿# A pomodoro in Atoll's island: focus for a while, then a break, round
 # after round; the island shows the time left, and opens when it is time to
 # stop or start again. Ctrl+C ends it.
 #

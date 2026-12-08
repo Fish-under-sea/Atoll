@@ -22,7 +22,7 @@ fn commit_with(root:&Path, changes:crate::identity_store::Changes, mut activate:
         Ok(())=>Ok(backup),
         Err(_)=>{
             {let _guard=guard()?;crate::identity_store::restore(root,&backup).map_err(|_|"新身份激活失败，自动恢复未完成；恢复副本仍在，请暂停身份功能并从副本恢复")?;}
-            activate().map_err(|_|"已恢复原身份文件，但原服务仍未启动；请重新启动 FISH Dock")?;
+            activate().map_err(|_|"已恢复原身份文件，但原服务仍未启动；请重新启动 Atoll")?;
             Err("新身份激活失败，已恢复导入前的身份与服务；恢复副本保留在 .backups".into())
         }
     }
@@ -34,7 +34,7 @@ mod tests {
     fn root()->PathBuf {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path=std::env::temp_dir().join(format!("fish-dock-transfer-{}-{}-{next}",std::process::id(),crate::now_ms()));
+        let path=std::env::temp_dir().join(format!("atoll-transfer-{}-{}-{next}",std::process::id(),crate::now_ms()));
         fs::create_dir(&path).unwrap();path
     }
     #[test]

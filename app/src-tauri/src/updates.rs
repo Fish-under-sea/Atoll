@@ -29,10 +29,10 @@
 // name back (take_name_back, by the note an update leaves in her data
 // folder: NOTE). DEVELOPMENT.md says more.
 //
-// For tests: WAKUWAKU_UPDATE_URL, GitHub's release JSON from elsewhere, and
-// WAKUWAKU_UPDATE_GITEE_URL, a Gitee repo elsewhere (its <url>.git/info/refs
+// For tests: ATOLL_UPDATE_URL, GitHub's release JSON from elsewhere, and
+// ATOLL_UPDATE_GITEE_URL, a Gitee repo elsewhere (its <url>.git/info/refs
 // and <url>releases/download/…; only those given are asked then, their exes
-// taken from anywhere); WAKUWAKU_UPDATE_FORCE=1, a build from the source
+// taken from anywhere); ATOLL_UPDATE_FORCE=1, a build from the source
 // tree looks and updates too.
 
 use std::io::{Read, Write};
@@ -45,32 +45,32 @@ use sha2::{Digest, Sha256};
 
 use crate::Shared;
 
-const GITHUB_LATEST: &str = "https://api.github.com/repos/Fish-under-sea/FISH-Dock/releases/latest";
+const GITHUB_LATEST: &str = "https://api.github.com/repos/Fish-under-sea/Atoll/releases/latest";
 // The releases list, for the About page's 更新公告: the five newest, with
 // their bodies (the API's /releases/latest says the newest one alone, and
 // no body at all).
-const GITHUB_RELEASES: &str = "https://api.github.com/repos/Fish-under-sea/FISH-Dock/releases?per_page=5";
+const GITHUB_RELEASES: &str = "https://api.github.com/repos/Fish-under-sea/Atoll/releases?per_page=5";
 // Gitee 的公告源：Gitee 没有「列表发行说明」的公开 API（它的 /api/v5/repos/<owner>/<repo>/releases
 // 需要访问令牌且返回形状与 GitHub 不同）。前置条件（配齐才启用，见 notes_sources）：
 //   1) 一个可匿名访问的 Gitee 仓库，README 或 releases 页面可作为公告来源；
-//   2) FISH_DOCK_NOTES_GITEE 指向它（如 https://gitee.com/fish-under-sea/FISH-Dock）；
+//   2) ATOLL_NOTES_GITEE 指向它（如 https://gitee.com/Fishundersea/Atoll）；
 //   3) 该仓库的发行说明按 GitHub 同名约定维护（tag_name/name/body/published_at）。
 // 未配置时这一源**明确跳过并记录「未配置」**（notes_sources 返回 Skip），不伪装可用、
 // 不静默空白（t10 硬要求）。更新检查那一路的仓库地址自 2.0.4 起由
 // `config::gitee_repo()` 提供（默认空＝不启用，方案 §7.4 / 审计 A05）——这里不再
 // 留一个写死的空常量当第二事实源。
 // 公告源的环境变量：与 plugin_store 的 setting 入口共用读取方式。
-const ENV_NOTES_GITHUB: &str = "FISH_DOCK_NOTES_GITHUB";
-const ENV_NOTES_GITEE: &str = "FISH_DOCK_NOTES_GITEE";
+const ENV_NOTES_GITHUB: &str = "ATOLL_NOTES_GITHUB";
+const ENV_NOTES_GITEE: &str = "ATOLL_NOTES_GITEE";
 // Gitee 侧按 GitHub 兼容形状读发行列表的 API 路径（配置了仓库才有意义）。
 const GITEE_RELEASES_API: &str = "https://gitee.com/api/v5/repos/{repo}/releases?per_page=5&direction=desc";
 // The notes as last read, in her data folder: an offline look still shows
 // the last ones read instead of nothing (NOTES_FILE).
 const NOTES_FILE: &str = "update-notes.json";
-// 公告缓存保留条数走 crate::config::notes_keep()（FISH_DOCK_NOTES_KEEP）。
-const GITHUB_REPO: &str = "https://github.com/Fish-under-sea/FISH-Dock/";
-const GITHUB_TEST: &str = "WAKUWAKU_UPDATE_URL";
-const GITEE_TEST: &str = "WAKUWAKU_UPDATE_GITEE_URL";
+// 公告缓存保留条数走 crate::config::notes_keep()（ATOLL_NOTES_KEEP）。
+const GITHUB_REPO: &str = "https://github.com/Fish-under-sea/Atoll/";
+const GITHUB_TEST: &str = "ATOLL_UPDATE_URL";
+const GITEE_TEST: &str = "ATOLL_UPDATE_GITEE_URL";
 pub const AFTER_UPDATE: &str = "--after-update";
 const DAY_MS: u64 = 86_400_000;
 const HOUR_MS: u64 = 3_600_000;
@@ -176,7 +176,7 @@ fn update_mode(installed:bool,source:bool,forced:bool)->UpdateMode {
     let may_replace=!installed&&(forced||!source);
     UpdateMode{installed,source:!installed&&source,may_check:installed||may_replace,may_replace}
 }
-fn current_mode()->UpdateMode { update_mode(cfg!(feature="installed"),crate::data::from_source(),std::env::var("WAKUWAKU_UPDATE_FORCE").as_deref()==Ok("1")) }
+fn current_mode()->UpdateMode { update_mode(cfg!(feature="installed"),crate::data::from_source(),std::env::var("ATOLL_UPDATE_FORCE").as_deref()==Ok("1")) }
 pub fn may_update() -> bool { current_mode().may_replace }
 
 fn test_url(var: &str) -> Option<String> {
@@ -249,7 +249,7 @@ fn same_version(a: &str, b: &str) -> bool {
 }
 
 fn exe_name(version: &str) -> String {
-    format!("wakuwaku-v{version}-windows-x64.exe")
+    format!("atoll-v{version}-windows-x64.exe")
 }
 
 // 2.2.0（规格 §8.2）：应用内更新只认完整安装包 Setup。
@@ -259,7 +259,7 @@ fn exe_name(version: &str) -> String {
 // 文件**，否则「两边摘要一致」只是一句空话。即使同一发行里还有 Update 也不选它；
 // GitHub/Gitee 与镜像之间的失败切换保留，但不再有 Update → Setup 的资产回退。
 fn installer_asset_name(version: &str) -> String {
-    format!("FISH-Dock-Setup-{version}.exe")
+    format!("Atoll-Setup-{version}.exe")
 }
 
 // A release's version by its tag, if it counts (no draft, no prerelease).
@@ -322,7 +322,7 @@ pub fn newest_tag(refs: &str) -> Option<String> {
 // 2.1.1 / #72：Gitee 侧有发行资产了，这条通道**默认启用**。探针名的错位也在这
 // 里修掉：原先按 `exe_name`（便携 exe 的历史名）拼路径，Gitee 上永远 404。
 //
-// 2.2.0 起只认 **Setup** 那一份（`FISH-Dock-Setup-<ver>.exe.sha256`）：
+// 2.2.0 起只认 **Setup** 那一份（`Atoll-Setup-<ver>.exe.sha256`）：
 //   - 它正是应用内更新实际下载的文件，与 GitHub 侧摘要口径逐字一致（能比对）；
 //   - 发行里没有它的 `.sha256` 时返回 None——不再回头探 Update，也不制造与
 //     GitHub 的假摘要冲突（Gitee 今后只放 Setup）。
@@ -369,11 +369,11 @@ fn allowed(url: &str) -> bool {
 //
 // 附加条目 A 的实测矩阵（`docs/guides/domestic-mirror-matrix-2026-11-04.md` §4.2）
 // 撞到的正是纯前缀比较的坑：`config::gitee_repo()` 会去掉尾部 `/`，于是配了
-// `https://gitee.com/Fish-under-sea/FISH-Dock` 之后，`…/FISH-DOCK-Plugins`（插件仓，
+// `https://gitee.com/Fishundersea/Atoll` 之后，`…/Atoll-Plugins`（插件仓，
 // 同名前缀）也会被判成「在放行范围内」——等于用户配了一个仓，白名单却悄悄覆盖了
 // 另一个仓。这里只**收窄**、不放宽：
 //
-// - 仓库地址到此为止（没有边界，如 `https://github.com/Fish-under-sea/FISH-Dock`）
+// - 仓库地址到此为止（没有边界，如 `https://github.com/Fish-under-sea/Atoll`）
 //   仍然不放行，与既有口径一致；
 // - `GITHUB_REPO` 自带尾部 `/`，去掉之后再要求边界，放行结果与改前逐条相同。
 fn in_repo(url: &str, repo: &str) -> bool {
@@ -453,7 +453,7 @@ fn get_way_budget(way: &crate::proxy::Way, url: &str, budget: Duration, accept: 
     let mut hosts = vec![crate::proxy::host_of(url).unwrap_or_default()];
     for _ in 0..=HOPS {
         let path = hosts.join(" → ");
-        let mut req = agent.get(&at).header("user-agent", &format!("FISH-Dock/{}", current()));
+        let mut req = agent.get(&at).header("user-agent", &format!("Atoll/{}", current()));
         if let Some(accept) = accept {
             req = req.header("accept", accept);
         }
@@ -491,7 +491,7 @@ fn redirected(from: &str, to: &str) -> Option<String> {
 }
 
 // A JSON from there; none if it is not there (404: no release yet). The
-// budget comes from proxy.rs (FISH_DOCK_UPDATE_TIMEOUT_MS, default 20 s):
+// budget comes from proxy.rs (ATOLL_UPDATE_TIMEOUT_MS, default 20 s):
 // one place sets every timeout (red line).
 fn get_json(url: &str, accept: &str) -> Result<Option<Value>, String> {
     match get(url, crate::proxy::update_timeout().as_secs(), Some(accept)) {
@@ -531,7 +531,7 @@ fn endpoints() -> Vec<(Source, String)> {
 fn public_release_url(url:&str)->Option<Found>{
     let url=tauri::Url::parse(url).ok()?;
     if url.scheme()!="https"||url.host_str()!=Some("github.com")||url.port().is_some()||!url.username().is_empty()||url.password().is_some()||url.query().is_some()||url.fragment().is_some(){return None;}
-    let tag=url.path().strip_prefix("/Fish-under-sea/FISH-Dock/releases/tag/")?;
+    let tag=url.path().strip_prefix("/Fish-under-sea/Atoll/releases/tag/")?;
     let version=tag.strip_prefix('v').unwrap_or(tag);crate::plugin_manifest::version(version).ok()?;
     Some(Found{source:Source::GitHub,version:version.into(),page:url.as_str().into(),exe:None,digest:None,size:0})
 }
@@ -833,8 +833,8 @@ enum NotesSource {
 // 一次要读哪些源、按什么顺序（t10：自动 = GitHub → Gitee；显式指定就只读指定的）。
 // preferring 来自设置（updateFrom：auto/gitee/github），决定 Gitee 的位置：
 //   auto → GitHub 先、Gitee 兜底；gitee → Gitee 先、GitHub 兜底；github → 只 GitHub。
-// Gitee 未配置（FISH_DOCK_NOTES_GITEE 空）时**明确跳过**：Skip{why:"未配置"}，
-// 不伪装可用、不静默空白。测试时读 WAKUWAKU_UPDATE_URL 给的地址（原有行为）。
+// Gitee 未配置（ATOLL_NOTES_GITEE 空）时**明确跳过**：Skip{why:"未配置"}，
+// 不伪装可用、不静默空白。测试时读 ATOLL_UPDATE_URL 给的地址（原有行为）。
 // 公告源的配置（注入式：测试传值，运行时从环境读一次——读取在这里，别处不碰
 // 进程全局，红线 9）。github 是列表地址（默认 GITHUB_RELEASES）；gitee 是仓库
 // 配置（空 = 未配置）。preferring 是设置里的 updateFrom。
@@ -880,12 +880,12 @@ fn gitee_repo_path(configured: &str) -> Result<String, &'static str> {
 // 一次要读哪些源、按什么顺序（t10：自动 = GitHub → Gitee；显式指定就只读指定的）。
 //   auto → GitHub 先、Gitee 兜底；gitee → Gitee 先、GitHub 兜底；github → 只 GitHub。
 // Gitee 未配置时**明确跳过**（Skip 写明原因），不伪装可用、不静默空白。
-// 测试模式下只读 WAKUWAKU_UPDATE_URL 给的地址（原有行为）。
+// 测试模式下只读 ATOLL_UPDATE_URL 给的地址（原有行为）。
 fn notes_sources(config: &NotesConfig) -> Vec<NotesSource> {
     let github = |url: String| NotesSource::Read { label: "GitHub", url };
     let gitee_url = |repo: &str| GITEE_RELEASES_API.replace("{repo}", repo);
     let gitee = || match config.gitee.as_str() {
-        configured if configured.is_empty() => NotesSource::Skipped { label: "Gitee", why: "未配置（FISH_DOCK_NOTES_GITEE 为空）" },
+        configured if configured.is_empty() => NotesSource::Skipped { label: "Gitee", why: "未配置（ATOLL_NOTES_GITEE 为空）" },
         configured => match gitee_repo_path(configured) {
             Ok(repo) => NotesSource::Read { label: "Gitee", url: gitee_url(&repo) },
             Err(why) => NotesSource::Skipped { label: "Gitee", why },
@@ -1613,7 +1613,7 @@ fn download_way(sh: &Shared, way: &crate::proxy::Way, url: &str, to: &Path, budg
 
 // Beside hers, its name kept (she may have been renamed): <name>.old.exe.
 fn old_path(exe: &Path) -> PathBuf {
-    let stem = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "wakuwaku".into());
+    let stem = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Atoll".into());
     exe.with_file_name(format!("{stem}.old.exe"))
 }
 
@@ -1795,14 +1795,14 @@ mod tests {
 
     #[test]
     fn github_read() {
-        let asset = |name: &str, digest: &str| json!({ "name": name, "size": 7, "digest": digest, "browser_download_url": format!("https://github.com/Fish-under-sea/FISH-Dock/releases/download/x/{name}") });
+        let asset = |name: &str, digest: &str| json!({ "name": name, "size": 7, "digest": digest, "browser_download_url": format!("https://github.com/Fish-under-sea/Atoll/releases/download/x/{name}") });
         let update_digest = format!("sha256:{}", "AB".repeat(32));
         let setup_digest = format!("sha256:{}", "CD".repeat(32));
-        let update = asset("FISH-Dock-Update-0.2.1.exe", &update_digest);
-        let setup = asset("FISH-Dock-Setup-0.2.1.exe", &setup_digest);
+        let update = asset("Atoll-Update-0.2.1.exe", &update_digest);
+        let setup = asset("Atoll-Setup-0.2.1.exe", &setup_digest);
         let good = json!({
             "tag_name": "v0.2.1", "draft": false, "prerelease": false,
-            "html_url": "https://github.com/Fish-under-sea/FISH-Dock/releases/tag/v0.2.1",
+            "html_url": "https://github.com/Fish-under-sea/Atoll/releases/tag/v0.2.1",
             "assets": [asset("notes.txt", ""), update.clone(), setup.clone()],
         });
         let r = github_release(&good).unwrap();
@@ -1829,20 +1829,20 @@ mod tests {
         // 便携载荷真出现时 exe 才带上它；摘要仍只算 Setup 那份（跨来源比的是同一个文件，
         // 便携 exe 的摘要掺进来只会制造假冲突）。
         let mut portable = good.clone();
-        portable["assets"] = json!([update.clone(), setup.clone(), asset("wakuwaku-v0.2.1-windows-x64.exe", &format!("sha256:{}", "EF".repeat(32)))]);
+        portable["assets"] = json!([update.clone(), setup.clone(), asset("atoll-v0.2.1-windows-x64.exe", &format!("sha256:{}", "EF".repeat(32)))]);
         let r = github_release(&portable).unwrap();
-        assert!(r.exe.unwrap().ends_with("wakuwaku-v0.2.1-windows-x64.exe"));
+        assert!(r.exe.unwrap().ends_with("atoll-v0.2.1-windows-x64.exe"));
         assert_eq!(r.digest.as_deref(), Some("cd".repeat(32).as_str()), "摘要只认 Setup");
         // Setup 没有给出合法 SHA-256：没有可核对的值，不拿 Update 的摘要顶替。
         let mut bare = good.clone();
-        bare["assets"] = json!([update.clone(), asset("FISH-Dock-Setup-0.2.1.exe", "md5:xyz")]);
+        bare["assets"] = json!([update.clone(), asset("Atoll-Setup-0.2.1.exe", "md5:xyz")]);
         assert_eq!(github_release(&bare).unwrap().digest, None);
         // 旧发行只有便携 exe（没有 Setup 载荷）：摘要同样是 None——Gitee 侧没有那份文件，
         // 拿便携 exe 的摘要去比只会得到一条假的「两边不一致」。
         let mut legacy = good;
-        legacy["assets"] = json!([asset("wakuwaku-v0.2.1-windows-x64.exe", &update_digest)]);
+        legacy["assets"] = json!([asset("atoll-v0.2.1-windows-x64.exe", &update_digest)]);
         let r = github_release(&legacy).unwrap();
-        assert!(r.exe.unwrap().ends_with("wakuwaku-v0.2.1-windows-x64.exe"));
+        assert!(r.exe.unwrap().ends_with("atoll-v0.2.1-windows-x64.exe"));
         assert_eq!(r.digest, None, "没有 Setup 载荷就没有可比对的摘要");
     }
 
@@ -1890,7 +1890,7 @@ mod tests {
     #[test]
     fn release_notes_read() {
         let list = json!([
-            { "tag_name": "v2.0.0", "name": "FISH Dock 2.0.0", "body": "首版", "published_at": "2026-10-29T10:00:00Z" },
+            { "tag_name": "v2.0.0", "name": "Atoll 2.0.0", "body": "首版", "published_at": "2026-10-29T10:00:00Z" },
             { "tag_name": "v1.9.0", "name": "", "body": "", "published_at": "2026-10-01T00:00:00Z", "draft": true },
             { "tag_name": "v1.8.0", "name": "旧", "body": "x", "published_at": "", "prerelease": true },
             { "tag_name": "v1.7.0", "name": "更旧", "body": "y", "published_at": "2026-09-01T00:00:00Z" }
@@ -1899,7 +1899,7 @@ mod tests {
         // 草稿与预发布都不算。
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0]["version"], "2.0.0");
-        assert_eq!(rows[0]["title"], "FISH Dock 2.0.0");
+        assert_eq!(rows[0]["title"], "Atoll 2.0.0");
         assert_eq!(rows[0]["body"], "首版");
         assert_eq!(rows[0]["at"], "2026-10-29T10:00:00Z");
         assert_eq!(rows[1]["version"], "1.7.0");
@@ -1907,7 +1907,7 @@ mod tests {
         // 不是数组（读回来的东西不对）是空，不是崩。
         assert!(notes_entries(&json!({}), 5).is_empty());
         // Gitee 形状（实测：tag_name/name/body 兼容，时间字段是 created_at）也认。
-        let gitee_shaped = json!([{ "tag_name": "v2.0.0", "name": "FISH Dock 2.0.0", "body": "首版", "created_at": "2026-10-29T10:00:00+08:00", "prerelease": false }]);
+        let gitee_shaped = json!([{ "tag_name": "v2.0.0", "name": "Atoll 2.0.0", "body": "首版", "created_at": "2026-10-29T10:00:00+08:00", "prerelease": false }]);
         let rows = notes_entries(&gitee_shaped, 5);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["at"], "2026-10-29T10:00:00+08:00", "Gitee 的 created_at 当时间");
@@ -1964,11 +1964,11 @@ mod tests {
         assert_eq!(github_only[0].0, "GitHub");
         // 配置了 Gitee：gitee 顺序下它在前，且地址指向 Gitee 的 API（{repo} 已替换、
         // 末尾斜杠已去掉、https://gitee.com/ 前缀已归一成 owner/repo）。
-        let gitee_first = source_labels(&notes_sources(&notes_config("https://gitee.com/fish-under-sea/FISH-Dock/", DEFAULT_GITHUB, "gitee")));
-        assert_eq!(gitee_first[0], ("Gitee", true, "https://gitee.com/api/v5/repos/fish-under-sea/FISH-Dock/releases?per_page=5&direction=desc".to_string()));
+        let gitee_first = source_labels(&notes_sources(&notes_config("https://gitee.com/Fishundersea/Atoll/", DEFAULT_GITHUB, "gitee")));
+        assert_eq!(gitee_first[0], ("Gitee", true, "https://gitee.com/api/v5/repos/Fishundersea/Atoll/releases?per_page=5&direction=desc".to_string()));
         assert_eq!(gitee_first[1].0, "GitHub", "Gitee 失败还有 GitHub 兜底");
         // auto 顺序下配置过的 Gitee 排第二，且可读。
-        let auto_configured = source_labels(&notes_sources(&notes_config("fish-under-sea/FISH-Dock", DEFAULT_GITHUB, "auto")));
+        let auto_configured = source_labels(&notes_sources(&notes_config("Fishundersea/Atoll", DEFAULT_GITHUB, "auto")));
         assert_eq!(auto_configured[1], ("Gitee", true, gitee_first[0].2.clone()), "裸 owner/repo 也认");
         // GitHub 地址可经配置覆盖；乱形状的 Gitee 配置明确跳过且写明原因。
         let overridden = source_labels(&notes_sources(&notes_config("https://gitee.com/a/b/c", "https://api.github.com/repos/other/repo/releases?per_page=5", "github")));
@@ -2027,12 +2027,12 @@ mod tests {
     #[test]
     fn installer_packages_named_and_checked() {
         // 2.2.0：安装器只有一个候选——Setup。Update 不再出现在下载名单里。
-        assert_eq!(installer_names("2.0.0"), ["FISH-Dock-Setup-2.0.0.exe".to_string()]);
+        assert_eq!(installer_names("2.0.0"), ["Atoll-Setup-2.0.0.exe".to_string()]);
         let hex = "cd".repeat(32);
         // 一份 SHA256SUMS：按名字挑那一行，别的行不算。
-        let sums = format!("{}  other.exe\n{hex}  FISH-Dock-Setup-2.0.0.exe\n", "ab".repeat(32));
-        assert_eq!(digest_of(&sums, "FISH-Dock-Setup-2.0.0.exe").as_deref(), Some(hex.as_str()));
-        assert_eq!(digest_of(&sums, "FISH-Dock-Update-2.0.0.exe"), None, "Update 不再参与安装器摘要挑选");
+        let sums = format!("{}  other.exe\n{hex}  Atoll-Setup-2.0.0.exe\n", "ab".repeat(32));
+        assert_eq!(digest_of(&sums, "Atoll-Setup-2.0.0.exe").as_deref(), Some(hex.as_str()));
+        assert_eq!(digest_of(&sums, "Atoll-Update-2.0.0.exe"), None, "Update 不再参与安装器摘要挑选");
         // 只有 hex 的 <name>.sha256。
         assert_eq!(digest_of(&hex, "whatever.exe").as_deref(), Some(hex.as_str()));
         assert_eq!(digest_of("not a sum", "x"), None);
@@ -2152,14 +2152,14 @@ mod tests {
 
     #[test]
     fn only_her_repos() {
-        assert!(allowed("https://github.com/Fish-under-sea/FISH-Dock/releases/download/v0.3.4/FISH-Dock-Setup-0.3.4.exe"));
-        assert!(allowed("https://github.com/fish-under-sea/fish-dock/releases/tag/v0.3.4"));
+        assert!(allowed("https://github.com/Fish-under-sea/Atoll/releases/download/v0.3.4/Atoll-Setup-0.3.4.exe"));
+        assert!(allowed("https://github.com/fish-under-sea/atoll/releases/tag/v0.3.4"));
         assert!(!allowed("https://github.com/zhoupengjie/Wakuwaku/releases/tag/v0.3.4"));
         assert!(!allowed("https://gitee.com/zhoupengjie/Wakuwaku/releases/tag/v0.3.4"));
-        assert!(!allowed("https://github.com/someone/FISH-Dock/releases/download/x.exe"));
-        assert!(!allowed("https://github.com.evil.example/Fish-under-sea/FISH-Dock/"));
-        assert!(!allowed("http://github.com/Fish-under-sea/FISH-Dock/releases/download/x.exe"));
-        assert!(!allowed("https://github.com/Fish-under-sea/FISH-Dock"));
+        assert!(!allowed("https://github.com/someone/Atoll/releases/download/x.exe"));
+        assert!(!allowed("https://github.com.evil.example/Fish-under-sea/Atoll/"));
+        assert!(!allowed("http://github.com/Fish-under-sea/Atoll/releases/download/x.exe"));
+        assert!(!allowed("https://github.com/Fish-under-sea/Atoll"));
     }
 
     #[test]
@@ -2256,7 +2256,7 @@ mod tests {
     // —— 附加条目 A / S2：Gitee 更新候选与 Gitee 附件候选都「配了才启用」 ——
     //
     // 实测口径（2026-11-04，`docs/guides/domestic-mirror-matrix-2026-11-04.md`）：
-    // Gitee 主仓 `https://gitee.com/Fish-under-sea/FISH-Dock` 匿名 API 200、tags 13 个
+    // Gitee 主仓 `https://gitee.com/Fishundersea/Atoll` 匿名 API 200、tags 13 个
     // （v1.0.0…v2.0.4），但 `/api/v5/.../releases` 返回 `[]`、`/releases` 页面里
     // `releases/download` 与 `releases/tag` 命中 0 条、`releases/download/v2.0.4/<资产>`
     // 全部 404 —— **没有发行版本、没有附件**。所以这两条候选配了也常落空，靠
@@ -2273,11 +2273,11 @@ mod tests {
     //   2) 断言 panic 也要把键**还原**——一律用 Drop 守卫。t5 已在 sources 里踩过
     //      「设值 → f() → 还原」在 panic 时漏值的坑（sources.rs 的 EnvGuard 注释），
     //      t10 F2 指出同一批改动里 `with_gitee` 却留了旧写法，这里补齐。
-    const GITEE_ENV: &str = "FISH_DOCK_GITEE_REPO";
-    const GH_PROXY_ENV: &str = "FISH_DOCK_GH_PROXY";
+    const GITEE_ENV: &str = "ATOLL_GITEE_REPO";
+    const GH_PROXY_ENV: &str = "ATOLL_GH_PROXY";
     /// 四个镜像键：`with_empty_mirrors` 把它们清成「不存在」，新用例因此不依赖
     /// 「跑测试时环境刚好干净」（t10 F1(b)）。
-    const MIRROR_ENVS: [&str; 4] = ["FISH_DOCK_GH_PROXY", "FISH_DOCK_RAW_MIRROR", "FISH_DOCK_PET_MIRROR", "FISH_DOCK_MIRROR_PREFER"];
+    const MIRROR_ENVS: [&str; 4] = ["ATOLL_GH_PROXY", "ATOLL_RAW_MIRROR", "ATOLL_PET_MIRROR", "ATOLL_MIRROR_PREFER"];
 
     /// 镜像类环境变量的**唯一**测试锁（与 `sources` 的用例共用同一把）。
     fn mirror_env_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -2330,7 +2330,7 @@ mod tests {
         f()
     }
 
-    /// 临时改 `url.gitee_repo`（`FISH_DOCK_GITEE_REPO`）；None ＝ 该键不存在。
+    /// 临时改 `url.gitee_repo`（`ATOLL_GITEE_REPO`）；None ＝ 该键不存在。
     /// 取唯一那把镜像锁，还原交给 [`GiteeEnvGuard`]（panic 也还原）。
     fn with_gitee<T>(value: Option<&str>, f: impl FnOnce() -> T) -> T {
         let _lock = mirror_env_lock();
@@ -2342,7 +2342,7 @@ mod tests {
         f()
     }
 
-    /// 生产分支的前提：`WAKUWAKU_UPDATE_*` 两个夹具变量都不在（`testing()` 为 false）。
+    /// 生产分支的前提：`ATOLL_UPDATE_*` 两个夹具变量都不在（`testing()` 为 false）。
     /// Drop 时原样还原，不影响 `--ignored` 的 live/fake 用例。
     struct NoFixtureUrls(Option<String>, Option<String>);
     impl Drop for NoFixtureUrls {
@@ -2362,7 +2362,7 @@ mod tests {
         keep
     }
 
-    const GITEE_REPO: &str = "https://gitee.com/Fish-under-sea/FISH-Dock";
+    const GITEE_REPO: &str = "https://gitee.com/Fishundersea/Atoll";
 
     // endpoints() 的 Gitee 候选：2.1.1（#72）起**默认启用**主仓镜像（Gitee 侧已经有
     // 发行资产），`off`/`none`/`0` 明确关掉；写坏的地址原样交给 `gitee_found` 去 404，
@@ -2399,9 +2399,9 @@ mod tests {
     #[test]
     fn the_gitee_candidate_stays_inside_the_same_allowance() {
         let _urls = production_urls();
-        let asset = "https://github.com/Fish-under-sea/FISH-Dock/releases/download/v2.0.4/FISH-Dock-Update-2.0.4.exe";
-        let gitee_asset = "https://gitee.com/Fish-under-sea/FISH-Dock/releases/download/v2.0.4/FISH-Dock-Update-2.0.4.exe";
-        let plugin_asset = "https://gitee.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.2.0/feishu.fish-plugin";
+        let asset = "https://github.com/Fish-under-sea/Atoll/releases/download/v2.0.4/Atoll-Update-2.0.4.exe";
+        let gitee_asset = "https://gitee.com/Fishundersea/Atoll/releases/download/v2.0.4/Atoll-Update-2.0.4.exe";
+        let plugin_asset = "https://gitee.com/Fishundersea/Atoll-Plugins/releases/download/v2.2.0/feishu.atoll-plugin";
         // t10 F1(b)：环境自己钉住——四个镜像键全清成「不存在」，所以候选表只可能是
         // ［原地址］或［原地址, Gitee 附件］，不会因为同模块别处设了 GH_PROXY 而多出
         // 「Release 加速」一条（那正是并行跑时这条用例随机红的原因）。
@@ -2441,7 +2441,7 @@ mod tests {
                     assert!(allowed(&pick.url), "候选 {} 不在放行范围内（等于偷偷放宽了白名单）", pick.url);
                 }
                 // 插件仓不是同一个 repo：既不进候选，也不进白名单（插件三源不受污染）。
-                let plugin = crate::sources::candidates("https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.2.0/feishu.fish-plugin");
+                let plugin = crate::sources::candidates("https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.2.0/feishu.atoll-plugin");
                 assert_eq!(plugin.iter().map(|p| p.label).collect::<Vec<_>>(), ["原地址"], "{plugin:?}");
                 assert!(!allowed(plugin_asset));
             });
@@ -2449,34 +2449,34 @@ mod tests {
     }
 
     // 白名单的边界：配一个仓不等于放行**同名前缀的别的仓**。实测矩阵 §4.2 撞到的
-    // 就是这个——`config::gitee_repo()` 去掉尾部 `/` 之后，`…/FISH-Dock` 是
-    // `…/FISH-DOCK-Plugins` 的前缀，纯前缀比较会把插件仓一起放行。`in_repo` 改成
+    // 就是这个——`config::gitee_repo()` 去掉尾部 `/` 之后，`…/Atoll` 是
+    // `…/atoll-Plugins` 的前缀，纯前缀比较会把插件仓一起放行。`in_repo` 改成
     // 「前缀 + 边界」，只收窄不放宽。
     #[test]
     fn the_allowance_stops_at_the_repository_boundary() {
         let _urls = production_urls();
         with_gitee(Some(GITEE_REPO), || {
             for ok in [
-                "https://gitee.com/Fish-under-sea/FISH-Dock/releases/tag/v2.0.4",
-                "https://gitee.com/Fish-under-sea/FISH-Dock/releases/download/v2.0.4/FISH-Dock-Setup-2.0.4.exe",
-                "https://gitee.com/Fish-under-sea/FISH-Dock/releases/download/v2.0.4/FISH-Dock-Setup-2.0.4.exe.sha256",
-                "https://gitee.com/fish-under-sea/fish-dock/releases/download/v2.0.4/x.exe",
-                "https://github.com/Fish-under-sea/FISH-Dock/releases/download/v2.0.4/FISH-Dock-Update-2.0.4.exe",
+                "https://gitee.com/Fishundersea/Atoll/releases/tag/v2.0.4",
+                "https://gitee.com/Fishundersea/Atoll/releases/download/v2.0.4/Atoll-Setup-2.0.4.exe",
+                "https://gitee.com/Fishundersea/Atoll/releases/download/v2.0.4/Atoll-Setup-2.0.4.exe.sha256",
+                "https://gitee.com/fishundersea/atoll/releases/download/v2.0.4/x.exe",
+                "https://github.com/Fish-under-sea/Atoll/releases/download/v2.0.4/Atoll-Update-2.0.4.exe",
             ] {
                 assert!(allowed(ok), "{ok} 该放行");
             }
             for bad in [
                 // 同名前缀的别的仓：Gitee 侧与 GitHub 侧都不放行。
-                "https://gitee.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.2.0/feishu.fish-plugin",
-                "https://gitee.com/Fish-under-sea/FISH-Dock-Plugins/releases/tag/v2.2.0",
-                "https://gitee.com/Fish-under-sea/FISH-DockX/releases/download/v1/x.exe",
-                "https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.2.0/feishu.fish-plugin",
+                "https://gitee.com/Fishundersea/Atoll-Plugins/releases/download/v2.2.0/feishu.atoll-plugin",
+                "https://gitee.com/Fishundersea/Atoll-Plugins/releases/tag/v2.2.0",
+                "https://gitee.com/Fishundersea/AtollX/releases/download/v1/x.exe",
+                "https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.2.0/feishu.atoll-plugin",
                 // 仓库地址到此为止（没有边界）：既有口径就是不放行。
-                "https://gitee.com/Fish-under-sea/FISH-Dock",
-                "https://github.com/Fish-under-sea/FISH-Dock",
+                "https://gitee.com/Fishundersea/Atoll",
+                "https://github.com/Fish-under-sea/Atoll",
                 // 主机名伪装与别的账号。
-                "https://gitee.com.evil.example/Fish-under-sea/FISH-Dock/releases/tag/v2.0.4",
-                "https://gitee.com/someone-else/FISH-Dock/releases/tag/v2.0.4",
+                "https://gitee.com.evil.example/Fishundersea/Atoll/releases/tag/v2.0.4",
+                "https://gitee.com/someone-else/Atoll/releases/tag/v2.0.4",
                 "https://gitee.com/zhoupengjie/Wakuwaku/releases/tag/v0.3.4",
             ] {
                 assert!(!allowed(bad), "{bad} 不该放行");
@@ -2484,7 +2484,7 @@ mod tests {
         });
         // 显式关掉 Gitee（off）时，Gitee 侧一条都不放行。
         with_gitee(Some("off"), || {
-            for bad in ["https://gitee.com/Fish-under-sea/FISH-Dock/releases/tag/v2.0.4", "https://gitee.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download/v2.2.0/feishu.fish-plugin"] {
+            for bad in ["https://gitee.com/Fishundersea/Atoll/releases/tag/v2.0.4", "https://gitee.com/Fishundersea/Atoll-Plugins/releases/download/v2.2.0/feishu.atoll-plugin"] {
                 assert!(!allowed(bad), "{bad} 不该放行");
             }
         });
@@ -2496,8 +2496,8 @@ mod tests {
     fn the_gitee_probe_asks_for_the_setup_checksum() {
         let repo = format!("{GITEE_REPO}/");
         let url = super::gitee_sums_url(&repo, "v2.2.0", "2.2.0");
-        assert_eq!(url, format!("{GITEE_REPO}/releases/download/v2.2.0/FISH-Dock-Setup-2.2.0.exe.sha256"));
-        assert!(url.ends_with("FISH-Dock-Setup-2.2.0.exe.sha256"), "2.2.0 只探 Setup：{url}");
+        assert_eq!(url, format!("{GITEE_REPO}/releases/download/v2.2.0/Atoll-Setup-2.2.0.exe.sha256"));
+        assert!(url.ends_with("Atoll-Setup-2.2.0.exe.sha256"), "2.2.0 只探 Setup：{url}");
         assert!(!url.contains("Update"), "不再回头探 Update：{url}");
     }
 
@@ -2512,7 +2512,7 @@ mod tests {
             // 「Release 加速」而不是「Gitee 附件」，这条用例就会随机红。
             with_empty_mirrors(|| {
                 let names = installer_names("2.0.4");
-                assert_eq!(names, ["FISH-Dock-Setup-2.0.4.exe".to_string()], "2.2.0 只下载 Setup，不再有 Update 候选");
+                assert_eq!(names, ["Atoll-Setup-2.0.4.exe".to_string()], "2.2.0 只下载 Setup，不再有 Update 候选");
                 for name in names {
                     let url = super::asset_url(crate::config::update_repo().trim_end_matches('/'), "2.0.4", &name);
                     let got = crate::sources::candidates(&url);
@@ -2532,7 +2532,7 @@ mod tests {
     // —— t38 O2：更新包下载的「候选 × 代理路 × 单总 deadline」编排（注入 fetch，无 Shared/无网络）——
     //
     // 这里原来是**另一把**锁（`static UPDATE_ENV_LOCK: Mutex<()>`）。t10 F1 实测两把锁
-    // 互不相干会让下面这批「设 FISH_DOCK_GH_PROXY」的用例与上面 Gitee 那批「读当下
+    // 互不相干会让下面这批「设 ATOLL_GH_PROXY」的用例与上面 Gitee 那批「读当下
     // GH_PROXY」的用例并行互踩：`candidates()` 多出「Release 加速」一条，候选表长度
     // 与 `[1].url` 的断言当场就错，并行 `cargo test -- updates` 5 次里 3 次红。
     // 现在它退役成共享锁的一个**别名**（同一把 `crate::sources::MIRROR_ENV_LOCK`），

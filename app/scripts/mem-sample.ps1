@@ -1,11 +1,11 @@
-<#
+﻿<#
 .SYNOPSIS
-    FISH Dock 内存采样器（单进程树）：按进程逐条记录 RSS/私有工作集/句柄/线程。
+    Atoll 内存采样器（单进程树）：按进程逐条记录 RSS/私有工作集/句柄/线程。
 
 .DESCRIPTION
     红线《禁止屎山十条》内存预算一节要求「必须实测，不许估」，并且要逐进程
     列表而不是一个总数。本脚本是采样核心（MemSample.psm1）的单根命令行入口：
-    把一个根进程（DSH-FISH.exe / wakuwaku.exe）连同它的整棵子树（WebView2 的
+    把一个根进程（Atoll.exe）连同它的整棵子树（WebView2 的
     browser / renderer / gpu-process / utility / crashpad-handler，以及插件派生
     的 node 后端与插件自带 runtime）按固定间隔落一份 CSV。
 

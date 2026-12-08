@@ -1,4 +1,4 @@
-# FISH Dock 宿主仓 · Agent 必读
+# Atoll 宿主仓 · Agent 必读
 
 > 本文件是本仓的**跨机器口径**：任何人克隆本仓都适用，只写「改这里一定会踩到的坑」。
 > 本机路径、工具链与凭据位置记录在 `docs/agents/local/<用户名>.md`（见第零节）。
@@ -36,7 +36,7 @@
 | `relay/` | 独立的崩溃报告中转代码，不在源码构建目录内 |
 | `.github/` | issue 模板、`CONTRIBUTING.md`（提交规则唯一出处）与工作流（`ci.yml`、`sync-plugin-packages.yml`） |
 
-官方插件本体与商店目录不在本仓，在 `Fish-under-sea/FISH-DOCK-Plugins`。
+官方插件本体与商店目录不在本仓，在 `Fish-under-sea/Atoll-Plugins`。
 
 ## 二、文档导航（改之前先读对应那份）
 
@@ -54,7 +54,7 @@
 ## 三、摘要与清单的权威来源
 
 - **宿主自身**：Release 必须附 `<exe>.sha256`，应用内更新从它读 digest；只给 `SHA256SUMS.txt` 会让 Dock 拒绝应用内升级。
-- **资源清单** `resources/manifest.json`：`product` 必须是 `FISH Dock`，`version` 必须等于 `app/src-tauri/tauri.conf.json`；统一通过 `app/scripts/prepare-installer.mjs` 的 `writeManifest` 生成，确保 7 项必填键（`schema` / `product` / `version` / `architecture` / `node_version` / `webview2_version` / `files`）与 `runtime.rs` 及 `installer.test.mjs` 回归测试一致。
+- **资源清单** `resources/manifest.json`：`product` 必须是 `Atoll`，`version` 必须等于 `app/src-tauri/tauri.conf.json`；统一通过 `app/scripts/prepare-installer.mjs` 的 `writeManifest` 生成，确保 7 项必填键（`schema` / `product` / `version` / `architecture` / `node_version` / `webview2_version` / `files`）与 `runtime.rs` 及 `installer.test.mjs` 回归测试一致。
 - **插件摘要**以插件仓的 `catalog/stable.json` 为准。
 
 ## 四、出包与发布
@@ -62,9 +62,9 @@
 - 当前统一发布单包 Setup（构建入口 `app/scripts/build-installer.ps1`）；应用内更新直接下载并校验 Setup 载荷及其 `.sha256` 摘要。
 - 资源由 `app/scripts/prepare-installer.mjs` 从已锁定摘要的 Node 包准备，清单通过 `writeManifest` 生成；Setup 启动时检测系统 Evergreen WebView2。
 - 从仓库根运行 `pwsh app/scripts/build-installer.ps1 -Resources <含 manifest.json 的资源目录>`；实际工具参数见脚本与 `docs/guides/installer-build.md`。复用现有资源时，先复制到 `.work/` 临时副本再修改。
-- 出包后用 7-Zip 验证完整性，抽取清单与 NOTICE 核对，并校验 `FISH-Dock-Setup-<ver>.exe.sha256`。
+- 出包后用 7-Zip 验证完整性，抽取清单与 NOTICE 核对，并校验 `Atoll-Setup-<ver>.exe.sha256`。
 - 推送、发布与部署须单独获得用户确认后执行。
-- **同步官方插件到本仓 Packages 栏**：插件仓发布新版本且 npm 源到位后，在 GitHub Actions 触发 `Sync Plugin Packages`（或运行 `gh workflow run sync-plugin-packages.yml --repo Fish-under-sea/FISH-Dock`，单包可加 `-f only=<feishu|clash|magpie>`），工作流会按插件仓 `catalog/stable.json` 校验 SHA-256 并将新版同步挂到本仓 GitHub Packages。
+- **同步官方插件到本仓 Packages 栏**：插件仓发布新版本且 npm 源到位后，在 GitHub Actions 触发 `Sync Plugin Packages`（或运行 `gh workflow run sync-plugin-packages.yml --repo Fish-under-sea/Atoll`，单包可加 `-f only=<feishu|clash|magpie>`），工作流会按插件仓 `catalog/stable.json` 校验 SHA-256 并将新版同步挂到本仓 GitHub Packages。
 
 ## 五、版本位与文档同步
 
@@ -88,19 +88,19 @@
 
 ## 七、Gitee 通道与国内镜像
 
-- Gitee 仓：`https://gitee.com/Fish-under-sea/FISH-Dock`，是**国内仓库入口**，发行与 catalog 的权威仍在 GitHub。
+- Gitee 仓：`https://gitee.com/Fishundersea/Atoll`，是**国内仓库入口**，发行与 catalog 的权威仍在 GitHub。
 - **Gitee tag 指向 Gitee 自有历史提交**：在 Gitee main 上重放 GitHub 本轮提交，核对两边树一致，再推送 Gitee main 和 tag；不直接推 GitHub tag、不强推历史。
-- 发布脚本 `app/scripts/gitee-release.ps1` 已参数化且默认指向本仓（`-Owner 'Fish-under-sea' -Repo 'FISH-Dock'`），并有上游保护（遇 `zhoupengjie/Wakuwaku` 直接 `throw`，除非显式 `-AllowUpstream`）。**无 `GITEE_TOKEN` 时脚本只校验不写入**；令牌来源见本机覆盖，令牌内容不得入库、写入 remote 或提交记录。
+- 发布脚本 `app/scripts/gitee-release.ps1` 已参数化且默认指向本仓（`-Owner 'Fish-under-sea' -Repo 'Atoll'`），并有上游保护（遇 `zhoupengjie/Wakuwaku` 直接 `throw`，除非显式 `-AllowUpstream`）。**无 `GITEE_TOKEN` 时脚本只校验不写入**；令牌来源见本机覆盖，令牌内容不得入库、写入 remote 或提交记录。
 - 请求 Gitee 返回 TLS `Authentication failed` 时，先用同一令牌经 Node TLS 验证身份；不要把 TLS 握手错误直接判成令牌失效。
 - 更新器的镜像机制是「配了才启用」：
 
   | 配置键 / 环境变量 | 默认 | 作用 |
   | --- | --- | --- |
-  | `url.raw_mirror` / `FISH_DOCK_RAW_MIRROR` | 空 | `raw.githubusercontent.com` 前缀镜像；`sources::picks` 另有开箱即用的 jsDelivr 候选 |
-  | `url.gh_proxy` / `FISH_DOCK_GH_PROXY` | 空 | GitHub Release 下载加速前缀 |
-  | `url.gitee_repo` / `FISH_DOCK_GITEE_REPO` | 主仓 Gitee 镜像（默认启用；`off`/`none`/`0` 关闭） | 更新检查候选 + Gitee 发行资产候选 + `updates::allowed` 放行边界 |
-  | `url.pet_mirror` / `FISH_DOCK_PET_MIRROR` | 空 | 宠物图库前缀镜像 |
-  | `mirror.prefer` / `FISH_DOCK_MIRROR_PREFER` | `auto` | `auto` 原地址优先、`domestic` 镜像优先、`overseas` 原地址优先 |
+  | `url.raw_mirror` / `ATOLL_RAW_MIRROR` | 空 | `raw.githubusercontent.com` 前缀镜像；`sources::picks` 另有开箱即用的 jsDelivr 候选 |
+  | `url.gh_proxy` / `ATOLL_GH_PROXY` | 空 | GitHub Release 下载加速前缀 |
+  | `url.gitee_repo` / `ATOLL_GITEE_REPO` | 主仓 Gitee 镜像（默认启用；`off`/`none`/`0` 关闭） | 更新检查候选 + Gitee 发行资产候选 + `updates::allowed` 放行边界 |
+  | `url.pet_mirror` / `ATOLL_PET_MIRROR` | 空 | 宠物图库前缀镜像 |
+  | `mirror.prefer` / `ATOLL_MIRROR_PREFER` | `auto` | `auto` 原地址优先、`domestic` 镜像优先、`overseas` 原地址优先 |
 
 - 择源统一入口：`sources::candidates(url)` = 原地址 + `picks(url)` 的镜像候选，**所有候选共用一个请求 deadline**；`plugin_store::download` 也走 `sources::fetch_bytes_with`。
 - 镜像文档须按实测结果逐项记录已验证的国内外可用源；尚无可用镜像的资源如实标注为待补齐。

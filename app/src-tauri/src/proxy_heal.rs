@@ -6,7 +6,7 @@
 //!     稳定（安装目录），不依赖插件装没装、升没升，卸载时随 exe 一起消失。
 //!   · 宿主在 `child.kill()` 之前兜底（plugin_process.rs）：插件 `deactivate`
 //!     超时被强杀时，注册表里那份代理还指着刚死的端口。
-//!   · 手工：`FISH-Dock.exe --proxy-heal`。
+//!   · 手工：`Atoll.exe --proxy-heal`。
 //!
 //! 判定顺序是**结论的一部分**，换顺序就会在「内核还在跑」时把代理关掉：
 //!   1. 没有租约 → 什么都不做（这是「没启动内核就不要开」的全部保证）；
@@ -286,7 +286,7 @@ pub fn run_at(root: Option<&Path>) -> i32 {
     code
 }
 
-// `%USERPROFILE%\.fish-dock\.<命名空间>\config\system-proxy.json`：只扫「点开头」
+// `%USERPROFILE%\.atoll\.<命名空间>\config\system-proxy.json`：只扫「点开头」
 // 的目录（插件命名空间的写法），宿主自己的 `host/` 与无关目录不看。
 fn leases(explicit: Option<&Path>) -> Vec<PathBuf> {
     let root = match explicit {
@@ -313,7 +313,7 @@ fn leases(explicit: Option<&Path>) -> Vec<PathBuf> {
 
 /// 这个用户的任务名（任务计划的根文件夹是全机的，所以名字带 SID）。
 pub fn task_name() -> Option<String> {
-    crate::logon::user_sid().map(|sid| format!("FISH Dock proxy heal-{sid}"))
+    crate::logon::user_sid().map(|sid| format!("Atoll proxy heal-{sid}"))
 }
 
 fn escape(text: &str) -> String {
@@ -327,7 +327,7 @@ pub fn task_xml(user: &str, exe: &str, args: &str) -> String {
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Author>FISH Dock</Author>
+    <Author>Atoll</Author>
     <Description>Puts the system proxy back when the kernel it pointed at is gone: once as you log on, and every five minutes. 内核不在时把系统代理恢复回去（登录时一次 + 每 5 分钟一次）。</Description>
   </RegistrationInfo>
   <Triggers>
@@ -514,7 +514,7 @@ fn write_proxy_shell(record: &Record) -> Result<(), String> {
     use base64::Engine as _;
     use std::os::windows::process::CommandExt as _;
     const SCRIPT: &str = r#"$ErrorActionPreference='Stop'
-$r = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:FISH_DOCK_HEAL_VALUES)))
+$r = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ATOLL_HEAL_VALUES)))
 $p = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
 Set-ItemProperty -LiteralPath $p -Name ProxyEnable -Value ([int]$r.enable) -Type DWord
 foreach ($k in @('ProxyServer','ProxyOverride')) {
@@ -522,9 +522,9 @@ foreach ($k in @('ProxyServer','ProxyOverride')) {
   if ($null -eq $v) { Remove-ItemProperty -LiteralPath $p -Name $k -ErrorAction SilentlyContinue }
   else { Set-ItemProperty -LiteralPath $p -Name $k -Value ([string]$v) -Type String }
 }
-Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class FishDockHeal{[DllImport("wininet.dll")]public static extern bool InternetSetOption(IntPtr h,int o,IntPtr b,int l);}'
-[void][FishDockHeal]::InternetSetOption([IntPtr]::Zero,39,[IntPtr]::Zero,0)
-[void][FishDockHeal]::InternetSetOption([IntPtr]::Zero,37,[IntPtr]::Zero,0)
+Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class AtollHeal{[DllImport("wininet.dll")]public static extern bool InternetSetOption(IntPtr h,int o,IntPtr b,int l);}'
+[void][AtollHeal]::InternetSetOption([IntPtr]::Zero,39,[IntPtr]::Zero,0)
+[void][AtollHeal]::InternetSetOption([IntPtr]::Zero,37,[IntPtr]::Zero,0)
 Write-Output 'ok'"#;
     let values = serde_json::json!({
         "enable": record.enable,
@@ -539,7 +539,7 @@ Write-Output 'ok'"#;
     let output = std::process::Command::new(shell)
         // -OutputFormat Text：不给它机会把错误包成 CLIXML，日志里要能一眼看懂。
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-OutputFormat", "Text", "-EncodedCommand", &script])
-        .env("FISH_DOCK_HEAL_VALUES", encoded)
+        .env("ATOLL_HEAL_VALUES", encoded)
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW：这是后台修，不弹黑框
         .output()
         .map_err(|error| format!("起不来 PowerShell：{error}"))?;
@@ -782,7 +782,7 @@ mod tests {
 
     #[test]
     fn the_task_runs_the_heal_once_at_logon_and_every_five_minutes() {
-        let xml = task_xml("S-1-5-21-1", r"C:\Program Files\FISH Dock\FISH-Dock.exe", FLAG);
+        let xml = task_xml("S-1-5-21-1", r"C:\Program Files\Atoll\Atoll.exe", FLAG);
         assert!(xml.contains("<LogonTrigger>"));
         assert!(xml.contains("<Interval>PT5M</Interval>"));
         assert!(xml.contains("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>"));
@@ -797,12 +797,12 @@ mod tests {
         std::fs::create_dir_all(folder.join("config")).unwrap();
         let file = folder.join("config").join("installed-plugins.json");
         let with = serde_json::json!({"schema":1,"entries":{
-            "fish.clash":{"manifest":{"id":"fish.clash","capabilities":["storage","system-proxy"]}},
-            "fish.magpie":{"manifest":{"id":"fish.magpie","capabilities":["storage"]}}
+            "atoll.clash":{"manifest":{"id":"atoll.clash","capabilities":["storage","system-proxy"]}},
+            "atoll.magpie":{"manifest":{"id":"atoll.magpie","capabilities":["storage"]}}
         }});
         std::fs::write(&file, with.to_string()).unwrap();
         assert_eq!(proxy_plugin_state(&folder), Some(true));
-        std::fs::write(&file, serde_json::json!({"schema":1,"entries":{"fish.magpie":{"manifest":{"capabilities":["storage"]}}}}).to_string()).unwrap();
+        std::fs::write(&file, serde_json::json!({"schema":1,"entries":{"atoll.magpie":{"manifest":{"capabilities":["storage"]}}}}).to_string()).unwrap();
         assert_eq!(proxy_plugin_state(&folder), Some(false));
         std::fs::remove_file(&file).unwrap();
         assert_eq!(proxy_plugin_state(&folder), None, "读不出来不能当成「没有」");

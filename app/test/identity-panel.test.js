@@ -12,7 +12,7 @@ function make(confirm = () => true) {
     invoke: async (command, args) => {
       calls.push({ command, args })
       if (command === 'identity_view') return { directory: 'X:/用户下载', missingMailCredentials: 1 }
-      if (command === 'identity_preview') return { ticket: 'private-ticket', name: 'accounts.zip', legacyAccounts: 2, mailAccounts: null, missingCredentials: 1, format: 'fish-dock/ofm-backup' }
+      if (command === 'identity_preview') return { ticket: 'private-ticket', name: 'accounts.zip', legacyAccounts: 2, mailAccounts: null, missingCredentials: 1, format: 'atoll/backup' }
       if (command === 'identity_export') return { saved: true, path: 'X:/用户下载/new.zip' }
       if (command === 'identity_import') return { imported: true, backup: 'X:/身份/.backups/txn-one' }
     },
@@ -21,11 +21,11 @@ function make(confirm = () => true) {
 }
 test('备份界面说明整个配置仓及实际默认导出位置', async () => {
   const { panel } = make(); await panel.load(); const html = panel.renderBackup()
-  assert.match(html, /FISH Dock 配置与备份/)
+  assert.match(html, /Atoll 配置与备份/)
   assert.match(html, /宿主设置.*插件.*配置/)
   assert.match(html, /导出配置备份 ZIP/)
   assert.match(html, /exports/)
-  assert.doesNotMatch(html, /首次使用系统「下载」目录|统一保存 OFM/)
+  assert.doesNotMatch(html, /首次使用系统「下载」目录/)
 })
 test('预览不会提交：旧业务资料只做识别，邮件身份保持不变', async () => {
   const { panel, calls } = make()

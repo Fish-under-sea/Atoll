@@ -16,7 +16,7 @@ const REPORT = {
   where: 'src\\taskbar.rs:1234:17',
   message: 'called `Option::unwrap()` on a `None` value',
   detail: 'thread pointer',
-  frames: ['wakuwaku.exe+0x4c1d20', 'ntdll.dll+0x5af38'],
+  frames: ['Atoll.exe+0x4c1d20', 'ntdll.dll+0x5af38'],
   os: 'Windows 11 25H2 (26200.6584) x64',
   webview2: '141.0.3537.71',
   home: 'taskbar',
@@ -57,7 +57,7 @@ function fakeForge() {
   }
 }
 
-const post = (body, ip = '203.0.113.9', headers = { 'x-wakuwaku': '1' }) => ({ method: 'POST', path: '/report', ip, header: n => headers[n], body: typeof body === 'string' ? body : JSON.stringify(body) })
+const post = (body, ip = '203.0.113.9', headers = { 'x-atoll': '1' }) => ({ method: 'POST', path: '/report', ip, header: n => headers[n], body: typeof body === 'string' ? body : JSON.stringify(body) })
 
 test('a report is checked field by field, and nothing else taken', async () => {
   const { check } = await load()
@@ -84,7 +84,7 @@ test("what could still be the person's is scrubbed again", async () => {
   assert.equal(scrub('in 我的项目 now'), 'in ‹…› now')
   assert.equal(scrub('key sk-ant-api03-abcdefgh1234 and xY9aB8cD7eF6gH5iJ4kL3mN2'), 'key <token> and <token>')
   assert.equal(scrub('open https://imap.corp.com/x?a=1: failed'), 'open https://<host>/…: failed')
-  assert.equal(scrub('see https://github.com/zhoupengjie/Wakuwaku'), 'see https://github.com/…')
+  assert.equal(scrub('see https://github.com/Fish-under-sea/Atoll'), 'see https://github.com/…')
   assert.equal(scrub('from 203.0.113.9 and 127.0.0.1, WebView2 141.0.3537.71'), 'from <ip> and 127.0.0.1, WebView2 141.0.3537.71')
   assert.equal(scrub('jump to 3f2a9c1e-6b1d-4c3a-9e2f-0a1b2c3d4e5f'), 'jump to <id>')
   assert.equal(scrub('island: mouse caught'), 'island: mouse caught')
@@ -192,11 +192,11 @@ test('not from her, too big, not JSON, not a report: refused', async () => {
 test('an issue mentions nobody and its code blocks stay closed', async () => {
   const { handle, memoryStore } = await load()
   const forge = fakeForge()
-  const r = { ...REPORT, message: '@zhoupengjie ~~~ fixes #1', where: 'a|b`c@d' }
+  const r = { ...REPORT, message: '@someone ~~~ fixes #1', where: 'a|b`c@d' }
   await handle(post(r), {}, memoryStore(), forge)
   const { title, body } = forge.issues[0]
-  assert.ok(!/@zhoupengjie/.test(body))
-  assert.ok(body.includes('@\u200bzhoupengjie'))
+  assert.ok(!/@someone/.test(body))
+  assert.ok(body.includes('@\u200bsomeone'))
   assert.equal((body.match(/^~~~/gm) || []).length % 2, 0)
   assert.ok(!title.includes('`') && !title.includes('@'))
   assert.ok(body.includes('a\\|b'))
@@ -220,15 +220,15 @@ test('GitHub and Gitee are asked as each wants', async () => {
     asked.push({ url, method: init.method || 'GET', headers: init.headers, body: init.body && JSON.parse(init.body) })
     return { ok: true, status: 201, json: async () => ({ number: 7, html_url: 'u', state: 'open', body: '' }), text: async () => '' }
   }
-  await github({ REPO: 'zhoupengjie/Wakuwaku', GITHUB_TOKEN: 't' }, fetcher).create('T', 'B')
-  assert.equal(asked[0].url, 'https://api.github.com/repos/zhoupengjie/Wakuwaku/issues')
+  await github({ REPO: 'Fish-under-sea/Atoll', GITHUB_TOKEN: 't' }, fetcher).create('T', 'B')
+  assert.equal(asked[0].url, 'https://api.github.com/repos/Fish-under-sea/Atoll/issues')
   assert.equal(asked[0].method, 'POST')
   assert.equal(asked[0].headers.authorization, 'Bearer t')
   assert.deepEqual(asked[0].body, { title: 'T', body: 'B', labels: ['crash'] })
-  await gitee({ REPO: 'zhoupengjie/Wakuwaku', GITEE_TOKEN: 'g' }, fetcher).create('T', 'B')
-  assert.equal(asked[1].url, 'https://gitee.com/api/v5/repos/zhoupengjie/issues')
+  await gitee({ REPO: 'Fish-under-sea/Atoll', GITEE_TOKEN: 'g' }, fetcher).create('T', 'B')
+  assert.equal(asked[1].url, 'https://gitee.com/api/v5/repos/Fish-under-sea/issues')
   assert.equal(asked[1].headers.authorization, 'token g')
-  assert.deepEqual(asked[1].body, { repo: 'Wakuwaku', title: 'T', body: 'B' })
-  await gitee({ REPO: 'zhoupengjie/Wakuwaku', GITEE_TOKEN: 'g' }, fetcher).comment('I8ABC1', 'C')
-  assert.equal(asked[2].url, 'https://gitee.com/api/v5/repos/zhoupengjie/Wakuwaku/issues/I8ABC1/comments')
+  assert.deepEqual(asked[1].body, { repo: 'Atoll', title: 'T', body: 'B' })
+  await gitee({ REPO: 'Fish-under-sea/Atoll', GITEE_TOKEN: 'g' }, fetcher).comment('I8ABC1', 'C')
+  assert.equal(asked[2].url, 'https://gitee.com/api/v5/repos/Fish-under-sea/Atoll/issues/I8ABC1/comments')
 })

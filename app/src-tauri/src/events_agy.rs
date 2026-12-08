@@ -462,7 +462,7 @@ pub enum PreToolDecision {
     Passthrough,
     /// 效率模式自动放行：输出 auto_approve 跳过客户端与 Dock 弹窗。
     AutoApprove,
-    /// 需要上 FISH Dock 人工批准。
+    /// 需要上 Atoll 人工批准。
     AskDock,
 }
 
@@ -485,9 +485,9 @@ pub fn read_host_efficiency_mode() -> bool {
         candidates.push(ud.join("config.json"));
     }
     if let Ok(profile) = crate::storage::profile_directory() {
-        candidates.push(profile.join(".fish-dock").join("host").join("config").join("config.json"));
+        candidates.push(profile.join(".atoll").join("host").join("config").join("config.json"));
     } else if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).filter(|v| !v.is_empty()) {
-        candidates.push(std::path::PathBuf::from(home).join(".fish-dock").join("host").join("config").join("config.json"));
+        candidates.push(std::path::PathBuf::from(home).join(".atoll").join("host").join("config").join("config.json"));
     }
     for path in candidates {
         let val = read_json_file(&path);
@@ -748,14 +748,14 @@ pub fn to_output(body: &str, is_q: bool) -> String {
                 return r#"{"decision":"allow"}"#.to_string();
             }
             let reason = format!(
-                "用户已在 FISH Dock 中选好了方案（请直接按以下选择继续执行，不要重复调用 ask_question）：\n{}",
+                "用户已在 Atoll 中选好了方案（请直接按以下选择继续执行，不要重复调用 ask_question）：\n{}",
                 lines.join("\n")
             );
             json!({ "decision": "deny", "reason": reason }).to_string()
         }
         Some("allow") => r#"{"decision":"auto_approve"}"#.to_string(),
         Some("deny") => {
-            let msg = decision.get("reason").and_then(Value::as_str).or_else(|| decision.get("message").and_then(Value::as_str)).unwrap_or("The user denied this action on FISH Dock.");
+            let msg = decision.get("reason").and_then(Value::as_str).or_else(|| decision.get("message").and_then(Value::as_str)).unwrap_or("The user denied this action on Atoll.");
             json!({ "decision": "deny", "reason": msg }).to_string()
         }
         _ => r#"{"decision":"allow"}"#.to_string(),
@@ -779,13 +779,13 @@ fn choice_text(picked: &Value) -> String {
 pub fn format_dock_sync_markdown(view: &Value, choice: &Value, approved: bool) -> Option<String> {
     let action = s(choice, "action");
     if action == "turbo_session" {
-        return Some("> **FISH Dock 已开启本会话极速放行**（后续审批交回 Antigravity）".to_string());
+        return Some("> **Atoll 已开启本会话极速放行**（后续审批交回 Antigravity）".to_string());
     }
     let kind = s(view, "kind");
     if kind == "question" && action == "answer" {
         let questions = view.get("questions").and_then(Value::as_array)?;
         let answers = choice.get("answers").and_then(Value::as_array)?;
-        let mut lines = vec!["> **FISH Dock 已提交回答**".to_string()];
+        let mut lines = vec!["> **Atoll 已提交回答**".to_string()];
         for (q, a) in questions.iter().zip(answers.iter()) {
             let qtext = clip(s(q, "question"), 80);
             let atext = clip(&choice_text(a), 140);
@@ -800,7 +800,7 @@ pub fn format_dock_sync_markdown(view: &Value, choice: &Value, approved: bool) -
         let summary = clip(s(view, "summary").lines().next().unwrap_or(""), 120);
         let label = if approved { "已批准" } else { "已拒绝" };
         let detail = if summary.is_empty() { String::new() } else { format!("：`{summary}`") };
-        return Some(format!("> **FISH Dock {label}** `{tool}`{detail}"));
+        return Some(format!("> **Atoll {label}** `{tool}`{detail}"));
     }
     None
 }
@@ -1065,13 +1065,13 @@ mod tests {
     fn permission_request_becomes_waiting_message_and_uri_spaces_decode() {
         let cmd = event("PreToolUse", json!({
             "stepIdx": 9,
-            "workspacePaths": ["H:/FISH Dock"],
+            "workspacePaths": ["H:/Atoll"],
             "toolCall": { "name": "run_command", "args": { "CommandLine": "rm -rf tmp" } }
         }));
         let msg = to_message(&for_ask(&cmd)).expect("PermissionRequest should become waiting message");
         assert_eq!(msg["mood"], "waiting");
         assert_eq!(msg["agent"], "agy");
-        assert_eq!(norm_path("file:///h%3A/FISH%20Dock"), norm_path(r"H:\FISH Dock"));
+        assert_eq!(norm_path("file:///h%3A/Atoll"), norm_path(r"H:\Atoll"));
     }
 
     #[test]
@@ -1131,7 +1131,7 @@ mod tests {
 
     #[test]
     fn conversation_annotation_turbo_overrides_global_review_and_manual_review_covers_all_tools() {
-        let dir = std::env::temp_dir().join(format!("fish-dock-agy-ann-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("atoll-agy-ann-{}", std::process::id()));
         let ann_dir = dir.join("antigravity").join("annotations");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&ann_dir).unwrap();
@@ -1250,11 +1250,11 @@ mod tests {
         });
         let q_choice = json!({ "action": "answer", "answers": [["升级"], { "text": "自定义" }] });
         let md = format_dock_sync_markdown(&q_view, &q_choice, true).unwrap();
-        assert!(md.contains("FISH Dock 已提交回答") && md.contains("要升级吗：升级") && md.contains("选哪个：自定义"));
+        assert!(md.contains("Atoll 已提交回答") && md.contains("要升级吗：升级") && md.contains("选哪个：自定义"));
 
         let p_view = json!({ "kind": "permission", "tool": "Bash", "summary": "rm -rf tmp" });
         let p_md = format_dock_sync_markdown(&p_view, &json!({ "action": "deny" }), false).unwrap();
-        assert!(p_md.contains("FISH Dock 已拒绝") && p_md.contains("Bash") && p_md.contains("rm -rf tmp"));
+        assert!(p_md.contains("Atoll 已拒绝") && p_md.contains("Bash") && p_md.contains("rm -rf tmp"));
         assert!(format_dock_sync_markdown(&p_view, &json!({ "action": "turbo_session" }), true).unwrap().contains("极速放行"));
     }
 }

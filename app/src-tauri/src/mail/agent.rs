@@ -838,7 +838,7 @@ fn talk_args(agent: Agent, conf: &Conf, hooks: &Path, own: (String, String), cwd
 // Her hooks as a Claude Code settings file, for a session that leaves the
 // person's settings out: <data>/mail/.wakuwaku-hooks.json.
 fn hooks_file(sh: &Shared) -> PathBuf {
-    let file = home(sh).join(".wakuwaku-hooks.json");
+    let file = home(sh).join(".atoll-hooks.json");
     let hooks = crate::connection::install(&json!({}), sh.port, false);
     let _ = std::fs::create_dir_all(home(sh));
     let _ = std::fs::write(&file, serde_json::to_string_pretty(&hooks).unwrap_or_default());

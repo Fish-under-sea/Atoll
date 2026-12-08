@@ -48,7 +48,7 @@
   // ring lit still 1.4 s (0.2 s up, 0.2 s down), no glow, the dot no hop.
   const STILL_MS = 1400
   const STILL_FADE_MS = 200
-  // Held (the hold setting, zhoupengjie/Wakuwaku#65): its light down over
+  // Held (the hold setting, upstream #65): its light down over
   // the same 0.56 s once the hold is over, from lit, still.
   const FADE_OUT_MS = FADE_LEAD_MS + TAIL_MS
   // The dot's coming (0.25 s, a little past full size and back) and its hop.
@@ -120,7 +120,7 @@
 
   // How long the island stays open by itself (endCue open, cueFor's open):
   // what endCue governs as long as the hold says (it stayed its fixed few
-  // seconds whatever was chosen, zhoupengjie/Wakuwaku#65), until seen
+  // seconds whatever was chosen, upstream #65), until seen
   // being Infinity: open until the pointer has been over it (island.js
   // seenNudge). A session waiting on you, a new version, what happens
   // inside a turn: their own time (ms), as before.
@@ -288,7 +288,7 @@
     return f[f.length - 1][1]
   }
 
-  // --- Held: the hold setting (zhoupengjie/Wakuwaku#65) ----------------------------------
+  // --- Held: the hold setting (upstream #65) ----------------------------------
   // A ring turned and faded in its 2.8 s whatever the hold said. Held (hold:
   // its ms, Infinity until seen), its turns are the same, but it is not let
   // fade as they end: lit, still, until the hold is over, counted from the

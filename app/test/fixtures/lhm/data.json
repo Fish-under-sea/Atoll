@@ -1,5 +1,5 @@
 {"id":0,"Version":"0.9.6","Text":"Sensor","Min":"Min","Value":"Value","Max":"Max","ImageURL":"","Children":[
-{"id":1,"Text":"WAKU-DESKTOP","Min":"","Value":"","Max":"","ImageURL":"images_icon/computer.png","Children":[
+{"id":1,"Text":"ATOLL-DESKTOP","Min":"","Value":"","Max":"","ImageURL":"images_icon/computer.png","Children":[
  {"id":2,"Text":"ASUS ROG STRIX B650E-F GAMING WIFI","Min":"","Value":"","Max":"","HardwareId":"/motherboard","ImageURL":"images_icon/mainboard.png","Children":[
   {"id":3,"Text":"Nuvoton NCT6799D","Min":"","Value":"","Max":"","HardwareId":"/lpc/nct6799d/0","ImageURL":"images_icon/chip.png","Children":[
    {"id":4,"Text":"Voltages","Min":"","Value":"","Max":"","ImageURL":"images_icon/voltage.png","Children":[

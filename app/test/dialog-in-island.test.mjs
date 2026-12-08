@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const pet = path.join(root, 'app/src/pet')
-const browser = process.env.FISH_DOCK_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+const browser = process.env.ATOLL_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 async function eventually(job, timeout = 15000) {
@@ -113,7 +113,7 @@ test('确认弹窗落在岛内、跟随岛的位置，不再钉在屏幕中央',
   try {
     await access(browser)
   } catch {
-    t.skip('设置 FISH_DOCK_TEST_BROWSER 指向已安装 Chromium')
+    t.skip('设置 ATOLL_TEST_BROWSER 指向已安装 Chromium')
     return
   }
   const source = await readFile(path.join(pet, 'settings.js'), 'utf8')

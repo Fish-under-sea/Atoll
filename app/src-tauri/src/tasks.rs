@@ -357,7 +357,7 @@ mod imp {
     const SHGFI_LARGEICON: u32 = 0x0;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     // The desktop and the taskbars themselves: shown, unowned, never buttons.
-    const NOT_TASKS: [&str; 5] = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "WakuwakuTaskbarHost"];
+    const NOT_TASKS: [&str; 5] = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "AtollTaskbarHost"];
     // Untitled windows' helpers: the shell's and an input method's, never a
     // program's own window (its button's label is the program's name).
     const UNTITLED_NOT_TASKS: [&str; 7] = ["IME", "MSCTFIME UI", "tooltips_class32", "ForegroundStaging", "TaskListThumbnailWnd", "ThumbnailDeviceHelperWnd", "EdgeUiInputTopWndClass"];
@@ -575,7 +575,7 @@ mod imp {
         #[test]
         fn an_untitled_window_is_the_programs_own_or_a_helper() {
             assert!(untitled_is_task("Chrome_WidgetWin_1", r"C:\Users\fish\AppData\Local\Programs\DSH NEXT\DSH NEXT.exe"));
-            assert!(untitled_is_task("Tauri Window", r"C:\Users\fish\AppData\Local\Programs\FISH Dock\FISH-Dock.exe"));
+            assert!(untitled_is_task("Tauri Window", r"C:\Users\fish\AppData\Local\Programs\Atoll\Atoll.exe"));
             assert!(untitled_is_task("Notepad", r"C:\Windows\System32\notepad.exe"));
             for class in ["IME", "MSCTFIME UI", "tooltips_class32", "ForegroundStaging", "TaskListThumbnailWnd"] {
                 assert!(!untitled_is_task(class, r"C:\Windows\System32\someapp.exe"), "{class}");

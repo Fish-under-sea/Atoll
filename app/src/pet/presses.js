@@ -1,5 +1,5 @@
 // What a press on a program's button does by the mouse button and the keys
-// held, as on Windows 11's own taskbar (zhoupengjie/Wakuwaku#36): the same
+// held, as on Windows 11's own taskbar (upstream #36): the same
 // on her taskbar (island.js) and on hers on other displays (bar.js). Loaded
 // by their pages before them, and required by the tests.
 ;(function (root) {

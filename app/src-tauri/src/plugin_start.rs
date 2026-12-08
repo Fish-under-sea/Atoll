@@ -657,7 +657,7 @@ fn drive_in(slot: &Mutex<Option<Scheduler>>, host: Option<&Path>, attempt: impl 
             // worker 回来时 finish 走到期/late 分支；真卡死时整轮同样卡在 join——如实口径。
             let abandoned = running > 0 && !pending && overdue;
             if abandoned && !warned_abandoned {
-                eprintln!("FISH Dock: 插件自启到期，仍有 {running} 个在途 worker；无法强杀，等待其结束后按迟到结果记账");
+                eprintln!("Atoll: 插件自启到期，仍有 {running} 个在途 worker；无法强杀，等待其结束后按迟到结果记账");
                 warned_abandoned = true;
             }
             let received = if abandoned {
@@ -692,7 +692,7 @@ fn drive_in(slot: &Mutex<Option<Scheduler>>, host: Option<&Path>, attempt: impl 
         let locked = slot.lock().unwrap_or_else(|poison| poison.into_inner());
         locked.as_ref().map(Scheduler::summary).unwrap_or_default()
     };
-    eprintln!("FISH Dock: 插件自启一轮结束 {summary}");
+    eprintln!("Atoll: 插件自启一轮结束 {summary}");
 }
 
 // t14 repair F3：终态落盘。failed 已在 scheduled_attempt 的失败分支写过（带 phase/elapsed），
@@ -700,7 +700,7 @@ fn drive_in(slot: &Mutex<Option<Scheduler>>, host: Option<&Path>, attempt: impl 
 // state 字段区分成功与失败：state="ready" 表示启动成功，state="stopped"/"failed" 表示失败/取消。
 fn log_finish(host: Option<&Path>, assignment: &Assignment, state: State) {
     eprintln!(
-        "FISH Dock: [plugin-start] id={} attempt={}/{} state={}",
+        "Atoll: [plugin-start] id={} attempt={}/{} state={}",
         assignment.token.id,
         assignment.attempt,
         MAX_ATTEMPTS,
@@ -757,13 +757,13 @@ mod tests {
     fn one_attempt_gets_one_shared_budget() {
         let t0 = Instant::now();
         let mut cold = scheduler(t0, true);
-        cold.enqueue(token("fish.clash", 0), t0);
+        cold.enqueue(token("atoll.clash", 0), t0);
         let cold_take = cold.take(t0);
         assert_eq!(cold_take.len(), 1);
         assert_eq!(cold_take[0].budget, Duration::from_secs(60), "冷态一次尝试共享 60 秒");
 
         let mut warm = scheduler(t0, false);
-        warm.enqueue(token("fish.clash", 0), t0);
+        warm.enqueue(token("atoll.clash", 0), t0);
         let warm_take = warm.take(t0);
         assert_eq!(warm_take[0].budget, Duration::from_secs(10), "热态一次尝试共享 10 秒");
     }
@@ -773,7 +773,7 @@ mod tests {
     fn at_most_three_retries_with_the_fixed_backoff() {
         let t0 = Instant::now();
         let mut s = scheduler(t0, true);
-        s.enqueue(token("fish.clash", 0), t0);
+        s.enqueue(token("atoll.clash", 0), t0);
         let first = s.take(t0);
         assert_eq!(first[0].attempt, 1);
         assert_eq!(s.finish(&first[0], transient(), t0), State::Retrying);
@@ -808,7 +808,7 @@ mod tests {
     fn the_lifecycle_budget_stops_new_attempts() {
         let t0 = Instant::now();
         let mut s = scheduler(t0, true);
-        s.enqueue(token("fish.magpie", 0), t0);
+        s.enqueue(token("atoll.magpie", 0), t0);
         let first = s.take(t0);
         let late = t0 + Duration::from_secs(179);
         assert_eq!(s.finish(&first[0], transient(), late), State::Retrying, "179 秒时还能排一次重试");
@@ -847,9 +847,9 @@ mod tests {
     fn a_plugin_has_only_one_attempt_in_flight() {
         let t0 = Instant::now();
         let mut s = scheduler(t0, true);
-        let first = s.enqueue(token("fish.clash", 3), t0);
+        let first = s.enqueue(token("atoll.clash", 3), t0);
         assert!(first.started && !first.already);
-        let again = s.enqueue(token("fish.clash", 3), t0 + Duration::from_millis(1));
+        let again = s.enqueue(token("atoll.clash", 3), t0 + Duration::from_millis(1));
         assert!(!again.started && again.already, "同代次重复入队必须被忽略");
         let taken = s.take(t0 + Duration::from_millis(2));
         assert_eq!(taken.len(), 1);
@@ -862,9 +862,9 @@ mod tests {
     fn a_new_generation_drops_a_late_result() {
         let t0 = Instant::now();
         let mut s = scheduler(t0, true);
-        s.enqueue(token("fish.clash", 0), t0);
+        s.enqueue(token("atoll.clash", 0), t0);
         let old = s.take(t0)[0].clone();
-        let replaced = s.enqueue(token("fish.clash", 1), t0 + Duration::from_millis(10));
+        let replaced = s.enqueue(token("atoll.clash", 1), t0 + Duration::from_millis(10));
         assert!(replaced.replaced && replaced.started);
         let fresh = s.take(t0 + Duration::from_millis(20));
         assert_eq!(fresh.len(), 1);
@@ -882,7 +882,7 @@ mod tests {
     fn permanent_errors_are_not_retried() {
         let t0 = Instant::now();
         let mut s = scheduler(t0, true);
-        s.enqueue(token("fish.clash", 0), t0);
+        s.enqueue(token("atoll.clash", 0), t0);
         let assignment = s.take(t0)[0].clone();
         let state = s.finish(
             &assignment,
@@ -902,10 +902,10 @@ mod tests {
     fn cancel_stops_a_pending_retry_and_a_late_result() {
         let t0 = Instant::now();
         let mut s = scheduler(t0, true);
-        s.enqueue(token("fish.clash", 0), t0);
+        s.enqueue(token("atoll.clash", 0), t0);
         let assignment = s.take(t0)[0].clone();
-        s.cancel("fish.clash", "用户已停用");
-        assert_eq!(s.state_of("fish.clash"), Some(State::Stopped));
+        s.cancel("atoll.clash", "用户已停用");
+        assert_eq!(s.state_of("atoll.clash"), Some(State::Stopped));
         assert!(!s.pending());
         assert_eq!(s.finish(&assignment, Outcome::Ready { service: "ready" }, t0), State::Stopped);
         assert!(s.take(t0 + Duration::from_secs(1)).is_empty());
@@ -918,12 +918,12 @@ mod tests {
     fn the_card_payload_has_the_stable_field_names() {
         let t0 = Instant::now();
         let mut s = scheduler(t0, true);
-        s.enqueue(token("fish.clash", 0), t0);
+        s.enqueue(token("atoll.clash", 0), t0);
         let row = s.snapshot(t0)[0].clone();
         for field in ["id", "state", "phase", "attempt", "maxAttempts", "reason", "retryInMs", "permanent"] {
             assert!(row.get(field).is_some(), "缺字段 {field}：{row}");
         }
-        assert_eq!(row["id"], "fish.clash");
+        assert_eq!(row["id"], "atoll.clash");
         assert_eq!(row["state"], "starting");
         assert_eq!(row["phase"], Value::Null, "还没失败时阶段是 null");
         assert_eq!(row["attempt"], json!(0));
@@ -949,11 +949,11 @@ mod tests {
         let t0 = Instant::now();
         for outcome in [Outcome::Ready { service: "ready" }, Outcome::permanent(Phase::Hello, "合成永久失败")] {
             let mut s = scheduler(t0, true);
-            s.enqueue(token("fish.clash", 0), t0);
+            s.enqueue(token("atoll.clash", 0), t0);
             let assignment = s.take(t0)[0].clone();
             let terminal = s.finish(&assignment, outcome, t0);
             assert!(matches!(terminal, State::Ready | State::Failed));
-            s.cancel("fish.clash", "用户手动停用");
+            s.cancel("atoll.clash", "用户手动停用");
             let row = s.snapshot(t0)[0].clone();
             assert_eq!(row["state"], "stopped", "终态也要清成 stopped：{row}");
             assert_eq!(row["permanent"], false, "旧失败理由不许挂在新状态上");
@@ -968,12 +968,12 @@ mod tests {
     fn forget_removes_the_scheduling_record_so_the_card_follows_the_instance() {
         let t0 = Instant::now();
         let mut s = scheduler(t0, true);
-        s.enqueue(token("fish.clash", 0), t0);
+        s.enqueue(token("atoll.clash", 0), t0);
         let assignment = s.take(t0)[0].clone();
         s.finish(&assignment, Outcome::permanent(Phase::Verify, "合成失败"), t0);
-        assert_eq!(s.state_of("fish.clash"), Some(State::Failed));
-        s.forget("fish.clash");
-        assert_eq!(s.state_of("fish.clash"), None, "记录摘掉后 view 只能回落 running");
+        assert_eq!(s.state_of("atoll.clash"), Some(State::Failed));
+        s.forget("atoll.clash");
+        assert_eq!(s.state_of("atoll.clash"), None, "记录摘掉后 view 只能回落 running");
         assert_eq!(s.snapshot(t0).as_array().unwrap().len(), 0);
     }
 
@@ -983,11 +983,11 @@ mod tests {
         let t0 = Instant::now();
         let old = scheduler(t0, true).with_round(1);
         let mut old = old;
-        old.enqueue(token("fish.clash", 0), t0);
+        old.enqueue(token("atoll.clash", 0), t0);
         let stale = old.take(t0)[0].clone();
         // begin 换了一轮：同一 id/代次/attempt 编号在新轮里再取一次。
         let mut fresh = scheduler(t0, true).with_round(2);
-        fresh.enqueue(token("fish.clash", 0), t0);
+        fresh.enqueue(token("atoll.clash", 0), t0);
         let assignment = fresh.take(t0)[0].clone();
         assert_eq!(assignment.round, 2);
         let state = fresh.finish(&stale, Outcome::Ready { service: "ready" }, t0);
@@ -1000,7 +1000,7 @@ mod tests {
     fn a_ready_that_arrives_after_the_lifecycle_is_recorded_as_late_not_ready() {
         let t0 = Instant::now();
         let mut s = scheduler(t0, true);
-        s.enqueue(token("fish.magpie", 0), t0);
+        s.enqueue(token("atoll.magpie", 0), t0);
         let assignment = s.take(t0)[0].clone();
         let late = t0 + Duration::from_secs(181);
         let state = s.finish(&assignment, Outcome::Ready { service: "ready" }, late);
@@ -1015,7 +1015,7 @@ mod tests {
     fn expiry_marks_an_in_flight_attempt_failed_and_pending_stops() {
         let t0 = Instant::now();
         let mut s = scheduler(t0, true);
-        s.enqueue(token("fish.magpie", 0), t0);
+        s.enqueue(token("atoll.magpie", 0), t0);
         let _assignment = s.take(t0)[0].clone();
         s.expire(t0 + Duration::from_secs(181));
         assert!(!s.pending(), "到期后不再有待重试");
@@ -1054,7 +1054,7 @@ mod tests {
         ));
         {
             let mut locked = slot.lock().unwrap();
-            locked.as_mut().unwrap().enqueue(token("fish.magpie", 0), Instant::now());
+            locked.as_mut().unwrap().enqueue(token("atoll.magpie", 0), Instant::now());
         }
         drive_in(&slot, None, |_assignment| {
             std::thread::sleep(Duration::from_millis(250));
@@ -1081,7 +1081,7 @@ mod tests {
         ));
         {
             let mut locked = slot.lock().unwrap();
-            locked.as_mut().unwrap().enqueue(token("fish.clash", 0), Instant::now());
+            locked.as_mut().unwrap().enqueue(token("atoll.clash", 0), Instant::now());
         }
         let calls = std::sync::atomic::AtomicU32::new(0);
         let began = Instant::now();
@@ -1094,7 +1094,7 @@ mod tests {
         let locked = slot.lock().unwrap();
         let scheduler = locked.as_ref().unwrap();
         assert!(!scheduler.pending(), "panic 之后不许永远「启动中」");
-        assert_eq!(scheduler.state_of("fish.clash"), Some(State::Failed));
+        assert_eq!(scheduler.state_of("atoll.clash"), Some(State::Failed));
     }
     // t14 repair F3：终态落盘测试。验证 ready/stopped 状态写入 plugin-failures.log。
     #[test]

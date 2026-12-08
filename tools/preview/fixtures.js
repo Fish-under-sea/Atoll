@@ -158,7 +158,7 @@
     dinner: 'dinner-1@example.org',
     dinnerBack: 'dinner-2@example.org',
     christmas: 'christmas-1@example.org',
-    pr52: 'wakuwaku/pull/52@example.com',
+    pr52: 'atoll/pull/52@example.com',
     school: 'qc-school-2027@example.org',
     move: 'migration-1@example.com',
     moveBack: 'migration-2@example.com',
@@ -180,12 +180,12 @@
         toHome(109, 108, PEOPLE.lena, '圣诞节回不回家？', { id: ID.christmas, seen: true, answered: true, text: '米拉！\n\n妈妈问你圣诞节回不回来，她想早点准备圣诞晚餐 😄 回来的话告诉我哪天到，我去车站接你。\n\nLena' }),
         toHome(110, 100, PEOPLE.aliyun, '函数计算 9 月账单', { files: [file('账单-2026-09.pdf', 96512)], text: '尊敬的用户：\n\n你的函数计算 9 月账单已出：¥3.42。明细见附件，也可以在费用中心查看。' }),
         toHome(111, 80, PEOPLE.cloudflare, 'Your Worker relay was deployed', { text: 'Your Worker "relay" was deployed successfully.\n\nVersion: 3f9c1a2\n\nView it in your dashboard.' }),
-        toHome(112, 52, PEOPLE.github, '[wakuwaku] 邮件页的双栏 (#52)', { id: ID.pr52, seen: true, text: 'Kai opened a pull request: #52 邮件页的双栏\n\n列表和信并排，像 Thunderbird 那样；屏幕窄时还是一栏。\n\n— Reply to this email directly or view it on GitHub.' }),
+        toHome(112, 52, PEOPLE.github, '[atoll] 邮件页的双栏 (#52)', { id: ID.pr52, seen: true, text: 'Kai opened a pull request: #52 邮件页的双栏\n\n列表和信并排，像 Thunderbird 那样；屏幕窄时还是一栏。\n\n— Reply to this email directly or view it on GitHub.' }),
         toHome(113, 31, PEOPLE.anna, '这周找个时间吃饭？', { id: ID.dinner, seen: true, answered: true, text: '米拉：\n\n好久没见了！这周找个时间吃饭？周四或周五晚上我都行。\n\nAnna' }),
-        toHome(114, 30, PEOPLE.gitee, '仓库 wakuwaku 收到一个新的 Star', { text: '你好，林米拉：\n\n用户 kirin 给你的仓库 wakuwaku 点了一个 Star，现在一共 128 个。' }),
+        toHome(114, 30, PEOPLE.gitee, '仓库 atoll 收到一个新的 Star', { text: '你好，林米拉：\n\n用户 kirin 给你的仓库 atoll 点了一个 Star，现在一共 128 个。' }),
         toHome(115, 26, PEOPLE.werner, 'Summer School on Quantum Computing 2027', { id: ID.school, flagged: true, files: [file('poster.pdf', 1284391)], text: 'Dear Mira,\n\nwe are happy to announce the Summer School on Quantum Computing, 5–16 July 2027: lectures, hands-on labs and a poster session. Travel grants are available.\n\nApplications are open until 31 January. The poster is attached; please share it with your group.\n\nBest regards,\nWerner' }),
-        toHome(116, 20, PEOPLE.github, 'Re: [wakuwaku] 邮件页的双栏 (#52)', { seen: true, parent: ID.pr52, refs: [ID.pr52], text: '@mira 看了一下：窄屏下切回一栏时，打开的信要留着。其他都好。\n\n— Reply to this email directly or view it on GitHub.' }),
-        toHome(117, 5, PEOPLE.github, '[wakuwaku] #52 merged into main', { parent: ID.pr52, refs: [ID.pr52], text: 'Merged #52 into main.\n\n— Reply to this email directly or view it on GitHub.' }),
+        toHome(116, 20, PEOPLE.github, 'Re: [atoll] 邮件页的双栏 (#52)', { seen: true, parent: ID.pr52, refs: [ID.pr52], text: '@mira 看了一下：窄屏下切回一栏时，打开的信要留着。其他都好。\n\n— Reply to this email directly or view it on GitHub.' }),
+        toHome(117, 5, PEOPLE.github, '[atoll] #52 merged into main', { parent: ID.pr52, refs: [ID.pr52], text: 'Merged #52 into main.\n\n— Reply to this email directly or view it on GitHub.' }),
         toHome(118, 1, PEOPLE.anna, '周五见：我订好了那家餐厅', { parent: ID.dinnerBack, refs: [ID.dinner, ID.dinnerBack], text: '太好了！我订了周五晚上 7 点老城那家越南餐厅，四个人，Hannah 也来。\n\n周五见！\nAnna' }),
       ],
       sent: [
@@ -316,7 +316,7 @@
   // What the plugins off above (PLUGINS) say once they are turned on (put
   // somewhere from the picker: fake-tauri.js widgetsNow).
   const SLEEPING = {
-    ci: { id: 'ci-main', plugin: 'ci', from: 'script', on: true, icon: 'check', color: '#34d27b', label: 'wakuwaku · main', value: '通过', detail: { sizes: ['s', 'm'], extra: '3 分钟前' } },
+    ci: { id: 'ci-main', plugin: 'ci', from: 'script', on: true, icon: 'check', color: '#34d27b', label: 'atoll · main', value: '通过', detail: { sizes: ['s', 'm'], extra: '3 分钟前' } },
     devserver: { id: 'devserver', plugin: 'devserver', from: 'script', on: true, icon: 'server', color: '#36cfc9', label: 'localhost:5173', value: '运行中' },
     stretch: { id: 'stretch', plugin: 'stretch', from: 'script', on: true, icon: 'timer', color: '#b18cff', label: '久坐提醒', value: '32 分钟后' },
   }
@@ -337,7 +337,7 @@
   }
   const WINDOWS = [
     app('Explorer', '#f2c23a', 'F', ['下载'], { pinned: true }),
-    app('Edge', '#1f9be0', 'E', ['Wakuwaku · GitHub'], { pinned: true }),
+    app('Edge', '#1f9be0', 'E', ['Atoll · GitHub'], { pinned: true }),
     app('Terminal', '#3b3f4a', '>', ['pet — claude', 'mail — codex'], { front: true }),
     app('Code', '#2f80ed', 'C', ['island.js — pet']),
     app('Claude', '#d97757', '✳', ['Claude']),

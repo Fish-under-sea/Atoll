@@ -225,7 +225,7 @@ fn ensure(sh: &Arc<Shared>, label: &'static str, url: &str, rect: (i32, i32, i32
     std::thread::spawn(move || {
         use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
         let built = WebviewWindowBuilder::new(&sh.app, label, WebviewUrl::App(url.into()))
-            .title("FISH Dock top bar")
+            .title("Atoll top bar")
             .inner_size(rect.2 as f64 / sf, rect.3 as f64 / sf)
             .additional_browser_args(crate::browser_args(&sh))
             .data_directory(crate::webview_dir(&sh))

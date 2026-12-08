@@ -10,7 +10,7 @@
 
 | 脚本 | 岛上显示 | 说明 |
 | --- | --- | --- |
-| `waku <命令>` | cargo build · ⏳ 2:13，跑完叫开灵动岛：✓ 或 ✗ 退出码 | 命令照常在当前终端里跑。`waku.cmd`（cmd）和 `waku`（Git Bash）是同一个 |
+| `atoll <命令>` | cargo build · ⏳ 2:13，跑完叫开灵动岛：✓ 或 ✗ 退出码 | 命令照常在当前终端里跑。`atoll.cmd`（cmd）和 `atoll`（Git Bash）是同一个 |
 | `ci.ps1 -Repo owner/repo [-Prs]` | main · CI ✓ 通过；PR · 3 个开着 #12✓ #15✗ | GitHub Actions；看着在跑的那次结束时叫开灵动岛。公开仓库不用 token，私有仓库设 `GITHUB_TOKEN` |
 | `pomodoro.ps1` | 专注 · 第 1 轮 18:32 | 25 + 5 分钟，每 4 轮长休息；到点叫开灵动岛 |
 | `countdown.ps1 -At '2026-10-10 18:00' -Title 交周报` | 交周报 还有 1 天 6 小时 | 也可以 `-File deadlines.txt`，一行一个；提前 1 小时和到点各提醒一次 |
@@ -31,7 +31,7 @@
 三条路，按你怎么收信选：
 
 - **用 Thunderbird 收信**：装[扩展](../../integrations/thunderbird)，Thunderbird 已经登录好了，什么都不用再给。
-- **QQ、163、126、Gmail、iCloud、Yahoo 等**：`mail-imap.ps1`。先运行一次 `-Setup`，它会告诉你去哪里生成授权码（应用专用密码，不是登录密码），验证能登录后加密存起来（用你的 Windows 账号加密，存在 `%LOCALAPPDATA%\wakuwaku\secrets`），以后不带 `-Setup` 运行。
+- **QQ、163、126、Gmail、iCloud、Yahoo 等**：`mail-imap.ps1`。先运行一次 `-Setup`，它会告诉你去哪里生成授权码（应用专用密码，不是登录密码），验证能登录后加密存起来（用你的 Windows 账号加密，存在 `%LOCALAPPDATA%\Atoll\secrets`），以后不带 `-Setup` 运行。
 - **Outlook.com、Hotmail、公司或学校的 Microsoft 365**：微软从 2024 年 9 月起不再让邮件程序用密码登录，只能 OAuth：`mail-microsoft.ps1`。要先在微软那边注册一个应用（免费，五分钟，步骤写在脚本开头），然后 `-Setup` 在浏览器里登录一次。
 
 发件人和主题是私密的（`private`）：设置里的「显示具体内容」关掉时，岛上只显示「3 封未读」，新邮件冒头也只说数量。
@@ -87,6 +87,6 @@
 
 ---
 
-**Widgets in the island, from scripts.** POST that JSON to `http://127.0.0.1:47213/widget` and it shows in the island while no session needs you; send it again within `ttl` seconds to keep it there. The fields are in the table above. The scripts here: `waku` (tell me when a command is done), CI and pull requests, a pomodoro, deadlines, dev servers, stocks/rates/coins, weather, a stretch reminder, and mail over IMAP, Microsoft Graph, or Thunderbird. The weather, stocks, pomodoro, countdown, stretch, CI and dev-server ones she also runs for you when switched on in the Plugins page, but as part of herself (in her own process: no PowerShell, no process of their own), showing exactly what these scripts send, with the same parameters; she no longer runs these scripts, which stay as samples to start your own from, or to run by hand.
+**Widgets in the island, from scripts.** POST that JSON to `http://127.0.0.1:47213/widget` and it shows in the island while no session needs you; send it again within `ttl` seconds to keep it there. The fields are in the table above. The scripts here: `atoll` (tell me when a command is done), CI and pull requests, a pomodoro, deadlines, dev servers, stocks/rates/coins, weather, a stretch reminder, and mail over IMAP, Microsoft Graph, or Thunderbird. The weather, stocks, pomodoro, countdown, stretch, CI and dev-server ones she also runs for you when switched on in the Plugins page, but as part of herself (in her own process: no PowerShell, no process of their own), showing exactly what these scripts send, with the same parameters; she no longer runs these scripts, which stay as samples to start your own from, or to run by hand.
 
 A widget is small at least (its icon and value). Its `detail`, as an object, says which sizes it has (`sizes`: `s`, `m`, `l`) and gives the larger ones more to show: `extra` (a few words, 24 characters: its second line), `series` (`points`, 120 at most, with `unit`, `hi`, `lo`) and `rows` (12 at most, each of `from code name when price change value unit kind icon`, 16 characters each, `subject text`, 60, `at` and `points`). Longer words are cut with "…"; anything else is dropped. A string `detail`, as before, is its extra.

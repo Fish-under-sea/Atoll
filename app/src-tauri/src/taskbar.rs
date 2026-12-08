@@ -509,7 +509,7 @@ mod imp {
     static WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     fn other_holder() -> Option<(u32, Option<u64>)> {
-        let class = wide("WakuwakuTaskbarHost");
+        let class = wide("AtollTaskbarHost");
         let me = std::process::id();
         let mut at: Hwnd = std::ptr::null_mut();
         loop {
@@ -2221,7 +2221,7 @@ mod imp {
         // SAFETY: our own class and window, on this thread, which runs its loop.
         unsafe {
             let instance = GetModuleHandleW(std::ptr::null());
-            let class = wide("WakuwakuTaskbarHost");
+            let class = wide("AtollTaskbarHost");
             let wc = WndClassExW {
                 size: std::mem::size_of::<WndClassExW>() as u32,
                 style: 0,
@@ -2247,7 +2247,7 @@ mod imp {
             // cards (taskbar.rs thumbs): drawn on the home's, a webview's,
             // they froze, and went under it once it drew again (2026-10-10).
             // Dark as the cards' room, and letting the pointer through to them.
-            let thumbs_class = wide("WakuwakuThumbs");
+            let thumbs_class = wide("AtollThumbs");
             let wc = WndClassExW {
                 size: std::mem::size_of::<WndClassExW>() as u32,
                 style: 0,

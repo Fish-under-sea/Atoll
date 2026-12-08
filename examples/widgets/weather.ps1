@@ -1,4 +1,4 @@
-﻿# A weather widget for Wakuwaku's island: the sky and the temperature in a
+﻿# A weather widget for Atoll's island: the sky and the temperature in a
 # city, and today's lowest and highest (shown when the island is open), from
 # Open-Meteo (no key needed), every 10 minutes. The city can be named in
 # English or Chinese. Its larger sizes (the open island's card): the next

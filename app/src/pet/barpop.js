@@ -174,7 +174,7 @@
   // A file dragged from another program over the list (its program's button
   // held over: bar.js): a card held over half a second brings its window to
   // the front, for the file to be let go of in it, as on Windows' own
-  // (zhoupengjie/Wakuwaku#36). The page hears no mouse while the drag is on
+  // (upstream #36). The page hears no mouse while the drag is on
   // it (Tauri's drop handler has it, tauri://drag-*, in physical px): the
   // list goes once the drag has left it and the buttons a moment, as for
   // the pointer.

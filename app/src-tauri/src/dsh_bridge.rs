@@ -62,7 +62,7 @@ pub fn app_dir() -> Option<PathBuf> {
             }
         }
     }
-    for key in ["FISH_DOCK_DSH_APP", "DSH_APP_DIR"] {
+    for key in ["ATOLL_DSH_APP", "DSH_APP_DIR"] {
         if let Some(path) = std::env::var_os(key) { candidates.push(PathBuf::from(path)); }
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
@@ -546,7 +546,7 @@ mod tests {
 
     #[test]
     fn portable_runtime_candidates_are_validated_in_priority_order() {
-        let root=std::env::temp_dir().join(format!("fish-dsh-discovery-{}-{}",std::process::id(),crate::now_ms()));
+        let root=std::env::temp_dir().join(format!("atoll-dsh-discovery-{}-{}",std::process::id(),crate::now_ms()));
         let folders=["portable 中文", "configured", "environment", "fallback"].map(|name|root.join(name));
         for folder in &folders {
             let runtime=folder.join("resources/runtime");
@@ -591,7 +591,7 @@ mod tests {
     // and nothing put back where the person changed something meanwhile.
     #[test]
     fn a_profile_tidied_after_the_bridge() {
-        let dir = std::env::temp_dir().join(format!("wakuwaku-dsh-tidy-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("atoll-dsh-tidy-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let package = "{\n  \"name\": \"dsh-profile-desktop\",\n  \"private\": true,\n  \"dependencies\": {},\n  \"dsh\": {\n    \"profile\": {\n      \"bundles\": [\n        \"@deepseek-ai/dsh-base\"\n      ]\n    }\n  }\n}\n";
@@ -602,22 +602,22 @@ mod tests {
             fs::write(dir.join("package.json"), pkg).unwrap();
             fs::write(dir.join("pnpm-workspace.yaml"), with_release_age_exclusions(Some(workspace), &specs)).unwrap();
             fs::write(dir.join("pnpm-lock.yaml"), lock).unwrap();
-            fs::write(dir.join("package.json.wakuwaku.bak"), package).unwrap();
-            fs::write(dir.join("pnpm-workspace.yaml.wakuwaku.bak"), workspace).unwrap();
+            fs::write(dir.join("package.json.atoll.bak"), package).unwrap();
+            fs::write(dir.join("pnpm-workspace.yaml.atoll.bak"), workspace).unwrap();
         };
         // As pnpm remove leaves them: put back, the lock gone, no backups.
         after("{\n  \"name\": \"dsh-profile-desktop\",\n  \"private\": true,\n  \"dsh\": {\n    \"profile\": {\n      \"bundles\": [\n        \"@deepseek-ai/dsh-base\"\n      ]\n    }\n  }\n}\n");
         tidy(&dir);
         assert_eq!(fs::read_to_string(dir.join("package.json")).unwrap(), package);
         assert_eq!(fs::read_to_string(dir.join("pnpm-workspace.yaml")).unwrap(), workspace);
-        assert!(!dir.join("pnpm-lock.yaml").exists() && !dir.join("package.json.wakuwaku.bak").exists() && !dir.join("pnpm-workspace.yaml.wakuwaku.bak").exists());
+        assert!(!dir.join("pnpm-lock.yaml").exists() && !dir.join("package.json.atoll.bak").exists() && !dir.join("pnpm-workspace.yaml.atoll.bak").exists());
         // A bundle the person added meanwhile: their package.json stays, the backups too.
         let theirs = package.replace("\"@deepseek-ai/dsh-base\"", "\"@deepseek-ai/dsh-base\",\n        \"@someone/else\"");
         after(&theirs);
         tidy(&dir);
         assert_eq!(fs::read_to_string(dir.join("package.json")).unwrap(), theirs);
         assert_eq!(fs::read_to_string(dir.join("pnpm-workspace.yaml")).unwrap(), workspace);
-        assert!(dir.join("package.json.wakuwaku.bak").exists());
+        assert!(dir.join("package.json.atoll.bak").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 

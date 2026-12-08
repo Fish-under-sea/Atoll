@@ -170,7 +170,7 @@ fn single_get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
     let mut last = "no way".to_string();
     for way in crate::proxy::web_ways(url) {
         let Some(agent) = way.agent_with(crate::proxy::pet_timeout(), |c| c.http_status_as_error(false).max_redirects(0)) else { continue };
-        let called = agent.get(url).header("user-agent", "fish-dock").call();
+        let called = agent.get(url).header("user-agent", "atoll").call();
         match called {
             Ok(mut response) => {
                 let status = response.status().as_u16();
@@ -266,7 +266,7 @@ fn preview_url(dir: &Path, remote: &str) -> String {
 // Downloads the pet into <dir>/<id>/. Returns { id, name, author, warning? }.
 pub fn download_pet(input: &str, dir: &Path) -> Result<Value, PetError> {
     let id = parse_pet_ref(input)?;
-    // 站点地址走配置（FISH_DOCK_PET_SITE 可覆盖），不再散落字面量。
+    // 站点地址走配置（ATOLL_PET_SITE 可覆盖），不再散落字面量。
     let site = crate::config::pet_site();
     let api = format!("{site}/api/pets/{id}");
     let body: Value = serde_json::from_slice(&get(&api)?)
@@ -615,7 +615,7 @@ mod tests {
     // 第二次打开同一页时命中缓存，图片地址一次都不再请求。
     #[test]
     fn gallery_previews_are_served_from_the_host_cache_not_the_site() {
-        let dir = std::env::temp_dir().join(format!("fish-pet-preview-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("atoll-pet-preview-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let list = json!({

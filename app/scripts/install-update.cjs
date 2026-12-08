@@ -1,12 +1,14 @@
-// 安装器专用：按摘要归属更新，校验一次后同卷移动，失败恢复旧版本。
-// 日志分两路（#16）：安装器用 nsExec::ExecToLog 转发本程序的输出，而 nsExec
+// 安装器专用：按摘要归属更新，校验一次后同卷移动，失败恢复旧版本；
+// 带 --migrate-home 时在文件事务提交后执行单层 2.x → 3.0.0 两层用户数据自动迁移，
+// 整树核对 SHA-256 完全一致后自动静默清除旧目录，失败则删半成品、旧目录毫发无损。
+// 日志分两路：安装器用 nsExec::ExecToLog 转发本程序的输出，而 nsExec
 // 按 ANSI/OEM 代码页解释这些字节，Node 写的是 UTF-8 —— 中文进「显示详细信息」
 // 就是乱码。所以走安装器日志的每一句都只用 ASCII（英文），给用户看细节的中文
 // 写进目标目录下的 install.log（UTF-8，带 BOM，记事本直接能读）。
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
-const MANIFEST = 'install-manifest.json', STATE = 'install-state.json', TX = '.fish-install-transaction', LOG = 'install.log';
-/// 2.2.0：一次失败到底改没改到文件、回滚成没成，安装器要按实情说，不能一律
+const MANIFEST = 'install-manifest.json', STATE = 'install-state.json', TX = '.atoll-install-transaction', LOG = 'install.log';
+/// 一次失败到底改没改到文件、回滚成没成，安装器要按实情说，不能一律
 /// 宣称「旧版本已恢复」。这个文件写在安装根里，由 NSIS 的失败分支读取后删掉：
 ///   not-written    —— 还没进入提交阶段，安装目录里的文件没有被改动；
 ///   rolled-back    —— 提交阶段失败，事务回滚已经完成，旧文件回到原位；
@@ -23,29 +25,29 @@ const SAY = {
   commit: 'Committing the installation',
   done: (replaced, reused, secs) => `Installation complete: ${replaced} replaced, ${reused} reused, ${secs} s`,
   failed: message => 'Installation update failed: ' + message,
-  migrate: 'Moving your data to its new home',
-  migrated: (files, secs) => `Data moved to its new home: ${files} files verified, ${secs} s`,
-  kept: 'Data left where it is: its new home already exists or was not asked for',
-  migrateFailed: message => 'Data was NOT moved, and the old directory is untouched: ' + message,
+  migrate: 'Moving your app data to its new home',
+  migrated: (files, secs) => `App data moved to its new home: ${files} files verified, ${secs} s`,
+  kept: 'App data left where it is: its new home already exists or was not asked for',
+  migrateFailed: message => 'App data was NOT moved, and the old directory is untouched: ' + message,
+  migrateData: 'Moving your unified data root to its new home',
+  migratedData: (files, secs) => `Unified data root moved to its new home: ${files} files verified, ${secs} s`,
+  keptData: 'Unified data root left where it is: its new home already exists or was not asked for',
+  migrateDataFailed: message => 'Unified data root was NOT moved, and the old directory is untouched: ' + message,
 };
-/// #27-D：用户数据目录从旧名迁到新名（都在 %LOCALAPPDATA% 下）。
-/// 新名字面量必须与 src-tauri/src/runtime.rs 的 app_home() 完全一致，
-/// 也和 scripts/installer.mjs 导出的 HOME_DIRECTORY / LEGACY_HOME_DIRECTORY 一致
-/// （installer.test.mjs 里有一条断言盯着这三处不许漂移）。
-const HOME_FROM = 'DSH-FISH', HOME_TO = 'FISH Dock';
-/// #27 P0 后半：比上面那对更早的遗留 —— %LOCALAPPDATA%\FISH\worker.json。
-/// 它不是一个产品的数据根，只是旧版本留在那里的一个文件：新数据根就绪之后才删，
-/// 删文件本身，`FISH` 目录空了才顺手收掉（里面还有别人的东西就原样留着）。
-const STALE_DIR = 'FISH', STALE_FILE = 'worker.json';
-/// 显式指定过数据目录时（用户自己选的家），安装器一律不碰任何目录。
-/// 只认 2.0.0 的覆盖名：宿主已经不再读 DSH_FISH_RUNTIME_HOME，机器上残留那个
-/// 变量的用户仍然是「用默认新根」，把它算进来会让 #27-D 静默失效
-/// （旧目录既不迁也不删）。installer.test.mjs 有一条断言盯着这份名单。
-const HOME_OVERRIDES = ['FISH_DOCK_APP_HOME'];
+/// 3.0.0 单层迁移（一）：应用数据目录从 2.x 旧名迁到 3.0.0 新名（都在 %LOCALAPPDATA% 下）。
+/// HOME_TO 必须与 src-tauri/src/config.rs 的 HOME_NAME、scripts/installer.mjs 的 HOME_DIRECTORY 一致。
+const HOME_FROM = 'FISH Dock', HOME_TO = 'Atoll';
+/// 3.0.0 单层迁移（二）：统一数据根从 2.x 旧名迁到 3.0.0 新名（都在 %USERPROFILE% 下）。
+const DATA_FROM = '.fish-dock', DATA_TO = '.atoll';
+/// 受管官方插件短名：统一数据根迁移时将 .fishplugin-<key> 映射为 .atoll-plugin-<key>
+/// 并同步转换 storage.json 中的 pluginId（fish.<key> → atoll.<key>）与 directory。
+const OFFICIAL_PLUGIN_KEYS = ['feishu', 'clash', 'magpie'];
+/// 显式指定过对应目录时（用户自己选的家），安装器一律不碰该层目录。
+const HOME_OVERRIDES = ['ATOLL_APP_HOME'];
+const DATA_OVERRIDES = ['ATOLL_HOME'];
 /// 迁移只在安装器显式要求时发生：默认不动手，跑测试或手工调用都不会迁。
-const MIGRATE_FLAG = '--migrate-home', MIGRATE_SKIP = 'FISH_DOCK_SKIP_HOME_MIGRATION';
-/// WebView2 的子进程可能还在往旧目录里写，复制期间摘要对不上是常事：
-/// 每次失败都把半成品新目录整个删掉、旧目录原样留下，再重试。
+const MIGRATE_FLAG = '--migrate-home', MIGRATE_SKIP = 'ATOLL_SKIP_HOME_MIGRATION';
+/// WebView2 或后台进程可能还在往旧目录里写，复制期间摘要对不上时整体清半成品后重试。
 const MIGRATE_ATTEMPTS = 3;
 // 细节日志：UTF-8 带 BOM，换行用 CRLF，一句一行；写不进去也不影响安装。
 // BOM 只写一次：记事本靠它认出 UTF-8，Windows PowerShell 5.1 的 Get-Content 也一样。
@@ -65,11 +67,11 @@ function detail(root) {
 const ascii = text => String(text).replace(/[^\x20-\x7e]+/g, '?');
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const canonical = name => process.platform === 'win32' ? path.resolve(name).toLowerCase() : path.resolve(name);
-/// 安装根下的主程序名：2.0.0 起是 FISH-Dock.exe（#27 P2），旧发行名留在名单里
-/// 是为了读得动旧归属清单（升级时旧清单里写的就是 DSH-FISH.exe / wakuwaku.exe），
-/// 也为了把便携版旁边那份旧传感器助手（wakuwaku-sensors.exe）当成受管文件收走：
-/// 它不在新清单里，「旧清单有、新清单无」正好删掉，不留两个助手（#t16）。
-const EXE_NAMES = ['FISH-Dock.exe', 'DSH-FISH.exe', 'wakuwaku.exe', 'wakuwaku-sensors.exe'];
+/// 安装根下的受管主程序名：3.0.0 为 Atoll.exe，同时保留 2.x 旧名以便单层升级时
+/// 读懂旧归属清单并彻底收走旧 exe。
+const EXE_NAMES = ['Atoll.exe', 'FISH-Dock.exe', 'FISH-Dock-sensors.exe'];
+/// 归属清单与资源清单可识别的产品名（3.0.0 新名 + 2.x 单层升级旧名）。
+const PRODUCTS = ['Atoll', 'FISH Dock'];
 function relative(name) {
   if (typeof name !== 'string' || name.includes('\\') || name.includes(':') || name.split('/').some(p => !p || p === '.' || p === '..' || /[<>"|?*\x00-\x1f]/.test(p) || /[. ]$/.test(p) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(p))) throw Error('安装清单路径无效');
   if (![...EXE_NAMES, 'install-update.cjs', 'install-stop.ps1'].includes(name) && !name.startsWith('resources/')) throw Error('安装清单路径不属于发行资源');
@@ -110,7 +112,7 @@ function manifest(root, io = fs, resolve = resolver(root, io)) {
   const file = resolve(MANIFEST); if (!io.existsSync(file)) return null;
   if (io.statSync(file).size > 16 * 1024 * 1024) throw Error('安装归属清单超过限制');
   const raw = io.readFileSync(file), m = JSON.parse(raw.toString('utf8'));
-  if (m.schema !== 1 || m.product !== 'FISH Dock' || !Array.isArray(m.files) || m.files.length > 50000) throw Error('安装归属清单无效');
+  if (m.schema !== 1 || !PRODUCTS.includes(m.product) || !Array.isArray(m.files) || m.files.length > 50000) throw Error('安装归属清单无效');
   const seen = new Set();
   for (const f of m.files) { relative(f.path); const key = f.path.toLowerCase(); if (seen.has(key) || !/^[a-f0-9]{64}$/.test(f.sha256) || !Number.isSafeInteger(f.bytes) || f.bytes < 0) throw Error('安装归属清单文件记录无效'); seen.add(key); }
   if (m.payload !== undefined && (!Array.isArray(m.payload) || new Set(m.payload).size !== m.payload.length || m.payload.some(p => !m.files.some(f => f.path === p)))) throw Error('精简更新包载荷清单无效');
@@ -142,7 +144,7 @@ function recover(root, io = fs) {
 function legacy(root, io, target, metrics) {
   const file = target('resources/manifest.json'); if (!io.existsSync(file)) return [];
   const m = JSON.parse(io.readFileSync(file, 'utf8'));
-  if (m.schema !== 2 || !['DSH-FISH', 'FISH Dock'].includes(m.product) || !Array.isArray(m.files)) throw Error('旧运行资源清单无效，请先修复旧安装');
+  if (m.schema !== 2 || !PRODUCTS.includes(m.product) || !Array.isArray(m.files)) throw Error('旧运行资源清单无效，请先修复旧安装');
   const rows = m.files.map(f => ({ ...f, path: relative('resources/' + f.path) }));
   for (const f of rows) if (!/^[a-f0-9]{64}$/.test(f.sha256) || !Number.isSafeInteger(f.bytes)) throw Error('旧运行资源清单摘要无效');
   rows.push({ path: 'resources/manifest.json', ...hashFile(io, file, metrics) });
@@ -161,13 +163,8 @@ function loadState(root, old, io, target) {
     return record.schema === 1 && record.root === canonical(root) && record.manifest === old.hash && record.files && typeof record.files === 'object' ? record : null;
   } catch { return null; }
 }
-/// 更新之后 `resources/` 下不该留下任何空目录：旧版本的运行时目录、换版后没人用的
-/// 子目录、以及只有目录没有文件的层级（NSIS 的 `File /r` 会造出这种空壳，旧清单里
-/// 从来没有它们的记录，所以「旧清单有、新清单无」这条规则管不到它们）。
-/// 判据只有一条：**空**。这一轮更新只搬清单里的文件，新版本要用的目录里必然有文件，
-/// 空着就说明它是上一版留下的壳；`resources/` 顶层本身不删（安装器要它）。
-/// 链接一律跳过：跟着链接走会把树外的东西算进来，也可能删掉别处的东西。
-/// 目录被占用（句柄、WebView2 子进程）时删不掉，留着即可，下一次更新再收。
+/// 更新之后 `resources/` 下不该留下任何空目录：判据只有「空」，`resources/` 顶层不删；
+/// 链接一律跳过；目录被占用时删不掉则跳过，留给下一次更新收。
 function pruneEmpty(root, io) {
   const resources = path.join(root, 'resources');
   let rootMeta; try { rootMeta = io.lstatSync(resources); } catch { return []; }
@@ -197,7 +194,7 @@ function update(stage, root, io = fs, options = {}) {
   const start = Date.now(), metrics = { hashedBytes: 0, hashedFiles: 0, cachedFiles: 0, movedFiles: 0, copiedFiles: 0 };
   stage = path.resolve(stage); root = path.resolve(root);
   const stageInsideRoot = canonical(stage).startsWith(canonical(root) + path.sep);
-  const ownedStage = stageInsideRoot && canonical(path.dirname(stage)) === canonical(root) && path.basename(stage).toLowerCase().startsWith('.fish-dock-stage-');
+  const ownedStage = stageInsideRoot && canonical(path.dirname(stage)) === canonical(root) && path.basename(stage).toLowerCase().startsWith('.atoll-stage-');
   if (canonical(stage) === canonical(root) || canonical(root).startsWith(canonical(stage) + path.sep) || (stageInsideRoot && !ownedStage)) throw Error('安装暂存路径必须位于目标目录外，或为该安装器创建的直接隐藏 stage');
   if (ownedStage && !io.existsSync(stage)) throw Error('目标卷隔离暂存目录缺失');
   const source = resolver(stage, io), next = manifest(stage, io, source); if (!next) throw Error('缺少安装归属清单');
@@ -215,11 +212,8 @@ function update(stage, root, io = fs, options = {}) {
   io.mkdirSync(root, { recursive: true }); const target = resolver(root, io); recover(root, io);
   const old = manifest(root, io, target), previous = old ? old.files.slice() : legacy(root, io, target, metrics), receipt = loadState(root, old, io, target);
   const names = new Set(next.files.map(f => f.path.toLowerCase()));
-  // #t18 / t17 FAIL-3：旧发行名（DSH-FISH.exe / wakuwaku.exe / wakuwaku-sensors.exe）
-  // 不能只在「没有 install-manifest.json」时才扫。有清单的安装里，旧 exe 可能只被清单
-  // 记了一个、旁边还摆着另几个（1.2.3 的清单只记 DSH-FISH.exe）：以前它们原样留着，
-  // 升级后安装目录里同时有几个能启动的主程序。这里把「磁盘上确实存在、且新清单不再
-  // 发行」的旧 exe 无条件并进受管清单，后面「旧清单有、新清单无」的规则就会收走它们。
+  // 2.x 旧发行名（FISH-Dock.exe / FISH-Dock-sensors.exe）无条件并进受管清单，
+  // 让「旧清单有、新清单无」规则在事务内彻底收走它们，升级后不留双 exe。
   const known = new Set(previous.map(f => f.path.toLowerCase()));
   for (const name of EXE_NAMES) {
     const key = name.toLowerCase();
@@ -248,12 +242,7 @@ function update(stage, root, io = fs, options = {}) {
     }
     progress(SAY.verify, index + 1, next.files.length);
   }
-  // ── 受管旧文件：旧归属清单里有、新清单里没有 → 一律清掉 ──────────────────
-  // 这里**不按摘要过滤**。上一版安装中途被打断、或程序自己改写过同名文件时，
-  // 现场内容与旧清单记的摘要对不上 —— 那恰恰是最常见的残留来源；按摘要过滤
-  // 等于把它们永久留在安装目录里，也就是「旧版本文件越攒越多」。
-  // 只有一种情形不动：该路径现在不是普通文件（目录、链接、设备等）—— 那已经
-  // 不是我们放下的那个文件，删它就是越界。跳过并记一行，不中断安装。
+  // 受管旧文件：旧归属清单里有、新清单里没有 → 一律清掉（非普通文件跳过并记账）。
   const obsolete = previous.filter(f => !names.has(f.path.toLowerCase()));
   const stale = [], occupied = [], presentBefore = new Set();
   for (const f of obsolete) {
@@ -301,8 +290,6 @@ function update(stage, root, io = fs, options = {}) {
     io.writeFileSync(path.join(staging, STATE), JSON.stringify({ schema: 1, root: canonical(root), manifest: next.hash, files }));
     put(entries[entries.length - 1]); journal.committed = true; save();
   } catch (error) {
-    // 事务目录里的 journal 能说出「有没有动过文件」：preparing 期间目标文件还没被
-    // 换掉，applying 才是真正的提交阶段。回滚成功与失败必须分开报，安装器据此选措辞。
     let state = 'not-written';
     try { if (JSON.parse(io.readFileSync(path.join(dir, 'journal.json'), 'utf8')).phase === 'applying') state = 'rolled-back'; } catch { /* 读不到 journal 就当还没动文件 */ }
     try { recover(root, io); } catch (restore) {
@@ -312,18 +299,12 @@ function update(stage, root, io = fs, options = {}) {
     markFailure(io, root, state);
     throw error;
   }
-  // 提交点之后的目录收尾失败不回滚、不冒充「未写入」；保留 committed 日志，
-  // 下次更新仍可按 recover 的已提交分支安全清掉旧事务。
   try { recover(root, io); }
   catch (error) { log('安装已提交，事务目录清理未完成，下次更新将继续清理：' + error.message); }
   if (ownedStage && options.cleanupStage !== false) {
     try { resolver(stage, io); io.rmSync(stage, { recursive: true, force: true }); }
     catch (error) { log('安装已提交，临时载荷清理未完成：' + error.message); }
   }
-  // 旧文件已经随事务目录一起清掉，这里只负责「记账」与「收拾空壳」：
-  // 删掉的个数按「更新前在、更新后不在」数，不是按计划数；空目录把 resources/ 整棵
-  // 走一遍（判据只有「空」，见 pruneEmpty）。
-  // 这一步是新版本已经装好之后的收尾：出错只记一行，绝不把装好的版本判成失败。
   let cleaned = 0, pruned = [];
   try {
     cleaned = stale.filter(f => presentBefore.has(f.path) && !io.existsSync(target(f.path))).length;
@@ -337,14 +318,12 @@ function update(stage, root, io = fs, options = {}) {
   log(`安装完成：替换 ${result.replaced} 个文件，复用 ${metrics.cachedFiles} 个，耗时 ${(result.elapsedMs / 1000).toFixed(1)} 秒`);
   return result;
   } catch (error) {
-    // 校验/清单在进入事务前就抛错时，内层 catch 还没写标记：这里补一个
-    // not-written（确实没动目标文件），安装器据此说「未开始」而不是「已恢复」。
     try { if (!io.existsSync(path.join(root, FAILED))) markFailure(io, root, 'not-written'); } catch { /* 标记写不进去也要返回失败码 */ }
     throw error;
   }
 }
 /// 一棵目录树里的全部普通文件：相对路径（用 `/` 分隔）、字节数与 SHA-256，按路径排序。
-/// 迁移前后各盘一次，两份清单必须逐条对上，才敢删旧目录。
+/// 迁移前后各盘一次，两份清单必须逐条对上，才敢静默清除旧目录。
 /// 链接（含 Windows 的 junction）与非普通文件一律拒绝：跟着链接走会把树外的东西也算进来。
 function inventoryTree(root, io = fs) {
   const rows = [];
@@ -361,11 +340,14 @@ function inventoryTree(root, io = fs) {
   return rows.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 const sameInventory = (a, b) => a.length === b.length && a.every((f, i) => f.path === b[i].path && f.bytes === b[i].bytes && f.sha256 === b[i].sha256);
-/// 要迁移的两个目录。返回 null 就是「这次不动任何目录」：
-/// 显式指定过数据目录、被开关关掉、或连 %LOCALAPPDATA% 都读不到。
-function homePaths(env = process.env) {
+function isMigrationSkipped(env = process.env) {
   const off = String(env[MIGRATE_SKIP] ?? '').trim().toLowerCase();
-  if (off && off !== '0' && off !== 'false') return null;
+  return Boolean(off && off !== '0' && off !== 'false');
+}
+/// 应用数据目录迁移对（%LOCALAPPDATA%\FISH Dock → %LOCALAPPDATA%\Atoll）。
+/// 返回 null 表示不动任何目录：显式指定了 ATOLL_APP_HOME、被跳过开关关闭、或读不到 LOCALAPPDATA。
+function homePaths(env = process.env) {
+  if (isMigrationSkipped(env)) return null;
   if (HOME_OVERRIDES.some(name => env[name] && String(env[name]).length)) return null;
   const local = env.LOCALAPPDATA;
   if (!local) return null;
@@ -373,15 +355,23 @@ function homePaths(env = process.env) {
   if (canonical(from) === canonical(to)) return null;
   return { from, to };
 }
-/// #27-D：迁移完成后直接删掉旧目录，不留回滚副本（任务清单「遗留目录迁完直接删」）。
-/// 顺序是「整树盘点 → 逐个复制 → 逐个核对摘要 → 两份清单对齐 → 才删旧目录」。
-/// 任何一步不对：把刚建出来的新目录整个删掉、旧目录一个字节都不动，然后报错。
-/// 删旧目录本身失败不算迁移失败（数据已经在新目录里核对过了），只记一行、返回 removed:false。
+/// 统一数据根迁移对（%USERPROFILE%\.fish-dock → %USERPROFILE%\.atoll）。
+/// 返回 null 表示不动任何目录：显式指定了 ATOLL_HOME、被跳过开关关闭、或读不到用户主目录。
+function dataRootPaths(env = process.env) {
+  if (isMigrationSkipped(env)) return null;
+  if (DATA_OVERRIDES.some(name => env[name] && String(env[name]).length)) return null;
+  const profile = env.USERPROFILE || env.HOME;
+  if (!profile) return null;
+  const from = path.join(profile, DATA_FROM), to = path.join(profile, DATA_TO);
+  if (canonical(from) === canonical(to)) return null;
+  return { from, to };
+}
+/// 应用数据目录单层迁移：整树盘点 → 逐文件复制 → 逐文件 SHA-256 校验 → 清单一致 → 确认后自动静默清除旧目录。
+/// 任一步失败删掉半成品新目录，旧目录一个字节不删；删旧目录本身遇锁占不视为迁移失败。
 function migrateHome(from, to, io = fs, options = {}) {
   const report = typeof options.report === 'function' ? options.report : () => {};
   const log = options.log || (() => {});
   const attempts = Math.max(1, options.attempts ?? MIGRATE_ATTEMPTS);
-  // 只迁这一对目录名，且必须在同一个父目录下：挡住把别的路径喂进来的调用。
   if (path.basename(from) !== HOME_FROM || path.basename(to) !== HOME_TO) throw Error('用户数据迁移的目录名不对：' + from + ' → ' + to);
   if (canonical(path.dirname(from)) !== canonical(path.dirname(to))) throw Error('用户数据迁移要求两个目录在同一个父目录下');
   if (!io.existsSync(from)) return { migrated: false, removed: false, reason: 'absent', files: 0 };
@@ -403,46 +393,167 @@ function migrateHome(from, to, io = fs, options = {}) {
         }
         if (!sameInventory(before, inventoryTree(to, io))) throw Error('用户数据迁移后的清单与旧目录不一致');
       } catch (error) {
-        // 半成品新目录整个删掉：留着它，下一次就会被「新目录已存在」挡住，永远迁不完。
-        try { io.rmSync(to, { recursive: true, force: true }); } catch { /* 旧目录完好，这一份残骸由下一次重试或用户手动清 */ }
+        try { io.rmSync(to, { recursive: true, force: true }); } catch { /* 旧目录完好，残骸留待下次重试 */ }
         throw error;
       }
       let removed = false;
       try { io.rmSync(from, { recursive: true, force: true }); removed = !io.existsSync(from); }
-      catch (error) { log('旧用户数据目录删除失败（数据已迁到新目录并核对过，可稍后手动删除）：' + error.message); }
-      if (!removed) log('旧用户数据目录仍在（可能有文件被占用）：' + from);
+      catch (error) { log('旧应用数据目录删除失败（数据已迁到新目录并核对过，可稍后手动删除）：' + error.message); }
+      if (!removed) log('旧应用数据目录仍在（可能有文件被占用）：' + from);
       report(SAY.migrated(before.length, ((Date.now() - start) / 1000).toFixed(1)));
       return { migrated: true, removed, reason: removed ? 'removed' : 'delete-failed', files: before.length, from, to, attempts: attempt };
     } catch (error) {
       last = error;
-      log(`用户数据迁移第 ${attempt}/${attempts} 次未成功：${error.message}`);
+      log(`应用数据目录迁移第 ${attempt}/${attempts} 次未成功：${error.message}`);
     }
   }
   report(SAY.migrateFailed(last.message));
   throw last;
 }
-/// #27 P0 后半：%LOCALAPPDATA%\FISH\worker.json 这个更早的遗留。
-/// 前提是「新数据根已就绪」—— %LOCALAPPDATA%\FISH Dock 真的在，才认为迁移或
-/// 落位已经完成，删这个旧文件；不在就一个字节都不碰。三闸照旧：显式指定过数据
-/// 目录、被 FISH_DOCK_SKIP_HOME_MIGRATION 关掉、或读不到 LOCALAPPDATA 时不动。
-/// 只删这一个文件；`FISH` 目录空了才顺手收，里面还有别人的东西就留着。
-function staleWorker(env = process.env, io = fs, options = {}) {
-  const log = typeof options.log === 'function' ? options.log : () => {};
-  const home = homePaths(env);
-  if (!home) return { removed: false, reason: 'skipped' };
-  if (!io.existsSync(home.to)) return { removed: false, reason: 'no-new-root' };
-  const folder = path.join(path.dirname(home.to), STALE_DIR), file = path.join(folder, STALE_FILE);
-  if (!io.existsSync(file)) return { removed: false, reason: 'absent' };
-  try {
-    io.rmSync(file, { force: true });
-    try { if (io.readdirSync(folder).length === 0) io.rmdirSync(folder); } catch { /* 目录还在用就留着 */ }
-    return { removed: true, reason: 'removed', file };
-  } catch (error) {
-    log('旧的 %LOCALAPPDATA%\\' + STALE_DIR + '\\' + STALE_FILE + ' 删除失败（可稍后手动删除）：' + error.message);
-    return { removed: false, reason: 'delete-failed' };
-  }
+/// 将统一数据根内 2.x 官方插件顶层目录 `.fishplugin-<key>` 映射为 `.atoll-plugin-<key>`；
+/// 其余路径（如 `host/...`、第三方插件 `.plugin.<publisher>.<name>/...`）保持原样。
+function mapDataRelativePath(relPath) {
+  const m = relPath.match(/^\.fishplugin-([^/]+)(\/.*)?$/);
+  if (!m) return relPath;
+  return `.atoll-plugin-${m[1]}${m[2] ?? ''}`;
 }
-module.exports = { update, recover, migrateHome, homePaths, inventoryTree, staleWorker, HOME_FROM, HOME_TO, HOME_OVERRIDES, MIGRATE_FLAG, MIGRATE_SKIP, MIGRATE_ATTEMPTS, STALE_DIR, STALE_FILE, FAILED };
+function remapPluginIndexValue(value) {
+  if (typeof value === 'string') {
+    for (const key of OFFICIAL_PLUGIN_KEYS) {
+      if (value === `fish.${key}`) return `atoll.${key}`;
+      if (value === `.fishplugin-${key}`) return `.atoll-plugin-${key}`;
+    }
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(remapPluginIndexValue);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      let nextKey = k;
+      for (const key of OFFICIAL_PLUGIN_KEYS) {
+        if (k === `fish.${key}`) { nextKey = `atoll.${key}`; break; }
+        if (k === `.fishplugin-${key}`) { nextKey = `.atoll-plugin-${key}`; break; }
+      }
+      out[nextKey] = remapPluginIndexValue(v);
+    }
+    return out;
+  }
+  return value;
+}
+/// 统一数据根内的无损结构化转换：
+///   1) `.fishplugin-<key>/storage.json`：更新 `directory` 与官方插件 `pluginId`（`fish.<key>` → `atoll.<key>`）；
+///   2) `host/config/plugins.json`（若存在）：无损映射官方插件 ID 与目录引用。
+/// 返回 `{ transformed: false }` 时按原字节复制并做逐字节 SHA-256 校验。
+function transformDataFile(relPath, sourceBytes) {
+  const storageMatch = relPath.match(/^\.fishplugin-([^/]+)\/storage\.json$/);
+  if (storageMatch) {
+    const key = storageMatch[1];
+    let parsed;
+    try { parsed = JSON.parse(sourceBytes.toString('utf8')); } catch { return { transformed: false }; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { transformed: false };
+    let changed = false;
+    const next = { ...parsed };
+    if (OFFICIAL_PLUGIN_KEYS.includes(key) && next.pluginId === `fish.${key}`) {
+      next.pluginId = `atoll.${key}`;
+      changed = true;
+    }
+    if (next.directory === `.fishplugin-${key}`) {
+      next.directory = `.atoll-plugin-${key}`;
+      changed = true;
+    }
+    if (!changed) return { transformed: false };
+    return { transformed: true, bytes: Buffer.from(JSON.stringify(next, null, 2) + '\n', 'utf8') };
+  }
+  if (relPath === 'host/config/plugins.json') {
+    let parsed;
+    try { parsed = JSON.parse(sourceBytes.toString('utf8')); } catch { return { transformed: false }; }
+    const converted = remapPluginIndexValue(parsed);
+    if (JSON.stringify(converted) === JSON.stringify(parsed)) return { transformed: false };
+    return { transformed: true, bytes: Buffer.from(JSON.stringify(converted, null, 2) + '\n', 'utf8') };
+  }
+  return { transformed: false };
+}
+/// 统一数据根单层迁移（%USERPROFILE%\.fish-dock → %USERPROFILE%\.atoll）：
+/// 整树盘点（拒符号链接）→ 逐文件复制/受管归属转换 → 逐文件 SHA-256 校验 → 整树清单一致 →
+/// 确认导入完全无误后自动静默清除旧 `.fish-dock`；任一步失败删除半成品 `.atoll`，旧目录毫发无损。
+function migrateDataRoot(from, to, io = fs, options = {}) {
+  const report = typeof options.report === 'function' ? options.report : () => {};
+  const log = options.log || (() => {});
+  const attempts = Math.max(1, options.attempts ?? MIGRATE_ATTEMPTS);
+  if (path.basename(from) !== DATA_FROM || path.basename(to) !== DATA_TO) throw Error('统一数据根迁移的目录名不对：' + from + ' → ' + to);
+  if (canonical(path.dirname(from)) !== canonical(path.dirname(to))) throw Error('统一数据根迁移要求两个目录在同一个父目录下');
+  if (!io.existsSync(from)) return { migrated: false, removed: false, reason: 'absent', files: 0, rewritten: 0 };
+  if (io.existsSync(to)) { report(SAY.keptData); return { migrated: false, removed: false, reason: 'target-exists', files: 0, rewritten: 0 }; }
+  const start = Date.now();
+  report(SAY.migrateData);
+  let last = null;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const before = inventoryTree(from, io);
+      // 预检目标路径是否有重名碰撞（例如旧目录里同时混有 .fishplugin-feishu 与 .atoll-plugin-feishu）。
+      const mapped = [];
+      const seenTargets = new Set();
+      for (const f of before) {
+        const targetRel = mapDataRelativePath(f.path);
+        const key = targetRel.toLowerCase();
+        if (seenTargets.has(key)) throw Error('统一数据根迁移存在目标路径冲突：' + targetRel);
+        seenTargets.add(key);
+        mapped.push({ source: f, targetRel });
+      }
+      let rewritten = 0;
+      const expected = [];
+      io.mkdirSync(to, { recursive: true });
+      try {
+        for (const { source: f, targetRel } of mapped) {
+          const srcFile = path.join(from, ...f.path.split('/'));
+          const dstFile = path.join(to, ...targetRel.split('/'));
+          io.mkdirSync(path.dirname(dstFile), { recursive: true });
+          const needsTransformCheck = /^\.fishplugin-[^/]+\/storage\.json$/.test(f.path) || f.path === 'host/config/plugins.json';
+          let converted = { transformed: false };
+          if (needsTransformCheck) {
+            const raw = io.readFileSync(srcFile);
+            if (raw.length !== f.bytes || digest(raw) !== f.sha256) throw Error('统一数据根迁移期间源文件发生变化：' + f.path);
+            converted = transformDataFile(f.path, raw);
+          }
+          if (converted.transformed) {
+            io.writeFileSync(dstFile, converted.bytes);
+            const expectedSha = digest(converted.bytes);
+            const { bytes, sha256 } = hashFile(io, dstFile);
+            if (bytes !== converted.bytes.length || sha256 !== expectedSha) throw Error('统一数据根转换文件校验不一致：' + targetRel);
+            expected.push({ path: targetRel, bytes, sha256 });
+            rewritten++;
+          } else {
+            io.copyFileSync(srcFile, dstFile);
+            const { bytes, sha256 } = hashFile(io, dstFile);
+            if (bytes !== f.bytes || sha256 !== f.sha256) throw Error('统一数据根迁移后摘要不一致：' + targetRel);
+            expected.push({ path: targetRel, bytes, sha256 });
+          }
+        }
+        expected.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+        if (!sameInventory(expected, inventoryTree(to, io))) throw Error('统一数据根迁移后的清单与预期不一致');
+      } catch (error) {
+        try { io.rmSync(to, { recursive: true, force: true }); } catch { /* 旧目录完好，半成品残骸留待下次重试 */ }
+        throw error;
+      }
+      let removed = false;
+      try { io.rmSync(from, { recursive: true, force: true }); removed = !io.existsSync(from); }
+      catch (error) { log('旧统一数据根删除失败（数据已迁到新目录并核对过，可稍后手动删除）：' + error.message); }
+      if (!removed) log('旧统一数据根仍在（可能有文件被占用）：' + from);
+      report(SAY.migratedData(before.length, ((Date.now() - start) / 1000).toFixed(1)));
+      return { migrated: true, removed, reason: removed ? 'removed' : 'delete-failed', files: before.length, rewritten, from, to, attempts: attempt };
+    } catch (error) {
+      last = error;
+      log(`统一数据根迁移第 ${attempt}/${attempts} 次未成功：${error.message}`);
+    }
+  }
+  report(SAY.migrateDataFailed(last.message));
+  throw last;
+}
+module.exports = {
+  update, recover, migrateHome, migrateDataRoot, homePaths, dataRootPaths, inventoryTree, mapDataRelativePath,
+  HOME_FROM, HOME_TO, DATA_FROM, DATA_TO, HOME_OVERRIDES, DATA_OVERRIDES, OFFICIAL_PLUGIN_KEYS,
+  MIGRATE_FLAG, MIGRATE_SKIP, MIGRATE_ATTEMPTS, FAILED,
+};
 if (require.main === module) {
   // 安装器日志（nsExec 转出去的那一屏）只用 ASCII；细节写进 install.log。
   // 出口都过 ascii()：连报错里带的中文路径也不会漏到那一屏上。
@@ -455,7 +566,7 @@ if (require.main === module) {
     try { fs.rmSync(path.join(root, LOG), { force: true }); } catch {}
     try { fs.rmSync(path.join(root, FAILED), { force: true }); } catch {}
     log = detail(root);
-    log(`FISH Dock 安装详情 ${new Date().toISOString()}（安装暂存：${stage}，安装目录：${root}）`);
+    log(`Atoll 安装详情 ${new Date().toISOString()}（安装暂存：${stage}，安装目录：${root}）`);
     const stop = path.join(stage, 'install-stop.ps1');
     if (process.platform === 'win32' && fs.existsSync(stop)) {
       console.log(ascii(SAY.stop));
@@ -465,27 +576,42 @@ if (require.main === module) {
     // 安装器那一屏只有这一个出口：进度、迁移与结果都从这里出去，全都过 ascii()。
     const report = text => console.log(ascii(text));
     const result = update(stage, root, fs, { report, log, cleanupStage: false });
-    // #27-D：文件事务提交之后才迁移用户数据目录，且只有安装器显式传了 --migrate-home 才动手。
+    // 文件事务提交之后才执行两层用户数据迁移，且只有安装器显式传了 --migrate-home 才动手。
     // 迁移失败不回滚已经装好的程序：旧目录原样保留，落一个标记文件让安装器把话说清楚，
     // 退出码仍是 0（重跑一次安装程序就能补上）。
     if (process.argv.includes(MIGRATE_FLAG)) {
+      let anyMigrationFailed = false;
       const home = homePaths();
       if (!home) {
         result.home = { migrated: false, removed: false, reason: 'skipped', files: 0 };
-        log('未迁移用户数据目录：显式指定了数据目录、被 FISH_DOCK_SKIP_HOME_MIGRATION 关掉，或读不到 LOCALAPPDATA。');
+        log('未迁移应用数据目录：显式指定了 ATOLL_APP_HOME、被 ATOLL_SKIP_HOME_MIGRATION 关掉，或读不到 LOCALAPPDATA。');
       } else {
         try {
           result.home = migrateHome(home.from, home.to, fs, { report, log });
-          log(`用户数据目录迁移完成：${home.from} → ${home.to}（${result.home.files} 个文件已核对，旧目录${result.home.removed ? '已删除' : '仍在，可稍后手动删除'}）`);
+          log(`应用数据目录迁移完成：${home.from} → ${home.to}（${result.home.files} 个文件已核对，旧目录${result.home.removed ? '已自动静默清除' : '仍在，可稍后手动删除'}）`);
         } catch (e) {
+          anyMigrationFailed = true;
           result.home = { migrated: false, removed: false, reason: 'failed', files: 0, from: home.from, to: home.to };
-          log('用户数据目录迁移未完成，旧目录已原样保留：' + e.message);
-          try { fs.writeFileSync(path.join(stage, 'home-migration-failed'), '1'); } catch {}
+          log('应用数据目录迁移未完成，旧目录已原样保留：' + e.message);
         }
       }
-      // 新数据根就绪之后，收掉更早遗留的 %LOCALAPPDATA%\FISH\worker.json（#27 P0）。
-      result.staleWorker = staleWorker(process.env, fs, { log });
-      if (result.staleWorker.removed) log('已删除更早遗留的 %LOCALAPPDATA%\\FISH\\worker.json');
+      const dataRoot = dataRootPaths();
+      if (!dataRoot) {
+        result.dataRoot = { migrated: false, removed: false, reason: 'skipped', files: 0, rewritten: 0 };
+        log('未迁移统一数据根：显式指定了 ATOLL_HOME、被 ATOLL_SKIP_HOME_MIGRATION 关掉，或读不到 USERPROFILE。');
+      } else {
+        try {
+          result.dataRoot = migrateDataRoot(dataRoot.from, dataRoot.to, fs, { report, log });
+          log(`统一数据根迁移完成：${dataRoot.from} → ${dataRoot.to}（${result.dataRoot.files} 个文件已核对，转换 ${result.dataRoot.rewritten} 个受管归属文件，旧目录${result.dataRoot.removed ? '已自动静默清除' : '仍在，可稍后手动删除'}）`);
+        } catch (e) {
+          anyMigrationFailed = true;
+          result.dataRoot = { migrated: false, removed: false, reason: 'failed', files: 0, rewritten: 0, from: dataRoot.from, to: dataRoot.to };
+          log('统一数据根迁移未完成，旧目录已原样保留：' + e.message);
+        }
+      }
+      if (anyMigrationFailed) {
+        try { fs.writeFileSync(path.join(stage, 'home-migration-failed'), '1'); } catch {}
+      }
     }
     console.log(ascii(JSON.stringify(result)));
   } catch (e) {

@@ -1,4 +1,4 @@
-﻿# New mail in Wakuwaku's island, for Outlook.com, Hotmail and Microsoft 365
+﻿# New mail in Atoll's island, for Outlook.com, Hotmail and Microsoft 365
 # (work and school): the unread count, and for each new letter the island
 # opens with who it is from and what about. Sender and subject are private:
 # while the settings' 显示具体内容 is off, only the count shows.
@@ -9,12 +9,12 @@
 # Microsoft takes no passwords from mail apps any more, only OAuth: you sign
 # in once in the browser (a device code, as command-line tools do), and this
 # keeps the refresh token encrypted for your Windows account (DPAPI) under
-# %LOCALAPPDATA%\wakuwaku\secrets. It reads mail through Microsoft Graph,
+# %LOCALAPPDATA%\Atoll\secrets. It reads mail through Microsoft Graph,
 # with only Mail.Read.
 #
 # Like every mail app, it needs an app registered with Microsoft, whose id is
 # -ClientId (free, five minutes, once):
-#   1. https://entra.microsoft.com → 应用注册 → 新注册: a name ("Wakuwaku
+#   1. https://entra.microsoft.com → 应用注册 → 新注册: a name ("Atoll
 #      Mail"); 受支持的帐户类型: 任何组织目录中的帐户和个人 Microsoft 帐户
 #   2. 身份验证 → 允许公共客户端流: 是
 #   3. API 权限 → 添加 → Microsoft Graph → 委托的权限: Mail.Read
@@ -35,7 +35,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $scope = 'offline_access https://graph.microsoft.com/Mail.Read'
 $token = "$LoginBase/$Tenant/oauth2/v2.0/token"
-$secrets = Join-Path $env:LOCALAPPDATA 'wakuwaku\secrets'
+$secrets = Join-Path $env:LOCALAPPDATA 'Atoll\secrets'
 $secretFile = Join-Path $secrets ("graph-" + ($ClientId -replace '[^A-Za-z0-9-]', '_') + '.txt')
 
 function Save-Refresh($refresh) {

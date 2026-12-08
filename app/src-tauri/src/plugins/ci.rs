@@ -40,7 +40,7 @@ impl Ci {
 
     fn get(&self, url: &str) -> Result<Value, String> {
         let auth = self.token.clone().flatten().map(|t| format!("Bearer {t}"));
-        let mut headers = vec![("user-agent", "wakuwaku"), ("accept", "application/vnd.github+json")];
+        let mut headers = vec![("user-agent", "atoll"), ("accept", "application/vnd.github+json")];
         if let Some(auth) = &auth {
             headers.push(("authorization", auth));
         }

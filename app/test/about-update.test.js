@@ -86,12 +86,18 @@ test('软件更新这一节：规格 6 的「从哪里下载（自动 / Gitee / 
 
 test('关于页双语标语采用一切皆插件并明确宿主与业务插件分工', () => {
   assert.match(t('zh', 'home.intro'), /Everything is a Plugin.*一切皆插件/)
+  assert.match(t('zh', 'home.intro'), /Atoll/)
   assert.match(t('en', 'home.intro'), /Everything is a Plugin/)
-  // OFM 从官方商店下架后（#t25），模型能力改由 Magpie 插件提供；插件仓/商店目录
-  // 单独署名 FISH-DOCK-Plugins。
+  assert.match(t('en', 'home.intro'), /Atoll/)
+  // 模型能力由 Magpie 插件提供；插件仓/商店目录单独署名 Atoll-Plugins；保留 Wakuwaku / Pengjie Zhou 上游致谢。
+  assert.match(t('zh', 'home.upstream'), /Wakuwaku/)
+  assert.match(t('zh', 'home.upstream'), /Pengjie Zhou/)
   assert.match(t('zh', 'home.upstream'), /Magpie 插件/)
-  assert.match(t('zh', 'home.upstream'), /FISH-DOCK-Plugins/)
+  assert.match(t('zh', 'home.upstream'), /Atoll-Plugins/)
+  assert.match(t('en', 'home.upstream'), /Wakuwaku/)
+  assert.match(t('en', 'home.upstream'), /Pengjie Zhou/)
   assert.match(t('en', 'home.upstream'), /Magpie plugin/)
+  assert.match(t('en', 'home.upstream'), /Atoll-Plugins/)
 })
 
 test('关于页：about-hero 是 .about 的第一个子元素，品牌图（彩蛋按钮）又是 hero 的第一个子元素', () => {
@@ -156,10 +162,10 @@ test('关于页不再重复「软件更新」那一节的话与按钮（用户�
 })
 
 test('更新公告三态：有内容立刻渲染（缓存优先）', () => {
-  const html = about({ notes: { state: 'ok', entries: [{ version: '2.0.0', title: 'FISH Dock 2.0.0', body: '首版', at: '2026-10-29T10:00:00Z' }] } })
+  const html = about({ notes: { state: 'ok', entries: [{ version: '3.0.0', title: 'Atoll 3.0.0', body: '首版', at: '2026-12-08T10:00:00Z' }] } })
   assert.match(html, /class="notes"/)
   assert.match(html, /note-row/)
-  assert.match(html, /2\.0\.0/)
+  assert.match(html, /Atoll/)
   assert.match(html, /首版/)
   assert.doesNotMatch(html, /正在读取/)
   assert.doesNotMatch(html, /notes-skeleton/)
@@ -200,11 +206,11 @@ test('内置更新不导向 GitHub：更新一节与关于页都没有发行页�
 const MIXED_BODY = ['## 新特性', '- 灵动岛可以贴合刘海', '- 设置页按新的规格排序', '', '## 修复', '- 修了一个崩溃', '- 又修了一个'].join('\n')
 
 test('公告头部（2026-10-31）：版本号那行删了，日期并到标题同一行、字色字号不变', () => {
-  const html = about({ notes: { state: 'ok', entries: [{ version: '1.2.3', title: 'FISH Dock 1.2.3', body: MIXED_BODY, at: '2026-10-28T00:00:00Z' }] } })
-  // 标题去重（#39）：与 e.version 相同的 1.2.3 已剥离，头部是「FISH Dock · 2026-10-28」，
+  const html = about({ notes: { state: 'ok', entries: [{ version: '1.2.3', title: 'Atoll 1.2.3', body: MIXED_BODY, at: '2026-10-28T00:00:00Z' }] } })
+  // 标题去重（#39）：与 e.version 相同的 1.2.3 已剥离，头部是「Atoll · 2026-10-28」，
   // 日期仍用 .d（原来的灰、12px）。
-  assert.match(html, /<div class="nt">FISH Dock <span class="d">· 2026-10-28<\/span><\/div>/)
-  assert.doesNotMatch(html, /FISH Dock 1\.2\.3/)
+  assert.match(html, /<div class="nt">Atoll <span class="d">· 2026-10-28<\/span><\/div>/)
+  assert.doesNotMatch(html, /Atoll 1\.2\.3/)
   assert.doesNotMatch(html, /class="nh"/, '旧的「版本 + 日期」头行已删')
   assert.doesNotMatch(html, /class="ver">1\.2\.3/, '版本号不再单独占一行')
   // 标题行内部只允许单空格：标题 + 一个空格 + 「· 日期」。
@@ -214,11 +220,11 @@ test('公告头部（2026-10-31）：版本号那行删了，日期并到标题�
 })
 
 test('公告要点（2026-10-31）：**粗体** 与反引号渲染成真的元素，不露裸标记', () => {
-  const body = ['## 新特性', '- **#17 密码框加可视按钮**：加了眼睛图标', '- `cargo test --bin wakuwaku`：572 通过'].join('\n')
-  const html = about({ notes: { state: 'ok', entries: [{ version: '1.2.3', title: 'FISH Dock 1.2.3', body, at: '' }] } })
+  const body = ['## 新特性', '- **#17 密码框加可视按钮**：加了眼睛图标', '- `cargo test --bin Atoll`：572 通过'].join('\n')
+  const html = about({ notes: { state: 'ok', entries: [{ version: '1.2.3', title: 'Atoll 1.2.3', body, at: '' }] } })
   const points = html.slice(html.indexOf('<ul class="notes-points">'), html.indexOf('</ul>'))
   assert.match(points, /<strong>#17 密码框加可视按钮<\/strong>/, '**粗体** 渲染成 strong')
-  assert.match(points, /<code>cargo test --bin wakuwaku<\/code>/, '反引号渲染成 code')
+  assert.match(points, /<code>cargo test --bin Atoll<\/code>/, '反引号渲染成 code')
   assert.doesNotMatch(points, /\*\*/, '要点里不许露出 **')
   assert.doesNotMatch(points, /`/, '要点里不许露出反引号')
   const full = html.slice(html.indexOf('<div class="nb">'), html.indexOf('</details>'))
@@ -228,12 +234,12 @@ test('公告要点（2026-10-31）：**粗体** 与反引号渲染成真的元�
 
 test('公告瘦身：只显示最新一条 release，旧的不再铺开', () => {
   const html = about({ notes: { state: 'ok', source: 'GitHub', at: 1, entries: [
-    { version: '1.2.3', title: 'FISH Dock 1.2.3', body: MIXED_BODY, at: '2026-10-20T00:00:00Z' },
-    { version: '1.2.2', title: 'FISH Dock 1.2.2', body: '旧的一条', at: '2026-10-10T00:00:00Z' },
+    { version: '1.2.3', title: 'Atoll 1.2.3', body: MIXED_BODY, at: '2026-10-20T00:00:00Z' },
+    { version: '1.2.2', title: 'Atoll 1.2.2', body: '旧的一条', at: '2026-10-10T00:00:00Z' },
   ] } })
   assert.equal((html.match(/class="note-row"/g) || []).length, 1, '只渲染最新一条')
-  // 标题去重后是「FISH Dock」，不再带 1.2.3；旧条目的 1.2.2 也不出现。
-  assert.match(html, /FISH Dock/)
+  // 标题去重后是「Atoll」，不再带 1.2.3；旧条目的 1.2.2 也不出现。
+  assert.match(html, /Atoll/)
   assert.doesNotMatch(html, /1\.2\.3/)
   assert.doesNotMatch(html, /1\.2\.2/)
   assert.doesNotMatch(html, /旧的一条/)
@@ -283,7 +289,7 @@ test('公告瘦身之后：四态与「来源 · 上次同步」那行都还在'
 })
 
 test('公告瘦身：1.x 那种没有「新特性」标题的正文，跳过验证/安装章节再取要点', () => {
-  const body = ['# FISH Dock 1.2.3', '', '## 插件更新不再留旧版', '- 装完不再留旧版目录', '- 卸载删净定义与配置', '', '## 验证', '- cargo 572 通过', '', '## 安装', '- 双击 exe 即可'].join('\n')
+  const body = ['# Atoll 1.2.3', '', '## 插件更新不再留旧版', '- 装完不再留旧版目录', '- 卸载删净定义与配置', '', '## 验证', '- cargo 572 通过', '', '## 安装', '- 双击 exe 即可'].join('\n')
   const html = about({ notes: { state: 'ok', entries: [{ version: '1.2.3', title: '', body, at: '' }] } })
   const points = html.slice(html.indexOf('<ul class="notes-points">'), html.indexOf('</ul>'))
   assert.match(points, /装完不再留旧版目录/)
@@ -327,7 +333,7 @@ test('更新公告三态：读不到 / 离线 / 读通了但还没有发行，�
 
 // ── 公告多源（t10）：来源可见、上次同步可见、失败是人话 ──────────────────
 test('公告多源：有内容时显示来源与上次同步时间', () => {
-  const html = about({ notes: { state: 'ok', entries: [{ version: '2.0.0', title: 'FISH Dock 2.0.0' }], source: 'Gitee', at: 1761611000000 } })
+  const html = about({ notes: { state: 'ok', entries: [{ version: '3.0.0', title: 'Atoll 3.0.0' }], source: 'Gitee', at: 1761611000000 } })
   assert.match(html, /来源：Gitee/, '哪条源读到的要说出来')
   assert.match(html, /上次同步/, '上次同步时间要说出来')
   // 没有 source 字段（旧快照）不渲染这一行，也不崩。
@@ -348,16 +354,16 @@ test('公告多源：这次没读到但盘上有旧的，人话原因跟在旧�
 test('公告标题去重（#39）：与 e.version 重复的版本号剥离，剥空回落「更新公告」', () => {
   const html = (title, version) => about({ notes: { state: 'ok', entries: [{ version, title, body: '正文保留' }] } })
   const head = h => h.slice(h.indexOf('<div class="nt">'), h.indexOf('</div>', h.indexOf('<div class="nt">')))
-  assert.match(head(html('FISH Dock 2.0.0', '2.0.0')), /FISH Dock/, '剩产品名')
-  assert.doesNotMatch(head(html('FISH Dock 2.0.0', '2.0.0')), /2\.0\.0/, '不再重复版本号')
-  assert.doesNotMatch(head(html('FISH Dock v2.0.0', '2.0.0')), /2\.0\.0/, '带 v 的也剥离')
-  assert.match(head(html('2.0.0', '2.0.0')), /更新公告/, '剥空回落「更新公告」')
-  assert.doesNotMatch(head(html('FISH Dock 1.2.3', '1.2.3')), /1\.2\.3/, '历史 1.x 条目同样生效')
-  assert.match(html('FISH Dock 2.0.0', '2.0.0'), /正文保留/, '折叠正文原样')
+  assert.match(head(html('Atoll 3.0.0', '3.0.0')), /Atoll/, '剩产品名')
+  assert.doesNotMatch(head(html('Atoll 3.0.0', '3.0.0')), /3\.0\.0/, '不再重复版本号')
+  assert.doesNotMatch(head(html('Atoll v3.0.0', '3.0.0')), /3\.0\.0/, '带 v 的也剥离')
+  assert.match(head(html('3.0.0', '3.0.0')), /更新公告/, '剥空回落「更新公告」')
+  assert.doesNotMatch(head(html('Atoll 1.2.3', '1.2.3')), /1\.2\.3/, '历史 1.x 条目同样生效')
+  assert.match(html('Atoll 3.0.0', '3.0.0'), /正文保留/, '折叠正文原样')
 })
 
 test('有内容时也给刷新入口（文案「刷新」），失败/空态才用「重试」（#39）', () => {
-  const have = about({ notes: { state: 'ok', entries: [{ version: '2.0.0', title: 'FISH Dock 2.0.0', body: 'x' }] } })
+  const have = about({ notes: { state: 'ok', entries: [{ version: '3.0.0', title: 'Atoll 3.0.0', body: 'x' }] } })
   assert.match(have, /data-update="notes"/)
   assert.match(have, />刷新</, '有内容时是「刷新」')
   assert.doesNotMatch(have, />重试</, '正常有内容不暗示出错')

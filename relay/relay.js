@@ -1,4 +1,4 @@
-// Wakuwaku's crash relay. Her exe sends a crash report here (POST /report);
+// Atoll's crash relay. Her exe sends a crash report here (POST /report);
 // this checks it, takes out again anything that could be the person's, and
 // opens an issue for it on GitHub or Gitee, or adds to the issue already
 // open for the same crash. The token to do that lives here, never in her exe
@@ -10,7 +10,7 @@
 //
 // Settings (a Worker's variables and secrets; under Node, the environment):
 //   FORGE            github (as it is) or gitee
-//   REPO             owner/name: zhoupengjie/Wakuwaku
+//   REPO             owner/name: Fish-under-sea/Atoll
 //   GITHUB_APP_ID, GITHUB_APP_KEY   a GitHub App's id and private key (PEM),
 //                    installed on REPO with Issues read and write: issues
 //                    come from the app's bot, and you hear of them
@@ -157,8 +157,8 @@ export function render(r, tag, again) {
     ['Signature', `\`${cell(signature(r))}\``],
   ].filter(([, v]) => v)
   const body = [
-    '<!-- wakuwaku crash report -->',
-    'Sent by Wakuwaku by itself after a crash (with the person’s yes), user names, paths, window titles, mail addresses and the like taken out. The same crash again adds a comment here, or only to the count.',
+    '<!-- atoll crash report -->',
+    'Sent by Atoll by itself after a crash (with the person’s yes), user names, paths, window titles, mail addresses and the like taken out. The same crash again adds a comment here, or only to the count.',
     again ? `\nSeen again after ${again} was closed.` : '',
     '',
     countLine({ count: 1, versions: [r.app], last: r.at }),
@@ -223,7 +223,7 @@ let appToken = null
 export function github(env, fetcher = fetch) {
   const api = 'https://api.github.com'
   const repo = env.REPO
-  const headers = token => ({ authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'wakuwaku-crash-relay', 'content-type': 'application/json' })
+  const headers = token => ({ authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'atoll-crash-relay', 'content-type': 'application/json' })
   async function token() {
     if (env.GITHUB_APP_ID && env.GITHUB_APP_KEY) {
       if (appToken && appToken.until > Date.now() + 60_000) return appToken.token
@@ -265,7 +265,7 @@ export function gitee(env, fetcher = fetch) {
   const api = 'https://gitee.com/api/v5'
   const [owner, name] = String(env.REPO || '').split('/')
   if (!env.GITEE_TOKEN) throw new Error('GITEE_TOKEN is not set')
-  const headers = { authorization: `token ${env.GITEE_TOKEN}`, 'content-type': 'application/json;charset=UTF-8', 'user-agent': 'wakuwaku-crash-relay' }
+  const headers = { authorization: `token ${env.GITEE_TOKEN}`, 'content-type': 'application/json;charset=UTF-8', 'user-agent': 'atoll-crash-relay' }
   const go = (path, init = {}, what = path) => call(fetcher, `${api}${path}`, { ...init, headers }, what)
   // Gitee's states: open, progressing, closed, rejected.
   const issue = i => ({ number: i.number, url: i.html_url, state: i.state === 'closed' || i.state === 'rejected' ? 'closed' : 'open', body: i.body || '' })
@@ -341,10 +341,10 @@ const answer = (status, json) => ({ status, json })
 // `forge`: where the issues go (made from env when not given).
 export async function handle(req, env, store, forge) {
   const path = String(req.path || '/').split('?')[0]
-  if (req.method === 'GET' && (path === '/' || path === '')) return answer(200, { ok: true, relay: 'wakuwaku crash reports' })
+  if (req.method === 'GET' && (path === '/' || path === '')) return answer(200, { ok: true, relay: 'atoll crash reports' })
   if (!path.endsWith('/report')) return answer(404, { ok: false, error: 'not here' })
   if (req.method !== 'POST') return answer(405, { ok: false, error: 'POST only' })
-  if (req.header('x-wakuwaku') !== '1') return answer(400, { ok: false, error: 'not from Wakuwaku' })
+  if (req.header('x-atoll') !== '1') return answer(400, { ok: false, error: 'not from Atoll' })
   const body = String(req.body || '')
   if (body.length > LIMIT) return answer(413, { ok: false, error: 'too big' })
   let report

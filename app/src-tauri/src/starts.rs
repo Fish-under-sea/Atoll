@@ -5,7 +5,7 @@
 //     that runs her exe (a terminal, a script);
 //   - at login: her logon task or her Run value (connection.rs started_by);
 //   - by a session's hook, her not up as its session starts: Claude Code's
-//     SessionStart command (--wakuwaku-ensure-running, written into
+//     SessionStart command (--atoll-ensure-running, written into
 //     settings.json; Claude's desktop app's Code tab runs the same, in the
 //     app's job), omp's extension (the same flag, "omp" and how its session
 //     started after it), and Codex's, Antigravity's, ZCode's and Reasonix's
@@ -24,12 +24,12 @@
 // flag does; else it is the programs above her (explorer.exe: by hand).
 use serde_json::Value;
 
-pub const BY_FLAG: &str = "--fish-dock-by";
+pub const BY_FLAG: &str = "--atoll-by";
 
 // Her hook commands that start her when she is not up (main.rs).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hook {
-    // --wakuwaku-ensure-running: run only as a session starts.
+    // --atoll-ensure-running: run only as a session starts.
     Ensure,
     Codex,
     Agy,
@@ -80,7 +80,7 @@ pub fn ensure_who(after_flag: &[String], event: Option<&Value>, claude: Option<&
     let field = |key: &str| event.and_then(|e| e.get(key)).and_then(Value::as_str).unwrap_or("");
     let agent = if claude.is_some() { "Claude Code" } else { "an agent" };
     let name = match field("hook_event_name") {
-        "" => "--wakuwaku-ensure-running (no event)",
+        "" => "--atoll-ensure-running (no event)",
         name => name,
     };
     hook_who(agent, name, &[field("source"), claude.unwrap_or("")], parents)
@@ -163,8 +163,8 @@ mod tests {
         // omp's extension: no event on stdin, its words after the flag.
         assert_eq!(ensure_who(&names(&["omp", "resume"]), None, None, &names(&["omp.exe"])), "omp SessionStart (resume), under omp.exe");
         // Nobody known.
-        assert_eq!(ensure_who(&[], None, None, &[]), "an agent --wakuwaku-ensure-running (no event)");
-        assert_eq!(ensure_who(&[], None, Some(""), &[]), "Claude Code --wakuwaku-ensure-running (no event)");
+        assert_eq!(ensure_who(&[], None, None, &[]), "an agent --atoll-ensure-running (no event)");
+        assert_eq!(ensure_who(&[], None, Some(""), &[]), "Claude Code --atoll-ensure-running (no event)");
         assert_eq!(hook_who("Codex", "SessionStart", &["startup"], &names(&["pwsh.exe", "codex.exe"])), "Codex SessionStart (startup), under pwsh.exe ← codex.exe");
         assert_eq!(hook_who("Antigravity", "SessionStart", &[], &[]), "Antigravity SessionStart");
         // An event's words are the agent's: nothing in them breaks her command line.
@@ -183,10 +183,10 @@ mod tests {
         // An older version's update or restart says nothing.
         assert_eq!(starter(&args(&["--after-update", "1234"]), nobody), "an update or a restart by an older version of hers (pid 1234)");
         // At login.
-        assert_eq!(starter(&args(&["--wakuwaku-at-login", "task"]), nobody), "her logon task");
-        assert_eq!(starter(&args(&["--wakuwaku-at-login", "run"]), nobody), "her Run value, at logon");
+        assert_eq!(starter(&args(&["--atoll-at-login", "task"]), nobody), "her logon task");
+        assert_eq!(starter(&args(&["--atoll-at-login", "run"]), nobody), "her Run value, at logon");
         // Started again out of a job, what started the first copy carried.
-        assert_eq!(starter(&args(&["--wakuwaku-at-login", "task", BY_FLAG, "her logon task", "--wakuwaku-out-of-job"]), nobody), "her logon task, started again out of its job");
+        assert_eq!(starter(&args(&["--atoll-at-login", "task", BY_FLAG, "her logon task", "--atoll-out-of-job"]), nobody), "her logon task, started again out of its job");
         // By hand, or by another program: the ones above her.
         assert_eq!(starter(&args(&[]), || names(&["explorer.exe"])), "hand, from Explorer");
         assert_eq!(starter(&args(&[]), || names(&["powershell.exe", "windowsterminal.exe"])), "a program: powershell.exe ← windowsterminal.exe");
@@ -194,6 +194,6 @@ mod tests {
         // The flag with no word after it: as if not there.
         assert_eq!(starter(&args(&[BY_FLAG]), || names(&["explorer.exe"])), "hand, from Explorer");
         assert_eq!(by_of(&args(&[BY_FLAG, "x"])), Some("x"));
-        assert_eq!(by_of(&args(&["--wakuwaku-at-login", "run"])), None);
+        assert_eq!(by_of(&args(&["--atoll-at-login", "run"])), None);
     }
 }

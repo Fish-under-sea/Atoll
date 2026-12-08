@@ -15,7 +15,7 @@ import { connect, newNonce, proofOf, readToken } from '../../tools/misc/agent-ap
 const TOKEN = 'a'.repeat(63) + 'f' // 64 位 hex
 
 async function tokenDir(tag, token = TOKEN) {
-  const dir = await mkdtemp(join(tmpdir(), `fish-dock-agent-client-${tag}-`))
+  const dir = await mkdtemp(join(tmpdir(), `atoll-agent-client-${tag}-`))
   await mkdir(join(dir, 'agent-api'), { recursive: true })
   await writeFile(join(dir, 'agent-api', 'token'), token)
   return dir
@@ -45,7 +45,7 @@ test('proof first: no Bearer is ever sent when the proof does not match', async 
     sent.push({ url, headers: { ...(options.headers || {}) } })
     const nonce = new URL(url).searchParams.get('nonce')
     // 服务端算错的 proof（拿另一个 token 算的）：客户端必须拒绝。
-    return { ok: true, status: 200, json: async () => ({ app: 'fish-dock', epoch: 1, seq: 0, proof: createHmac('sha256', 'another-token').update(nonce).digest('hex') }) }
+    return { ok: true, status: 200, json: async () => ({ app: 'atoll', epoch: 1, seq: 0, proof: createHmac('sha256', 'another-token').update(nonce).digest('hex') }) }
   }
   await assert.rejects(() => connect({ base: 'http://127.0.0.1:9', token, fetchImpl }), /proof 校验失败/)
   assert.equal(sent.length, 1, 'only the info request')
@@ -62,7 +62,7 @@ test('after the proof, every call carries Bearer in the header only', async () =
     sent.push({ url, headers: { ...(options.headers || {}) } })
     if (url.includes('/v1/info')) {
       const nonce = new URL(url).searchParams.get('nonce')
-      return { ok: true, status: 200, json: async () => ({ app: 'fish-dock', version: '2.0.4', epoch: 7, seq: 3, proof: proofOf(token, nonce) }) }
+      return { ok: true, status: 200, json: async () => ({ app: 'atoll', version: '3.0.0', epoch: 7, seq: 3, proof: proofOf(token, nonce) }) }
     }
     return { ok: true, status: 200, json: async () => ({ epoch: 7, seq: 3, sessions: [{ id: 's1' }] }) }
   }

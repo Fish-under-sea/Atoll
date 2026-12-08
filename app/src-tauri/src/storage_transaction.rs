@@ -188,7 +188,7 @@ mod tests {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let root = std::env::temp_dir().join(format!("fish-transaction-{}-{}-{}", std::process::id(), crate::now_ms(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         crate::storage::initialize(&root, "fish.ofm", "2.5.3", 1).unwrap();
-        Namespace { root, identity: Identity { plugin_id: "fish.ofm".into(), directory: ".fishplugin-ourfreemodel".into(), plugin_version: "2.5.3".into(), data_schema: 1 } }
+        Namespace { root, identity: Identity { plugin_id: "fish.ofm".into(), directory: ".atoll-plugin-ourfreemodel".into(), plugin_version: "2.5.3".into(), data_schema: 1 } }
     }
     #[test]
     fn replaces_selected_files_together_with_verified_before_copy() {

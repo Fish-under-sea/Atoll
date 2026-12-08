@@ -4,7 +4,7 @@
 //
 //   node test/fake-relay.js [--port 47391]
 //
-// Start the pet with WAKUWAKU_CRASH_URL=http://127.0.0.1:47391/report (a
+// Start the pet with ATOLL_CRASH_URL=http://127.0.0.1:47391/report (a
 // build from the source tree sends then too; two relays, comma-separated).
 // Each report is printed as the issue it makes, or the comment it adds.
 //   GET /issues         the issues so far, with their comments (JSON)

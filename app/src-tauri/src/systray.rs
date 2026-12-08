@@ -1623,7 +1623,7 @@ mod tests {
         assert!(asked(false, HER_TRAY_ICON));
         // Hers: her tray icon's window alone; not her taskbar's, her pages'.
         assert!(asked(true, HER_TRAY_ICON));
-        assert!(!asked(true, "WakuwakuTaskbarHost"));
+        assert!(!asked(true, "AtollTaskbarHost"));
         assert!(!asked(true, "Chrome_WidgetWin_1"));
         // Explorer's taskbars and hers.
         for own in [false, true] {

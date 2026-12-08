@@ -6,7 +6,7 @@ pub fn prepare(context:&crate::storage_context::Context,runner:&mut crate::plugi
     use serde::Deserialize;
     #[derive(Deserialize)]#[serde(deny_unknown_fields)]struct Index{schema:u32,plugins:Vec<Entry>}
     #[derive(Deserialize)]#[serde(deny_unknown_fields)]struct Entry{id:String,directory:String,sha256:String,executable:Option<String>}
-    let Some(root)=std::env::var_os("FISH_DOCK_DEV_PLUGINS").map(PathBuf::from)else{return Ok(())};
+    let Some(root)=std::env::var_os("ATOLL_DEV_PLUGINS").map(PathBuf::from)else{return Ok(())};
     if !root.is_absolute(){return Err("开发预览目录须为绝对路径".into());}
     crate::storage::safe(&root)?;
     let bytes=crate::identity_store::read_optional(&root.join("development.json"))?.ok_or("开发预览目录缺少索引")?;
@@ -14,8 +14,7 @@ pub fn prepare(context:&crate::storage_context::Context,runner:&mut crate::plugi
     if index.schema!=1||index.plugins.len()>20{return Err("开发预览索引版本或数量错误".into());}
     let manager=crate::plugin_install::Manager{context};
     for entry in index.plugins{
-        if crate::legacy_ofm::is_retired_dev_directory(&entry.directory){return Err("开发预览不再接受退役的 OFM 目录；旧独立插件请走插件管理装卸".into());}
-        if !matches!(entry.directory.as_str(),"feishu"|"clash"|"magpie")||entry.id!=format!("fish.{}",entry.directory){return Err("开发插件身份错误".into());}
+        if !matches!(entry.directory.as_str(),"feishu"|"clash"|"magpie")||entry.id!=format!("atoll.{}",entry.directory){return Err("开发插件身份错误".into());}
         let package=crate::plugin_package::development(&root.join(&entry.directory),&entry.sha256,&context.root)?;
         if package.manifest.id!=entry.id{return Err("开发索引与清单身份不符".into());}
         let previous=manager.list()?.into_iter().find(|row|row.manifest.id==entry.id);
@@ -36,9 +35,9 @@ pub fn prepare(context:&crate::storage_context::Context,runner:&mut crate::plugi
 #[cfg(not(debug_assertions))]
 pub fn prepare(_: &crate::storage_context::Context,_:&mut crate::plugin_runtime::Runner,_:Option<&std::path::Path>)->Result<(),String>{Ok(())}
 
-/// 开发预览接受的目录白名单；退役目录一律拒收（与发行版官方目录保持一致）。
+/// 开发预览接受的目录白名单（与发行版官方目录保持一致）。
 pub fn accepted_directory(directory: &str) -> bool {
-    !crate::legacy_ofm::is_retired_dev_directory(directory) && matches!(directory, "feishu" | "clash" | "magpie")
+    matches!(directory, "feishu" | "clash" | "magpie")
 }
 
 #[cfg(test)]

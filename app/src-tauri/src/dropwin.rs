@@ -308,8 +308,8 @@ mod imp {
     }
 
     unsafe fn run() {
-        let class: Vec<u16> = "FISH_DOCK_DROP\0".encode_utf16().collect();
-        let title: Vec<u16> = "FISH_DOCK_DROP\0".encode_utf16().collect();
+        let class: Vec<u16> = "ATOLL_DROP\0".encode_utf16().collect();
+        let title: Vec<u16> = "ATOLL_DROP\0".encode_utf16().collect();
         let instance = GetModuleHandleW(std::ptr::null());
         let wc = WndClassW {
             style: 0,

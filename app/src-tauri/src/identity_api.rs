@@ -69,7 +69,7 @@ pub async fn identity_export(app:AppHandle,window:WebviewWindow,directory:String
         let _operation=OPERATION.try_lock().map_err(|_|"另一个身份操作尚未完成")?;
         if sh.identity_error.lock().unwrap().is_some(){return Err("身份迁移尚未完成，请先解决设置页中的错误".into())}
         let directory=crate::identity_dialog::export_directory(Some(&directory))?;
-        let name=format!("FISH-Dock-config-{}.zip",crate::now_ms());
+        let name=format!("Atoll-config-{}.zip",crate::now_ms());
         let Some(path)=crate::identity_dialog::save(owner,&directory,&name)? else{return Ok(json!({"cancelled":true}))};
         let _editing=crate::mail::EDITING.lock().map_err(|_|"邮件身份操作不可用")?;
         let _paused=Paused::new(sh.clone(),origin)?;
@@ -94,7 +94,7 @@ pub async fn identity_preview(app:AppHandle,window:WebviewWindow)->Result<Value,
         let legacy=if configuration.is_none(){Some(crate::identity_archive::inspect_for(&sh.identity_dir,&bytes)?)}else{None};
         let digest=hash(&bytes);let at=crate::now_ms();
         let ticket=hash(format!("{digest}-{at}-{}",std::process::id()).as_bytes());
-        let view=json!({"ticket":ticket,"format":legacy.as_ref().map(|p|p.format.as_str()).unwrap_or("fish-dock/config-backup"),"legacyAccounts":legacy.as_ref().map_or(0,|p|p.legacy_accounts),"mailAccounts":legacy.as_ref().and_then(|p|p.mail_accounts),"missingCredentials":legacy.as_ref().map_or(0,|p|p.missing),"files":configuration.as_ref().map(|p|p.files).unwrap_or_else(||legacy.as_ref().map_or(0,|p|p.files.len())),"configuration":configuration,"name":path.file_name().unwrap_or_default().to_string_lossy()});
+        let view=json!({"ticket":ticket,"format":legacy.as_ref().map(|p|p.format.as_str()).unwrap_or("atoll/config-backup"),"legacyAccounts":legacy.as_ref().map_or(0,|p|p.legacy_accounts),"mailAccounts":legacy.as_ref().and_then(|p|p.mail_accounts),"missingCredentials":legacy.as_ref().map_or(0,|p|p.missing),"files":configuration.as_ref().map(|p|p.files).unwrap_or_else(||legacy.as_ref().map_or(0,|p|p.files.len())),"configuration":configuration,"name":path.file_name().unwrap_or_default().to_string_lossy()});
         *PENDING.lock().unwrap()=Some(Pending{path,hash:digest,ticket,at});
         Ok(view)
     }).await.map_err(|_|"身份预览任务意外结束")?

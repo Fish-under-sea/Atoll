@@ -141,13 +141,13 @@ pub fn export_rollback(namespace: &Namespace, limit: usize) -> Result<RollbackEx
     }
     if files.is_empty() { return Ok(RollbackExport { bytes: None, skipped, total_bytes: total, categories: present }); }
     let owner = namespace.identity();
-    let readme = format!("# FISH Dock 升级回滚点\n\n插件：{}  \n版本：{}  \n数据 schema：{}\n\n包含类别：{}。\n\n这是升级前自动生成的选择性回滚点，只含配置类小文件；credentials 与运行时等大文件已跳过。\n", owner.plugin_id, owner.plugin_version, owner.data_schema, present.join("、"));
+    let readme = format!("# Atoll 升级回滚点\n\n插件：{}  \n版本：{}  \n数据 schema：{}\n\n包含类别：{}。\n\n这是升级前自动生成的选择性回滚点，只含配置类小文件；credentials 与运行时等大文件已跳过。\n", owner.plugin_id, owner.plugin_version, owner.data_schema, present.join("、"));
     files.insert("README.md".into(), readme.into_bytes());
     for category in &present {
         let bytes = crate::identity_store::read_optional(&namespace.path().join(category).join("README.md"))?.ok_or("已安装版本的目录说明缺失")?;
         files.insert(format!("{category}/README.md"), bytes);
     }
-    let manifest = Manifest { format: "fish-dock/plugin-backup".into(), version: 1, encrypted: false, owner: owner.clone(), categories: present.clone(), files: files.iter().map(|(path, bytes)| File { path: path.clone(), bytes: bytes.len(), sha256: sha(bytes) }).collect(), skipped: skipped.iter().map(|s| s.path.clone()).collect() };
+    let manifest = Manifest { format: "atoll/plugin-backup".into(), version: 1, encrypted: false, owner: owner.clone(), categories: present.clone(), files: files.iter().map(|(path, bytes)| File { path: path.clone(), bytes: bytes.len(), sha256: sha(bytes) }).collect(), skipped: skipped.iter().map(|s| s.path.clone()).collect() };
     files.insert("manifest.json".into(), serde_json::to_vec_pretty(&manifest).map_err(|_| "回滚点清单编码失败")?);
     let bytes = crate::identity_archive::zip(&files)?;
     Ok(RollbackExport { bytes: Some(bytes), skipped, total_bytes: total, categories: present })
@@ -161,16 +161,16 @@ pub fn export(namespace: &Namespace, selected: &[String]) -> Result<Vec<u8>, Str
     if namespace.identity().plugin_id == "host" && selected.iter().any(|category| category == "credentials") {
         files.remove("credentials/mail-secrets.dpapi");
         let entries = crate::mail_secrets::snapshot(namespace.path())?;
-        files.insert("credentials/mail-secrets.json".into(), serde_json::to_vec(&serde_json::json!({"format":"fish-dock/mail-secrets","version":1,"entries":entries})).map_err(|_| "邮件导出编码失败")?);
+        files.insert("credentials/mail-secrets.json".into(), serde_json::to_vec(&serde_json::json!({"format":"atoll/mail-secrets","version":1,"entries":entries})).map_err(|_| "邮件导出编码失败")?);
     }
     let owner = namespace.identity();
-    let readme = format!("# FISH Dock 分类备份\n\n插件：{}  \n版本：{}  \n数据 schema：{}\n\n包含类别：{}。\n\n在目标机器由宿主重新解析数据根，校验插件身份、目录键、版本与摘要后导入；导入前副本保存在当前插件的 backups。只有所选类别会被替换。\n\n本 ZIP 未加密；含密钥时请妥善保管。不要将账号或密钥实值复制到此说明。\n", owner.plugin_id, owner.plugin_version, owner.data_schema, selected.join("、"));
+    let readme = format!("# Atoll 分类备份\n\n插件：{}  \n版本：{}  \n数据 schema：{}\n\n包含类别：{}。\n\n在目标机器由宿主重新解析数据根，校验插件身份、目录键、版本与摘要后导入；导入前副本保存在当前插件的 backups。只有所选类别会被替换。\n\n本 ZIP 未加密；含密钥时请妥善保管。不要将账号或密钥实值复制到此说明。\n", owner.plugin_id, owner.plugin_version, owner.data_schema, selected.join("、"));
     files.insert("README.md".into(), readme.into_bytes());
     for category in selected {
         let bytes = crate::identity_store::read_optional(&namespace.path().join(category).join("README.md"))?.ok_or("已安装版本的目录说明缺失")?;
         files.insert(format!("{category}/README.md"), bytes);
     }
-    let manifest = Manifest { format: "fish-dock/plugin-backup".into(), version: 1, encrypted: false, owner: owner.clone(), categories: selected.to_vec(), files: files.iter().map(|(path, bytes)| File { path: path.clone(), bytes: bytes.len(), sha256: sha(bytes) }).collect(), skipped: Vec::new() };
+    let manifest = Manifest { format: "atoll/plugin-backup".into(), version: 1, encrypted: false, owner: owner.clone(), categories: selected.to_vec(), files: files.iter().map(|(path, bytes)| File { path: path.clone(), bytes: bytes.len(), sha256: sha(bytes) }).collect(), skipped: Vec::new() };
     files.insert("manifest.json".into(), serde_json::to_vec_pretty(&manifest).map_err(|_| "分类归档清单编码失败")?);
     crate::identity_archive::zip(&files)
 }
@@ -183,7 +183,7 @@ fn inspect_inner(namespace: &Namespace, bytes: &[u8], prune: bool) -> Result<Cha
         name == "manifest.json" || name == "README.md" || CATEGORIES.iter().any(|category| name == format!("{category}/README.md")) || data_path(namespace, name).is_ok()
     })?;
     let manifest: Manifest = serde_json::from_slice(files.get("manifest.json").ok_or("分类备份缺少清单")?).map_err(|_| "分类备份清单格式无效")?;
-    if manifest.format != "fish-dock/plugin-backup" || manifest.version != 1 || manifest.encrypted || &manifest.owner != namespace.identity() { return Err("归档插件身份、版本或数据 schema 不匹配；请使用对应版本适配器".into()); }
+    if manifest.format != "atoll/plugin-backup" || manifest.version != 1 || manifest.encrypted || &manifest.owner != namespace.identity() { return Err("归档插件身份、版本或数据 schema 不匹配；请使用对应版本适配器".into()); }
     categories(&manifest.categories)?;
     if manifest.files.len() + 1 != files.len() || !files.contains_key("README.md") || manifest.categories.iter().any(|category| !files.contains_key(&format!("{category}/README.md"))) { return Err("归档文件与清单数量不匹配或缺少版本说明".into()); }
     let mut seen = HashSet::new();
@@ -222,12 +222,12 @@ fn inspect_inner(namespace: &Namespace, bytes: &[u8], prune: bool) -> Result<Cha
         };
         let accounts = if let Some(bytes) = roster {
             let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| "邮件账号快照 JSON 无效")?;
-            if value["format"] != "fish-dock/mail-accounts" || value["version"] != 1 { return Err("邮件账号快照格式无效".into()); }
+            if value["format"] != "atoll/mail-accounts" || value["version"] != 1 { return Err("邮件账号快照格式无效".into()); }
             crate::mail_identity::validate(&value["accounts"])?
         } else { Vec::new() };
         if let Some(Some(bytes)) = changes.remove("credentials/mail-secrets.json") {
             let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| "邮件凭据快照 JSON 无效")?;
-            if value["format"] != "fish-dock/mail-secrets" || value["version"] != 1 { return Err("邮件凭据快照格式无效".into()); }
+            if value["format"] != "atoll/mail-secrets" || value["version"] != 1 { return Err("邮件凭据快照格式无效".into()); }
             let entries = value["entries"].as_object().ok_or("邮件凭据映射无效")?;
             let secrets = entries.iter().map(|(id, value)| Ok((id.clone(), value.as_str().ok_or("邮件凭据应为字符串")?.to_owned()))).collect::<Result<BTreeMap<_, _>, String>>()?;
             if secrets.keys().any(|id| !accounts.iter().any(|a| a["id"].as_str() == Some(id))) { return Err("邮件凭据引用了未导入的账号".into()); }
@@ -250,14 +250,14 @@ mod tests {
     }
     #[test]
     fn selected_categories_restore_at_another_root_without_other_secrets() {
-        let source = namespace("fish.ofm", ".fishplugin-ourfreemodel");
+        let source = namespace("fish.ofm", ".atoll-plugin-ourfreemodel");
         source.write("keys", "gateway.json", b"synthetic-gateway").unwrap();
         source.write("credentials", "oauth.json", b"synthetic-private-token").unwrap();
         let bytes = export(&source, &["keys".into()]).unwrap();
         let text = String::from_utf8_lossy(&bytes);
         assert!(!text.contains("synthetic-private-token"));
         assert!(!text.contains(source.path().to_str().unwrap()));
-        let target = namespace("fish.ofm", ".fishplugin-ourfreemodel");
+        let target = namespace("fish.ofm", ".atoll-plugin-ourfreemodel");
         target.write("credentials", "oauth.json", b"keep-target-token").unwrap();
         let changes = inspect(&target, &bytes).unwrap();
         crate::storage_transaction::apply(&target, changes).unwrap();
@@ -265,12 +265,12 @@ mod tests {
         assert_eq!(target.read("credentials", "oauth.json").unwrap().unwrap(), b"keep-target-token");
         let files = crate::identity_archive::unzip_with(&bytes, |_| true).unwrap();
         assert!(String::from_utf8_lossy(&files["keys/README.md"]).contains("2.5.3"));
-        assert!(inspect(&namespace("fish.magpie", ".fishplugin-magpie"), &bytes).is_err());
+        assert!(inspect(&namespace("atoll.magpie", ".atoll-plugin-magpie"), &bytes).is_err());
         fs::remove_dir_all(source.path()).unwrap(); fs::remove_dir_all(target.path()).unwrap();
     }
     #[test]
     fn host_mail_export_is_portable_and_import_reencrypts_locally() {
-        let base = namespace("fish.ofm", ".fishplugin-ourfreemodel");
+        let base = namespace("fish.ofm", ".atoll-plugin-ourfreemodel");
         let root = base.path().join("host");
         crate::storage::initialize(&root, "host", "1.0.2", 1).unwrap();
         let owner = Identity { plugin_id: "host".into(), directory: "host".into(), plugin_version: "1.0.2".into(), data_schema: 1 };
@@ -291,7 +291,7 @@ mod tests {
     }
     #[test]
     fn wrong_digest_and_unselected_files_are_rejected() {
-        let plugin = namespace("fish.ofm", ".fishplugin-ourfreemodel");
+        let plugin = namespace("fish.ofm", ".atoll-plugin-ourfreemodel");
         plugin.write("keys", "gateway.json", b"synthetic-gateway").unwrap();
         let bytes = export(&plugin, &["keys".into()]).unwrap();
         let mut files = crate::identity_archive::unzip_with(&bytes, |_| true).unwrap();
@@ -304,7 +304,7 @@ mod tests {
     // 逐项跳过并写进 skipped，绝不因为一个大文件让整次更新失败。
     #[test]
     fn rollback_export_is_selective_skips_oversized_and_excludes_credentials() {
-        let source = namespace("fish.magpie", ".fishplugin-magpie");
+        let source = namespace("atoll.magpie", ".atoll-plugin-magpie");
         source.write("keys", "gateway.json", b"synthetic-gateway").unwrap();
         source.write("roster", "accounts.json", br#"{"items":[]}"#).unwrap();
         source.write("config", "settings.json", br#"{"on":true}"#).unwrap();
@@ -335,7 +335,7 @@ mod tests {
     // 全部文件都被跳过时回滚点是 None（调用方降级为「本次无回滚点」），而不是报错。
     #[test]
     fn rollback_export_with_only_oversized_files_is_none_not_an_error() {
-        let source = namespace("fish.magpie", ".fishplugin-magpie");
+        let source = namespace("atoll.magpie", ".atoll-plugin-magpie");
         source.write("config", "huge.json", &vec![b'x'; 8192]).unwrap();
         let point = export_rollback(&source, 1024).unwrap();
         assert!(point.bytes.is_none());

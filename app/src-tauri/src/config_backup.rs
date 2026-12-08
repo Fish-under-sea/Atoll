@@ -1,4 +1,4 @@
-//! 整个 FISH Dock 配置仓的可迁移备份与成组恢复。
+//! 整个 Atoll 配置仓的可迁移备份与成组恢复。
 use std::{collections::BTreeMap, path::{Path, PathBuf}};
 use serde::{Deserialize, Serialize};
 use crate::storage_context::Identity;
@@ -16,13 +16,13 @@ pub fn read_zip(path: &Path) -> Result<Vec<u8>, String> {
 pub fn is_config(bytes: &[u8]) -> Result<bool,String> {
     let files=crate::identity_archive::unzip_limits(bytes, |_|true, LIMIT, FILE_LIMIT, ENTRIES)?;
     let value:serde_json::Value=serde_json::from_slice(files.get("manifest.json").ok_or("备份缺少清单")?).map_err(|_|"备份清单格式无效")?;
-    Ok(value["format"]=="fish-dock/config-backup")
+    Ok(value["format"]=="atoll/config-backup")
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Preview { pub owners: Vec<Identity>, pub files: usize, pub bytes: usize, pub missing: usize }
 const ENTRIES: usize = 8192;
 const JOURNAL: &str = "host/tmp/config-restore.json";
-const README: &str = "# FISH Dock 配置仓备份\n\n包含宿主设置、布局、插件注册信息及各插件的 config、keys、roster、credentials，以及宿主自定义插件、宠物、草稿和偏好。\n\n邮件正文（host/mail-store）不在备份内；邮件账号花名册与登录凭据仍会带上，导入后重新收信即可。\n\n排除 tmp、exports、backups、运行态数据（trash、routing、使用记录、模型与市场缓存）、WebView 缓存、服务锁、程序资源与可重新下载的插件包。目标机器缺少插件包时须在商店重新安装，配置继续保留。\n\n此 ZIP 未加密。邮件、GitHub 与宿主加密存储的凭据导出为便携明文，导入时由目标用户重新加密；当前用户解不开的凭据原样带走，导入后需在该机器重新登录一次。旧备份按原范围恢复。\n";
+const README: &str = "# Atoll 配置仓备份\n\n包含宿主设置、布局、插件注册信息及各插件的 config、keys、roster、credentials，以及宿主自定义插件、宠物、草稿和偏好。\n\n邮件正文（host/mail-store）不在备份内；邮件账号花名册与登录凭据仍会带上，导入后重新收信即可。\n\n排除 tmp、exports、backups、运行态数据（trash、routing、使用记录、模型与市场缓存）、WebView 缓存、服务锁、程序资源与可重新下载的插件包。目标机器缺少插件包时须在商店重新安装，配置继续保留。\n\n此 ZIP 未加密。邮件、GitHub 与宿主加密存储的凭据导出为便携明文，导入时由目标用户重新加密；当前用户解不开的凭据原样带走，导入后需在该机器重新登录一次。旧备份按原范围恢复。\n";
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry { path: String, bytes: usize, sha256: String, encoding: String }
@@ -42,7 +42,7 @@ fn owner_path(root: &Path, owner: &Identity) -> Result<PathBuf, String> {
         if owner.directory != "host" { return Err("宿主备份归属无效".into()); }
         Ok(root.join("host"))
     } else {
-        crate::storage::namespace(root, &owner.plugin_id, &owner.directory, if owner.plugin_id.starts_with("fish.") { crate::storage::Source::OfficialCatalog } else { crate::storage::Source::ThirdParty })
+        crate::storage::namespace(root, &owner.plugin_id, &owner.directory, if owner.plugin_id.starts_with("atoll.") { crate::storage::Source::OfficialCatalog } else { crate::storage::Source::ThirdParty })
     }
 }
 // 运行态与可重新下载的东西：读得到也不是配置，带进备份只会让它变大、
@@ -75,7 +75,7 @@ fn owners(root: &Path) -> Result<Vec<Identity>, String> {
     for entry in std::fs::read_dir(root).map_err(|_| "配置仓读取失败")? {
         let path = entry.map_err(|_| "配置仓目录读取失败")?.path();
         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        if name != "host" && !name.starts_with(".fishplugin-") && !name.starts_with(".plugin.") { continue; }
+        if name != "host" && !name.starts_with(".atoll-plugin-") && !name.starts_with(".plugin.") { continue; }
         if let Some(ns) = crate::storage_context::Namespace::existing(&path)? { result.push(ns.identity().clone()); }
     }
     result.sort_by(|a,b| a.directory.cmp(&b.directory));
@@ -134,14 +134,14 @@ pub fn export_with_report(root: &Path) -> Result<(Vec<u8>, usize), String> {
     }
     files.insert("README.md".into(), README.as_bytes().to_vec());
     entries.push(Entry {path:"README.md".into(),bytes:README.len(),sha256:sha(README.as_bytes()),encoding:"plain".into()});
-    let manifest = Manifest { format:"fish-dock/config-backup".into(), version:1, owners, files:entries };
+    let manifest = Manifest { format:"atoll/config-backup".into(), version:1, owners, files:entries };
     files.insert("manifest.json".into(), serde_json::to_vec_pretty(&manifest).map_err(|_| "配置备份清单编码失败")?);
     Ok((crate::identity_archive::zip_limits(&files, LIMIT, FILE_LIMIT, ENTRIES)?, opaque))
 }
 fn parse(root: &Path, bytes: &[u8]) -> Result<(Manifest,BTreeMap<String,Vec<u8>>),String> {
     let files = crate::identity_archive::unzip_limits(bytes, |name| name == "README.md" || name == "manifest.json" || name.split_once('/').is_some_and(|(_,p)| crate::storage::category_file(root,"config",p).is_ok()), LIMIT, FILE_LIMIT, ENTRIES)?;
     let manifest: Manifest = serde_json::from_slice(files.get("manifest.json").ok_or("配置备份缺少清单")?).map_err(|_| "配置备份清单格式无效")?;
-    if manifest.format != "fish-dock/config-backup" || manifest.version != 1 || manifest.owners.is_empty() || manifest.owners.len()>101 || manifest.files.len()+1!=files.len() || !files.contains_key("README.md") { return Err("配置备份格式或数量无效".into()); }
+    if manifest.format != "atoll/config-backup" || manifest.version != 1 || manifest.owners.is_empty() || manifest.owners.len()>101 || manifest.files.len()+1!=files.len() || !files.contains_key("README.md") { return Err("配置备份格式或数量无效".into()); }
     let mut seen=std::collections::HashSet::new();
     for owner in &manifest.owners {
         owner_path(root,owner)?;
@@ -307,12 +307,12 @@ mod tests {
     use crate::{storage_context::{Context, Namespace}, storage::Source};
     fn context() -> Context {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let root = std::env::temp_dir().join(format!("fish-config-backup-{}-{}-{}", std::process::id(), crate::now_ms(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).join("中文 空格/.fish-dock");
+        let root = std::env::temp_dir().join(format!("fish-config-backup-{}-{}-{}", std::process::id(), crate::now_ms(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).join("中文 空格/.atoll");
         Context::open(root, env!("CARGO_PKG_VERSION")).unwrap()
     }
     fn fixture(context: &Context) -> Namespace {
         context.host.write("config", "config.json", br#"{"display":"island","islandPos":"left","settingsPin":false}"#).unwrap();
-        let plugin = context.plugin("fish.feishu", ".fishplugin-feishu", Source::OfficialCatalog, "1.0.0", 1).unwrap();
+        let plugin = context.plugin("atoll.feishu", ".atoll-plugin-feishu", Source::OfficialCatalog, "1.0.0", 1).unwrap();
         plugin.write("config", "notifications.json", b"synthetic-config").unwrap();
         plugin.write("credentials", "robot.json", &crate::mail_secrets::protect(b"synthetic-plugin-secret").unwrap()).unwrap();
         plugin.write("tmp", "cache.json", b"excluded-cache").unwrap();
@@ -334,7 +334,7 @@ mod tests {
         let backup = restore(&target.root, &bytes, || Ok(())).unwrap();
         assert!(backup.starts_with(target.host.path().join("backups")));
         assert_eq!(target.host.read("config", "config.json").unwrap(), source.host.read("config", "config.json").unwrap());
-        let restored = Namespace::existing(&target.root.join(".fishplugin-feishu")).unwrap().unwrap();
+        let restored = Namespace::existing(&target.root.join(".atoll-plugin-feishu")).unwrap().unwrap();
         assert_eq!(restored.read("config", "notifications.json").unwrap(), plugin.read("config", "notifications.json").unwrap());
         assert_eq!(crate::mail_secrets::unprotect(&restored.read("credentials", "robot.json").unwrap().unwrap()).unwrap(), b"synthetic-plugin-secret");
         assert_eq!(fs::read(target.host.path().join("mail-draft.json")).unwrap(), b"synthetic-draft");
@@ -360,7 +360,7 @@ mod tests {
         let source=context(); fixture(&source); let bytes=export(&source.root).unwrap(); let target=context();
         let mut count=0;
         assert!(restore(&target.root,&bytes,||{count+=1;if count==1{Err("synthetic failed activation".into())}else{Ok(())}}).is_err());
-        assert!(target.plugin("fish.feishu",".fishplugin-feishu",Source::OfficialCatalog,"1.0.0",1).is_ok());
+        assert!(target.plugin("atoll.feishu",".atoll-plugin-feishu",Source::OfficialCatalog,"1.0.0",1).is_ok());
     }
     #[test]
     fn interrupted_restore_is_rolled_back_before_context_opens() {
@@ -386,14 +386,14 @@ mod tests {
     #[test]
     fn plugin_portable_data_and_host_custom_assets_are_included_without_binary_copies() {
         let context=context();fixture(&context);
-        let magpie=context.plugin("fish.magpie",".fishplugin-magpie",Source::OfficialCatalog,"1.0.1",1).unwrap();
+        let magpie=context.plugin("atoll.magpie",".atoll-plugin-magpie",Source::OfficialCatalog,"1.0.1",1).unwrap();
         magpie.write("credentials","magpie-runtime/data/config.json",b"synthetic-magpie-profile").unwrap();
         magpie.write("credentials","magpie-runtime/magpie.exe",b"excluded-runtime").unwrap();
         for name in ["pets/custom/sprite.png","plugins/weather.ps1"] {let file=context.host.path().join(name);fs::create_dir_all(file.parent().unwrap()).unwrap();fs::write(file,b"user-asset").unwrap();}
         let bytes=export(&context.root).unwrap();let files=crate::identity_archive::unzip_limits(&bytes,|_|true,LIMIT,FILE_LIMIT,ENTRIES).unwrap();
-        assert!(files.contains_key(".fishplugin-magpie/credentials/magpie-runtime/data/config.json"));
+        assert!(files.contains_key(".atoll-plugin-magpie/credentials/magpie-runtime/data/config.json"));
         assert!(files.contains_key("host/pets/custom/sprite.png"));assert!(files.contains_key("host/plugins/weather.ps1"));
-        assert!(!files.contains_key(".fishplugin-magpie/credentials/magpie-runtime/magpie.exe"));
+        assert!(!files.contains_key(".atoll-plugin-magpie/credentials/magpie-runtime/magpie.exe"));
     }
     #[test]
     fn tampering_and_a_different_schema_are_rejected_before_overwrite() {
@@ -403,7 +403,7 @@ mod tests {
         files.insert("host/config/config.json".into(), b"tampered".to_vec());
         assert!(inspect(&source.root, &crate::identity_archive::zip(&files).unwrap()).is_err());
         let target = context();
-        target.plugin("fish.feishu", ".fishplugin-feishu", Source::OfficialCatalog, "2.0.0", 2).unwrap();
+        target.plugin("atoll.feishu", ".atoll-plugin-feishu", Source::OfficialCatalog, "2.0.0", 2).unwrap();
         assert!(restore(&target.root, &bytes, || Ok(())).is_err());
         assert!(target.host.read("config", "config.json").unwrap().is_none());
     }
@@ -413,10 +413,10 @@ mod tests {
         let source = context(); fixture(&source);
         let bytes = export(&source.root).unwrap();
         let target = context();
-        let plugin = target.plugin("fish.feishu", ".fishplugin-feishu", Source::OfficialCatalog, "2.0.0", 1).unwrap();
+        let plugin = target.plugin("atoll.feishu", ".atoll-plugin-feishu", Source::OfficialCatalog, "2.0.0", 1).unwrap();
         plugin.write("config", "notifications.json", b"old-plugin").unwrap();
         restore(&target.root, &bytes, || Ok(())).unwrap();
-        let restored = Namespace::existing(&target.root.join(".fishplugin-feishu")).unwrap().unwrap();
+        let restored = Namespace::existing(&target.root.join(".atoll-plugin-feishu")).unwrap().unwrap();
         assert_eq!(restored.identity().plugin_version, "2.0.0", "导入不改目标机器已装的版本");
         assert_eq!(restored.read("config", "notifications.json").unwrap().unwrap(), b"synthetic-config");
         assert_eq!(target.host.read("config", "config.json").unwrap(), source.host.read("config", "config.json").unwrap());
@@ -425,7 +425,7 @@ mod tests {
     #[test]
     fn runtime_records_and_rewritable_assets_stay_out_of_the_backup() {
         let context = context(); fixture(&context);
-        let magpie = context.plugin("fish.magpie", ".fishplugin-magpie", Source::OfficialCatalog, "1.0.1", 1).unwrap();
+        let magpie = context.plugin("atoll.magpie", ".atoll-plugin-magpie", Source::OfficialCatalog, "1.0.1", 1).unwrap();
         for (name, body) in [
             ("magpie-runtime/data/trash/sessions/a/session.json", b"excluded-trash".as_slice()),
             ("magpie-runtime/data/routing/2026-10-28.jsonl", b"excluded-routing".as_slice()),
@@ -438,7 +438,7 @@ mod tests {
         }
         let bytes = export(&context.root).unwrap();
         let files = crate::identity_archive::unzip_limits(&bytes, |_| true, LIMIT, FILE_LIMIT, ENTRIES).unwrap();
-        assert!(files.contains_key(".fishplugin-magpie/credentials/magpie/logins.json"), "凭据照旧带走");
+        assert!(files.contains_key(".atoll-plugin-magpie/credentials/magpie/logins.json"), "凭据照旧带走");
         for name in ["trash", "routing", "models.json", "settings.json.bak", ".tgz"] {
             assert!(!files.keys().any(|key| key.contains(name)), "运行态 {name} 不进备份");
         }

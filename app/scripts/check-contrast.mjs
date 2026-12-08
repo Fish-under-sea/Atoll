@@ -17,7 +17,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// 源码根（app/）以脚本自身位置为准，不再用 process.cwd()：目录改名 Wakuwaku/→app/ 后，
+// 源码根（app/）以脚本自身位置为准，不再用 process.cwd()：
 // 从仓库根或任意 cwd 调用都要能定位到 app/src/pet/*.css（改了实现，不改判定口径）。
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)

@@ -4,7 +4,7 @@
 // 安全默认（与 decisions-captain.md 一致，不得为过测试而放宽）：
 //   - 仅 loopback：绑定/校验都按 127.0.0.1/localhost/[::1] 与端口（复用 agent_hub 的
 //     host_ok / origin_ok / bearer_ok，与 `/v1` 同一套）；
-//   - 默认关闭：只有 FISH_DOCK_ASK=1（或设置 askApi 为 true）才开；关时一律 404「未开启」；
+//   - 默认关闭：只有 ATOLL_ASK=1（或设置 askApi 为 true）才开；关时一律 404「未开启」；
 //   - Bearer + Host/Origin 校验：缺 token、错 token、坏 Host、坏 Origin 都拒；
 //   - 每请求弹一次原生确认（含调用方路径与用途）：同一请求不重复弹（按 request id 去重）；
 //   - 超时自动拒绝：等多久由调用方给（有上限），超时按「拒绝」结束；
@@ -64,7 +64,7 @@ pub fn classify(outcome: Option<&Value>) -> Decision {
     }
 }
 
-/// 是否开启（默认关）。环境变量 FISH_DOCK_ASK 为 1/true 才开；设置里的 askApi 为 true 也开。
+/// 是否开启（默认关）。环境变量 ATOLL_ASK 为 1/true 才开；设置里的 askApi 为 true 也开。
 pub fn enabled_from(env: Option<&str>, setting: Option<bool>) -> bool {
     if let Some(raw) = env {
         let v = raw.trim();

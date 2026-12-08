@@ -1,4 +1,4 @@
-// Her plugin for DeepSeek Harness (integrations/dsh/wakuwaku.js): which of
+// Her plugin for DeepSeek Harness (integrations/dsh/atoll.js): which of
 // DSH's points it listens on and how (first in line, back at once), what it
 // tells her and in which words (Claude Code's hooks', as DSH's own bridge
 // said them), what only it sees (the last words, the name, whose a session
@@ -15,7 +15,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { test } = require('node:test')
 
-const SOURCE = fs.readFileSync(path.join(__dirname, '..', '..', 'integrations', 'dsh', 'fish-dock.js'), 'utf8')
+const SOURCE = fs.readFileSync(path.join(__dirname, '..', '..', 'integrations', 'dsh', 'atoll.js'), 'utf8')
 const load = () => import('data:text/javascript,' + encodeURIComponent(SOURCE))
 
 // Her port: what came, in order. answer(event): what she gives back for it
@@ -74,7 +74,7 @@ async function written(marker) {
   }
 }
 
-const WORKSPACE = 'C:\\Users\\waku\\Documents\\deepseek-harness\\default-workspace'
+const WORKSPACE = 'C:\\Users\\demo\\Documents\\deepseek-harness\\default-workspace'
 const session = (id, more = {}) => ({ id, header: { type: 'session', version: 4, id, cwd: WORKSPACE, createdAt: 1, isSeeded: false, delegationDepth: 0, ...more } })
 const agentOf = s => ({ session: s })
 const ev = (type, data) => ({ type, seq: 0, time: 0, data })
@@ -113,7 +113,7 @@ test('a turn as DSH runs it, told in the words of its Claude Code bridge', async
   await plugin.idle()
   await her.close()
 
-  assert.ok(her.got.every(g => g.url === '/hook?from=fish-dock&agent=dsh'))
+  assert.ok(her.got.every(g => g.url === '/hook?from=atoll&agent=dsh'))
   const told = her.got.map(g => g.event)
   assert.deepEqual(told.map(e => e.hook_event_name), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'])
   const base = { session_id: 'session-6aa5a96d-33fc', transcript_path: '', cwd: WORKSPACE, origin: '', parent_session: '' }
@@ -175,7 +175,7 @@ test('a turn that ends unfinished, and a subagent', async () => {
 test('its word as DSH loads it, and as it is let go', async () => {
   const her = await fakeHer()
   const { make, apply, VERSION } = await load()
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wakuwaku-dsh-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atoll-dsh-'))
   const dsh = fakeDsh({ profileContext: { name: 'desktop' } })
   const plugin = make(dsh.ctx, { port: her.port }, { dir, sha: '0123456789abcdef' })
   const letGo = plugin.hello()
@@ -184,7 +184,7 @@ test('its word as DSH loads it, and as it is let go', async () => {
   const word = await written(marker)
   assert.deepEqual([word.pid, word.version, word.sha, word.profile, word.port], [process.pid, VERSION, '0123456789abcdef', 'desktop', her.port])
   assert.ok(Math.abs(Date.now() - word.at) < 5000)
-  assert.deepEqual(her.got.map(g => g.event), [{ session_id: '', hook_event_name: 'FishDockLoaded', version: VERSION, pid: process.pid, profile: 'desktop' }])
+  assert.deepEqual(her.got.map(g => g.event), [{ session_id: '', hook_event_name: 'AtollLoaded', version: VERSION, pid: process.pid, profile: 'desktop' }])
   letGo()
   assert.equal(fs.existsSync(marker), false)
   // Let go: nothing more told.
@@ -206,11 +206,11 @@ test('its own digest, the same with its lines ending LF or CRLF', async () => {
   const { createHash } = require('node:crypto')
   const lf = SOURCE.replace(/\r\n/g, '\n')
   const want = createHash('sha256').update(lf).digest('hex').slice(0, 16)
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wakuwaku-dsh-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atoll-dsh-'))
   const shas = []
   for (const [name, text] of [['lf', lf], ['crlf', lf.replace(/\n/g, '\r\n')]]) {
     fs.mkdirSync(path.join(dir, name))
-    const file = path.join(dir, name, 'wakuwaku.js')
+    const file = path.join(dir, name, 'atoll.js')
     fs.writeFileSync(file, text)
     const { make } = await import(pathToFileURL(file).href)
     const plugin = make(fakeDsh({ profileContext: { name: 'desktop' } }).ctx, { port: 9 })

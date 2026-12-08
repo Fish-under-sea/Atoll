@@ -15,7 +15,7 @@ pub fn publish(row:Value){
   std::thread::spawn(move||for row in receive{if let Ok(mut runner)=crate::plugin_runtime::CURRENT.lock(){runner.event(row);}});
   send
  });
- if sender.try_send(row).is_err(){eprintln!("FISH Dock: 插件通知队列繁忙，本条通知已跳过");}
+ if sender.try_send(row).is_err(){eprintln!("Atoll: 插件通知队列繁忙，本条通知已跳过");}
 }
 #[cfg(test)]mod tests{
  use super::*;

@@ -16,7 +16,7 @@ const compare = require('../../tools/preview/compare')
 const REPO = path.join(__dirname, '..', '..')
 
 // The playground's one-click scenes, as agreed (2026-10-17; the hold and the
-// island at a corner, zhoupengjie/Wakuwaku#59 and #65, 2026-10-18), in order.
+// island at a corner, upstream #59 and #65, 2026-10-18), in order.
 const WANTED = ['新用户第一次打开', '平常', '三个会话在忙', '等你批准', '做完了（流光）', '出错了', '提醒停留', '展开停留', '放满小工具的任务栏', '桌面', '空桌面', '灵动岛模式', '岛在右上', '浅色 + 透明任务栏', '编辑任务栏布局中', '添加小工具', '编辑胶囊', '组合', 'Ctrl 多选']
 
 test('the playground has each agreed scene, in order, with a note on what to try', () => {
@@ -202,9 +202,9 @@ test("a build's label comes from git: this checkout's commit, and the page carri
   const said = gitinfo.label(REPO)
   assert.ok(said.includes(sha), `${said} has ${sha}`)
   assert.equal(gitinfo.ref(REPO, 'HEAD').sha, sha)
-  const html = publish.withLabel('<h1>Wakuwaku<!--wk-build--></h1>', said)
+  const html = publish.withLabel('<h1>Atoll<!--wk-build--></h1>', said)
   assert.ok(html.includes(`<span class="wk-build">${said.replace(/&/g, '&amp;')}</span>`))
-  assert.equal(publish.withLabel('<h1>Wakuwaku<!--wk-build--></h1>', ''), '<h1>Wakuwaku</h1>')
+  assert.equal(publish.withLabel('<h1>Atoll<!--wk-build--></h1>', ''), '<h1>Atoll</h1>')
   assert.ok(publish.withLabel('<!--wk-build-->', '<b>&', true).includes('wk-build wk-live">&lt;b&gt;&amp;</span>'))
 })
 
@@ -249,7 +249,7 @@ test('a build has every file its two pages load', () => {
 test('历史 ref 的 app/pets 归一化，当前根目录布局保持不变', () => {
   const fs = require('node:fs')
   const os = require('node:os')
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fish-preview-layout-'))
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atoll-preview-layout-'))
   try {
     const old = path.join(root, 'app', 'pets', 'claude-chan')
     fs.mkdirSync(old, { recursive: true })

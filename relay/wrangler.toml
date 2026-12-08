@@ -1,11 +1,11 @@
 # The crash relay as a Cloudflare Worker, its issues on GitHub (README.md).
-name = "wakuwaku-crash"
+name = "atoll-crash"
 main = "relay.js"
 compatibility_date = "2026-09-01"
 
 [vars]
 FORGE = "github"
-REPO = "zhoupengjie/Wakuwaku"
+REPO = "Fish-under-sea/Atoll"
 PER_IP_DAY = "20"
 NEW_PER_DAY = "30"
 COMMENTS = "10"

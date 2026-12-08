@@ -1,9 +1,9 @@
-# 将官方插件仓（Fish-under-sea/FISH-DOCK-Plugins）已发布的 npm 插件单包镜像到本仓 GitHub Packages，
+# 将官方插件仓（Fish-under-sea/Atoll-Plugins）已发布的 npm 插件单包镜像到本仓 GitHub Packages，
 # 让仓库右侧 Packages 栏直接展示并关联三个官方插件（feishu / clash / magpie）。
 #
 # 安全与边界：
 # - 仅支持手动触发（workflow_dispatch），不触碰 npmjs.org，不修改插件仓 catalog/stable.json。
-# - 下载 npmjs.org 对应版本的已发布包后，严格逐字节核对内含 .fish-plugin 的 SHA-256 与官方目录一致再发布。
+# - 下载 npmjs.org 对应版本的已发布包后，严格逐字节核对内含 .atoll-plugin 的 SHA-256 与官方目录一致再发布。
 # - 使用 GitHub 内置 GITHUB_TOKEN（packages: write），无需额外个人令牌。
 name: Sync Plugin Packages
 
@@ -42,28 +42,28 @@ jobs:
           import { createHash } from 'node:crypto';
           import { execFileSync } from 'node:child_process';
 
-          const CATALOG_URL = 'https://raw.githubusercontent.com/Fish-under-sea/FISH-DOCK-Plugins/main/catalog/stable.json';
+          const CATALOG_URL = 'https://raw.githubusercontent.com/Fish-under-sea/Atoll-Plugins/main/catalog/stable.json';
           const GH_REGISTRY = 'https://npm.pkg.github.com';
           const SCOPE = '@fish-under-sea';
-          const TARGET_REPO = 'git+https://github.com/Fish-under-sea/FISH-Dock.git';
+          const TARGET_REPO = 'git+https://github.com/Fish-under-sea/Atoll.git';
           const only = (process.env.INPUT_ONLY || '').trim().toLowerCase();
 
-          const catRes = await fetch(CATALOG_URL, { headers: { 'User-Agent': 'fish-dock-packages-sync' } });
+          const catRes = await fetch(CATALOG_URL, { headers: { 'User-Agent': 'atoll-packages-sync' } });
           if (!catRes.ok) throw new Error(`拉取官方插件目录失败：HTTP ${catRes.status}`);
           const catalog = await catRes.json();
           const entries = (catalog.plugins || [])
-            .map(row => ({ ...row, shortId: String(row.id || '').replace(/^fish\./, '') }))
+            .map(row => ({ ...row, shortId: String(row.id || '').replace(/^atoll\./, '') }))
             .filter(row => row.shortId && (!only || row.shortId === only));
 
           if (!entries.length) {
             throw new Error(only ? `目录中未找到插件：${only}` : '官方插件目录为空');
           }
 
-          const workRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'fish-dock-ghpkg-'));
+          const workRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'atoll-ghpkg-'));
           const summary = [];
 
           for (const entry of entries) {
-            const pkgName = `${SCOPE}/fish-dock-plugin-${entry.shortId}`;
+            const pkgName = `${SCOPE}/atoll-plugin-${entry.shortId}`;
             const version = String(entry.version || '').trim();
             const expectedSha = String(entry.sha256 || '').trim().toLowerCase();
             if (!version || !/^[0-9a-f]{64}$/.test(expectedSha)) {
@@ -106,15 +106,15 @@ jobs:
             execFileSync('tar', ['-xzf', tgzPath, '-C', stageDir], { stdio: 'inherit' });
             const pkgDir = path.join(stageDir, 'package');
 
-            // 3. 强校验 .fish-plugin 与官方 catalog/stable.json 的 SHA-256 完全一致
-            const archivePath = path.join(pkgDir, `${entry.shortId}.fish-plugin`);
+            // 3. 强校验 .atoll-plugin 与官方 catalog/stable.json 的 SHA-256 完全一致
+            const archivePath = path.join(pkgDir, `${entry.shortId}.atoll-plugin`);
             const archiveBytes = await fs.readFile(archivePath);
             const actualSha = createHash('sha256').update(archiveBytes).digest('hex');
             if (actualSha !== expectedSha) {
               throw new Error(`${pkgName}@${version} 摘要不匹配：actual=${actualSha}, expected=${expectedSha}`);
             }
 
-            // 4. 将 repository 指向本仓 FISH-Dock 并发布到 GitHub Packages
+            // 4. 将 repository 指向本仓 Atoll 并发布到 GitHub Packages
             const pkgJsonPath = path.join(pkgDir, 'package.json');
             const pkgJson = JSON.parse(await fs.readFile(pkgJsonPath, 'utf8'));
             pkgJson.repository = { type: 'git', url: TARGET_REPO };

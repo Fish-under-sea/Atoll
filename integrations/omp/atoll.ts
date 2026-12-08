@@ -1,4 +1,4 @@
-// Wakuwaku for oh-my-pi (omp): an extension omp loads from its agent folder
+// Atoll for oh-my-pi (omp): an extension omp loads from its agent folder
 // (<agent dir>/extensions/, ~/.omp/agent by default, each profile's too),
 // written there by her settings' Connect page (connection.rs), her port, her
 // exe and her data folder filled in below. It tells her what the session
@@ -30,26 +30,21 @@
 // waited on but the last word as omp exits, every promise is caught, and
 // every handler's body is in a try. Her not up: the post fails at once, and
 // for a while nothing more is tried; a session starting then starts her (her
-// exe with --wakuwaku-ensure-running, unless the person quit her). Sent with
+// exe with --atoll-ensure-running, unless the person quit her). Sent with
 // node:http, not fetch: omp's Bun sends a fetch to 127.0.0.1 through
 // HTTP_PROXY too (tried with omp 18.11.1, Bun 1.4.3), where it fails or comes
 // to her from the proxy's process (no window to go to).
 import { spawn } from 'node:child_process'
 import http from 'node:http'
 
-// Filled in as she writes the file (connection.rs omp_extension). 2.0.0 起两套
-// 占位符都写、都填：新名（FISH_DOCK 前缀）是正式名，旧名（WAKUWAKU 前缀）保留，
-// 因为已经发出去的 2.0.0 插件副本只认旧字面量（#t16：不许静默删旧名）。
-const choose = (now, legacy) => (now && !now.startsWith('__')) ? now : ((legacy && !legacy.startsWith('__')) ? legacy : '')
-const PORT = Number(choose("__FISH_DOCK_PORT__", "__WAKUWAKU_PORT__")) || 47213
-const EXE = choose("__FISH_DOCK_EXE__", "__WAKUWAKU_EXE__")
-const DATA = choose("__FISH_DOCK_DATA__", "__WAKUWAKU_DATA__")
+// Filled in as she writes the file (connection.rs omp_extension).
+const filled = value => (value && !value.startsWith('__') ? value : '')
+const PORT = Number(filled("__ATOLL_PORT__")) || 47213
+const EXE = filled("__ATOLL_EXE__")
+const DATA = filled("__ATOLL_DATA__")
 
-const PATH = '/hook?from=fish-dock&agent=omp'
-// #t18：写出名是 --fish-dock-ensure-running。旧 exe 认的 --wakuwaku-ensure-running
-// 只在读取侧兼容（flags.rs 别名表）：这份扩展由当前版本写出，宿主也是当前版本，
-// 不需要在命令行里塞两个开关（塞了会打乱后面的 who/source 位置参数）。
-const ENSURE_FLAG = '--fish-dock-ensure-running'
+const PATH = '/hook?from=atoll&agent=omp'
+const ENSURE_FLAG = '--atoll-ensure-running'
 // How long a word to her may take, and the last one as omp exits.
 const POST_MS = 1500
 const LAST_MS = 1000
@@ -63,10 +58,8 @@ const MAX_TEXT = 2000
 const MAX_PLAN = 60 * 1000
 const MAX_TOOLS = 200
 
-const filled = value => (value && !value.startsWith('__') ? value : '')
-
 // What every copy of this module shares in the process.
-const S = (globalThis.__fishDockOmp1 ??= globalThis.__wakuwakuOmp1 ??= {
+const S = (globalThis.__atollOmp1 ??= {
   queue: Promise.resolve(),
   // Answered once (her up), and nothing tried until then (her not up).
   up: false,
@@ -182,8 +175,8 @@ function startHer(source) {
   if (S.started || !exe) return
   S.started = true
   try {
-    const env = { ...process.env, FISH_DOCK_PORT: String(PORT), WAKUWAKU_PORT: String(PORT) }
-    if (filled(DATA)) { env.FISH_DOCK_DATA = filled(DATA); env.WAKUWAKU_USER_DATA = filled(DATA) }
+    const env = { ...process.env, ATOLL_PORT: String(PORT) }
+    if (filled(DATA)) env.ATOLL_DATA = filled(DATA)
     const child = spawn(exe, [ENSURE_FLAG, 'omp', source], { detached: true, stdio: 'ignore', windowsHide: true, env })
     child.on('error', () => {})
     child.unref()
@@ -247,7 +240,7 @@ function askPlan(e, ctx) {
     .catch(() => {})
 }
 
-export default function fishDock(pi) {
+export default function atoll(pi) {
   // Each handler: the main agent's alone, nothing thrown, nothing waited on.
   const on = (name, handle) =>
     pi.on(name, (e, ctx) => {

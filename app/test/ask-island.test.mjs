@@ -11,7 +11,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
-const browser = process.env.FISH_DOCK_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+const browser = process.env.ATOLL_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 async function eventually(job, timeout = 12000) {
@@ -72,7 +72,7 @@ test('Edit 批准卡有正文/diff、高度非 0 且不被岛裁掉（回归：�
   try {
     await access(browser)
   } catch {
-    t.skip('设置 FISH_DOCK_TEST_BROWSER 指向已安装 Chromium')
+    t.skip('设置 ATOLL_TEST_BROWSER 指向已安装 Chromium')
     return
   }
   const pet = path.join(root, 'app/src/pet')

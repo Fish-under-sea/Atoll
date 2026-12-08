@@ -1,11 +1,15 @@
 //! 启动解析一次的数据上下文；插件只取得已绑定身份的命名空间。
-use std::{fs, path::{Path, PathBuf}, sync::{Mutex, OnceLock}};
+use std::{collections::BTreeMap, fs, path::{Path, PathBuf}, sync::{Mutex, OnceLock}};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use crate::storage::{self, Source};
 
 static CURRENT: OnceLock<Context> = OnceLock::new();
 pub static EDIT: Mutex<()> = Mutex::new(());
 pub const MAX_FILE: usize = 16 * 1024 * 1024;
+const LEGACY_ROOT_NAME: &str = ".fish-dock";
+const CURRENT_ROOT_NAME: &str = ".atoll";
+const MIGRATE_SKIP_ENV: &str = "ATOLL_SKIP_HOME_MIGRATION";
 
 #[derive(Clone, Debug)]
 pub struct Context { pub root: PathBuf, pub host: Namespace }
@@ -15,12 +19,158 @@ pub struct Namespace { pub(crate) root: PathBuf, pub(crate) identity: Identity }
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Identity { pub plugin_id: String, pub directory: String, pub plugin_version: String, pub data_schema: u32 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MigrationOutcome {
+    pub migrated: bool,
+    pub removed_legacy: bool,
+    pub verified_files: usize,
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn map_legacy_namespace_dir(top: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match top {
+        ".fishplugin-feishu" => Some((".atoll-plugin-feishu", "fish.feishu", "atoll.feishu")),
+        ".fishplugin-clash" => Some((".atoll-plugin-clash", "fish.clash", "atoll.clash")),
+        ".fishplugin-magpie" => Some((".atoll-plugin-magpie", "fish.magpie", "atoll.magpie")),
+        _ => None,
+    }
+}
+
+fn transform_migrated_entry(rel: &str, bytes: Vec<u8>) -> (String, Vec<u8>) {
+    let mut parts = rel.splitn(2, '/');
+    let top = parts.next().unwrap_or("");
+    let rest = parts.next();
+    let Some((new_dir, old_id, new_id)) = map_legacy_namespace_dir(top) else {
+        return (rel.to_string(), bytes);
+    };
+    let mapped_rel = match rest {
+        Some(tail) => format!("{new_dir}/{tail}"),
+        None => new_dir.to_string(),
+    };
+    if rest == Some("storage.json") {
+        if let Ok(mut identity) = serde_json::from_slice::<Identity>(&bytes) {
+            if identity.plugin_id == old_id && identity.directory == top {
+                identity.plugin_id = new_id.to_string();
+                identity.directory = new_dir.to_string();
+                if let Ok(encoded) = serde_json::to_vec_pretty(&identity) {
+                    return (mapped_rel, encoded);
+                }
+            }
+        }
+    }
+    (mapped_rel, bytes)
+}
+
+fn collect_tree(root: &Path, current: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> Result<(), String> {
+    for entry in fs::read_dir(current).map_err(|_| "旧数据目录读取失败")? {
+        let entry = entry.map_err(|_| "旧数据条目读取失败")?;
+        let path = entry.path();
+        let meta = fs::symlink_metadata(&path).map_err(|_| "旧数据元数据读取失败")?;
+        let mut linked = meta.file_type().is_symlink();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            linked |= meta.file_attributes() & 0x400 != 0;
+        }
+        if linked {
+            return Err("旧数据目录包含符号链接，已停止自动迁移".into());
+        }
+        if meta.is_dir() {
+            collect_tree(root, &path, out)?;
+        } else if meta.is_file() {
+            let rel = path.strip_prefix(root).map_err(|_| "旧数据相对路径无效")?
+                .to_string_lossy().replace('\\', "/");
+            let bytes = fs::read(&path).map_err(|_| format!("读取旧数据文件失败：{rel}"))?;
+            out.insert(rel, bytes);
+        } else {
+            return Err("旧数据目录包含非普通文件，已停止自动迁移".into());
+        }
+    }
+    Ok(())
+}
+
+/// 单层升级迁移：`%USERPROFILE%\.fish-dock` → `%USERPROFILE%\.atoll`。
+/// 整树盘点（拒符号链接）→ 逐文件复制并转换官方插件命名空间 → 逐文件 SHA-256 核对 →
+/// 清单完全对齐后自动静默清除旧目录；任一步失败立即删除半成品新目录并完整保留旧目录。
+pub fn migrate_legacy_root_if_needed(home: &Path, target: &Path) -> Result<MigrationOutcome, String> {
+    if target.file_name().and_then(|n| n.to_str()) != Some(CURRENT_ROOT_NAME) {
+        return Ok(MigrationOutcome { migrated: false, removed_legacy: false, verified_files: 0 });
+    }
+    if target.parent() != Some(home) {
+        return Ok(MigrationOutcome { migrated: false, removed_legacy: false, verified_files: 0 });
+    }
+    let legacy = home.join(LEGACY_ROOT_NAME);
+    if !legacy.exists() || target.exists() {
+        return Ok(MigrationOutcome { migrated: false, removed_legacy: false, verified_files: 0 });
+    }
+    storage::safe(&legacy)?;
+    storage::safe(target)?;
+
+    let mut source_files = BTreeMap::new();
+    collect_tree(&legacy, &legacy, &mut source_files)?;
+
+    let mut expected: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    let copy_result: Result<(), String> = (|| {
+        fs::create_dir_all(target).map_err(|_| "创建新数据目录失败")?;
+        for (rel, bytes) in source_files {
+            let (mapped_rel, payload) = transform_migrated_entry(&rel, bytes);
+            let digest = sha256_hex(&payload);
+            let len = payload.len();
+            let dest = target.join(&mapped_rel);
+            if let Some(parent) = dest.parent() {
+                fs::create_dir_all(parent).map_err(|_| "创建新数据子目录失败")?;
+            }
+            fs::write(&dest, &payload).map_err(|_| format!("写入新数据文件失败：{mapped_rel}"))?;
+            let written = fs::read(&dest).map_err(|_| format!("复读新数据文件失败：{mapped_rel}"))?;
+            if written.len() != len || sha256_hex(&written) != digest {
+                return Err(format!("迁移后文件摘要校验失败：{mapped_rel}"));
+            }
+            expected.insert(mapped_rel, (len, digest));
+        }
+        let mut actual_files = BTreeMap::new();
+        collect_tree(target, target, &mut actual_files)?;
+        if actual_files.len() != expected.len() {
+            return Err("迁移后文件清单数量不一致".into());
+        }
+        for (rel, (exp_len, exp_sha)) in &expected {
+            let Some(bytes) = actual_files.get(rel) else {
+                return Err(format!("迁移后缺少文件：{rel}"));
+            };
+            if bytes.len() != *exp_len || sha256_hex(bytes) != *exp_sha {
+                return Err(format!("迁移后整树核验摘要不一致：{rel}"));
+            }
+        }
+        Ok(())
+    })();
+
+    if let Err(error) = copy_result {
+        let _ = fs::remove_dir_all(target);
+        return Err(error);
+    }
+
+    // 确认导入全部核对无误后，自动静默清除旧数据目录；删除受系统锁占时不视为迁移失败。
+    let removed_legacy = fs::remove_dir_all(&legacy).is_ok() && !legacy.exists();
+    Ok(MigrationOutcome { migrated: true, removed_legacy, verified_files: expected.len() })
+}
+
 pub fn current() -> Option<&'static Context> { CURRENT.get() }
 pub fn start(args: &[String]) -> Result<&'static Context, String> {
     if let Some(context) = CURRENT.get() { return Ok(context); }
     let home = storage::profile_directory()?;
-    let environment = std::env::var_os("FISH_DOCK_HOME").map(PathBuf::from);
+    let environment = std::env::var_os("ATOLL_HOME").map(PathBuf::from);
     let root = storage::startup_root(&home, args, environment.as_deref())?;
+    let skip_migration = std::env::var(MIGRATE_SKIP_ENV)
+        .ok()
+        .is_some_and(|v| {
+            let s = v.trim().to_ascii_lowercase();
+            !s.is_empty() && s != "0" && s != "false"
+        });
+    if !skip_migration && environment.is_none() && !args.iter().any(|a| a == "--data-root") {
+        let _ = migrate_legacy_root_if_needed(&home, &root);
+    }
     let context = Context::open(root, env!("CARGO_PKG_VERSION"))?;
     CURRENT.set(context).map_err(|_| "存储上下文已由另一个启动流程设置")?;
     CURRENT.get().ok_or("存储上下文未就绪".into())
@@ -57,7 +207,7 @@ impl Namespace {
         if identity.plugin_id == "host" {
             if identity.directory != "host" || root.file_name().and_then(|n| n.to_str()) != Some("host") { return Err("宿主存储目录归属不匹配".into()); }
         } else {
-            let source = if identity.plugin_id.starts_with("fish.") { Source::OfficialCatalog } else { Source::ThirdParty };
+            let source = if identity.plugin_id.starts_with("atoll.") { Source::OfficialCatalog } else { Source::ThirdParty };
             let parent = root.parent().ok_or("插件目录缺少数据根")?;
             if storage::namespace(parent, &identity.plugin_id, &identity.directory, source)? != root { return Err("插件存储目录归属不匹配".into()); }
         }
@@ -120,32 +270,78 @@ mod tests {
     use super::*;
     fn root() -> PathBuf {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        std::env::temp_dir().join(format!("fish-context-{}-{}-{}", std::process::id(), crate::now_ms(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).join("中文 路径/.fish-dock")
+        std::env::temp_dir().join(format!("atoll-context-{}-{}-{}", std::process::id(), crate::now_ms(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).join("中文 路径/.atoll")
     }
     #[test]
     fn plugin_mount_generates_version_readmes_and_never_preinstalls_others() {
         let root = root();
-        let context = Context::open(root.clone(), "1.0.2").unwrap();
-        assert!(!root.join(".fishplugin-ourfreemodel").exists());
-        let plugin = context.plugin("fish.ofm", ".fishplugin-ourfreemodel", Source::OfficialCatalog, "2.5.3", 1).unwrap();
-        plugin.write("credentials", "channel-credentials.json", b"synthetic-only").unwrap();
-        assert_eq!(plugin.read("credentials", "channel-credentials.json").unwrap().unwrap(), b"synthetic-only");
-        assert!(!context.host.path().join("credentials/channel-credentials.json").exists());
-        assert!(fs::read_to_string(plugin.path().join("keys/README.md")).unwrap().contains("2.5.3"));
-        assert!(!root.join(".fishplugin-magpie").exists());
+        let context = Context::open(root.clone(), "3.0.0").unwrap();
+        assert!(!root.join(".atoll-plugin-feishu").exists());
+        let plugin = context.plugin("atoll.feishu", ".atoll-plugin-feishu", Source::OfficialCatalog, "3.0.0", 1).unwrap();
+        plugin.write("credentials", "robot.json", b"synthetic-only").unwrap();
+        assert_eq!(plugin.read("credentials", "robot.json").unwrap().unwrap(), b"synthetic-only");
+        assert!(!context.host.path().join("credentials/robot.json").exists());
+        assert!(fs::read_to_string(plugin.path().join("keys/README.md")).unwrap().contains("3.0.0"));
+        assert!(!root.join(".atoll-plugin-magpie").exists());
         fs::remove_dir_all(root.ancestors().nth(2).unwrap()).unwrap();
     }
     #[test]
     fn an_unclaimed_or_different_owned_directory_is_never_adopted() {
         let root = root();
-        let context = Context::open(root.clone(), "1.0.2").unwrap();
+        let context = Context::open(root.clone(), "3.0.0").unwrap();
         let occupied = root.join(".plugin.acme.weather");
         fs::create_dir_all(&occupied).unwrap(); fs::write(occupied.join("mine"), b"kept").unwrap();
         assert!(context.plugin("acme.weather", ".plugin.acme.weather", Source::ThirdParty, "1.0.0", 1).is_err());
         assert_eq!(fs::read(occupied.join("mine")).unwrap(), b"kept");
-        let plugin = context.plugin("fish.ofm", ".fishplugin-ourfreemodel", Source::OfficialCatalog, "2.5.3", 1).unwrap();
-        assert!(context.plugin("fish.ofm", ".fishplugin-ourfreemodel", Source::OfficialCatalog, "2.5.4", 2).is_err());
-        assert_eq!(plugin.identity().plugin_version, "2.5.3");
+        let plugin = context.plugin("atoll.magpie", ".atoll-plugin-magpie", Source::OfficialCatalog, "3.0.0", 1).unwrap();
+        assert!(context.plugin("atoll.magpie", ".atoll-plugin-magpie", Source::OfficialCatalog, "3.0.1", 2).is_err());
+        assert_eq!(plugin.identity().plugin_version, "3.0.0");
         fs::remove_dir_all(root.ancestors().nth(2).unwrap()).unwrap();
+    }
+    #[test]
+    fn migrates_legacy_fish_dock_root_verifies_sha256_and_silently_removes_old() {
+        let base = std::env::temp_dir().join(format!("atoll-migrate-ok-{}-{}", std::process::id(), crate::now_ms()));
+        let legacy = base.join(".fish-dock");
+        let target = base.join(".atoll");
+        fs::create_dir_all(legacy.join("host/config")).unwrap();
+        fs::write(legacy.join("host/config/settings.json"), b"{\"theme\":\"glass\"}").unwrap();
+        fs::create_dir_all(legacy.join(".fishplugin-magpie/keys")).unwrap();
+        fs::write(
+            legacy.join(".fishplugin-magpie/storage.json"),
+            serde_json::to_vec_pretty(&Identity {
+                plugin_id: "fish.magpie".into(),
+                directory: ".fishplugin-magpie".into(),
+                plugin_version: "2.5.4".into(),
+                data_schema: 1,
+            }).unwrap(),
+        ).unwrap();
+        fs::write(legacy.join(".fishplugin-magpie/keys/token.json"), b"secret-token").unwrap();
+
+        let outcome = migrate_legacy_root_if_needed(&base, &target).unwrap();
+        assert!(outcome.migrated);
+        assert!(outcome.removed_legacy, "确认导入无误后必须静默清除旧 .fish-dock");
+        assert_eq!(outcome.verified_files, 3);
+        assert!(!legacy.exists());
+        assert_eq!(fs::read(target.join("host/config/settings.json")).unwrap(), b"{\"theme\":\"glass\"}");
+        assert_eq!(fs::read(target.join(".atoll-plugin-magpie/keys/token.json")).unwrap(), b"secret-token");
+        let migrated_id: Identity = serde_json::from_slice(&fs::read(target.join(".atoll-plugin-magpie/storage.json")).unwrap()).unwrap();
+        assert_eq!(migrated_id.plugin_id, "atoll.magpie");
+        assert_eq!(migrated_id.directory, ".atoll-plugin-magpie");
+        fs::remove_dir_all(&base).unwrap();
+    }
+    #[test]
+    fn migration_skips_when_target_already_exists_and_leaves_legacy_untouched() {
+        let base = std::env::temp_dir().join(format!("atoll-migrate-skip-{}-{}", std::process::id(), crate::now_ms()));
+        let legacy = base.join(".fish-dock");
+        let target = base.join(".atoll");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(legacy.join("old.txt"), b"old").unwrap();
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("new.txt"), b"new").unwrap();
+
+        let outcome = migrate_legacy_root_if_needed(&base, &target).unwrap();
+        assert!(!outcome.migrated);
+        assert!(legacy.join("old.txt").exists(), "目标已存在时不覆盖也不删除旧目录");
+        fs::remove_dir_all(&base).unwrap();
     }
 }

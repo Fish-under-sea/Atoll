@@ -59,8 +59,8 @@
 // in LHM's own menu, or a button for the port its config says. Someone's own
 // stays theirs: she says where it is.
 //
-// For tests: WAKUWAKU_LHM_RELEASE_URL, the release's JSON from elsewhere
-// (its downloads then taken from anywhere); WAKUWAKU_TEST_ELEVATE=<folder>,
+// For tests: ATOLL_LHM_RELEASE_URL, the release's JSON from elsewhere
+// (its downloads then taken from anywhere); ATOLL_TEST_ELEVATE=<folder>,
 // what would be run as administrator written there (elevate-<pid>-<n>.json)
 // and its exit code waited for (elevate-<pid>-<n>.done), for a test machine where no
 // one can answer Windows' question.
@@ -79,8 +79,8 @@ use crate::Shared;
 
 const LATEST: &str = "https://api.github.com/repos/LibreHardwareMonitor/LibreHardwareMonitor/releases/latest";
 const DOWNLOADS: &str = "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/";
-const RELEASE_TEST: &str = "WAKUWAKU_LHM_RELEASE_URL";
-const ELEVATE_TEST: &str = "WAKUWAKU_TEST_ELEVATE";
+const RELEASE_TEST: &str = "ATOLL_LHM_RELEASE_URL";
+const ELEVATE_TEST: &str = "ATOLL_TEST_ELEVATE";
 // LHM's task (StartupManager.cs: nameof(LibreHardwareMonitor)).
 pub const TASK: &str = "LibreHardwareMonitor";
 // Hers, in Program Files (install_dir): a folder only administrators can
@@ -88,10 +88,11 @@ pub const TASK: &str = "LibreHardwareMonitor";
 const FOLDER: &str = "LibreHardwareMonitor";
 // In that folder, saying she put it there (admin): what she may replace,
 // change and remove; one without it is someone's own.
-const MARKER: &str = "wakuwaku-installed.json";
+const MARKER: &str = "atoll-installed.json";
+const LEGACY_MARKER: &str = "wakuwaku-installed.json";
 // Her exe with this, run as administrator, does that one step (admin): the
 // one way she writes there.
-pub const ADMIN_FLAG: &str = "--fish-dock-lhm";
+pub const ADMIN_FLAG: &str = "--atoll-lhm";
 // That folder's DACL, protected from Program Files' own: SYSTEM and the
 // Administrators all, Users read and run (FILE_GENERIC_READ |
 // FILE_GENERIC_EXECUTE), each to its files and folders; its owner the
@@ -928,7 +929,7 @@ fn testing() -> bool {
 // environment (ureq takes that by itself), then straight: proxy::web_ways,
 // as the updates and the crash reports.
 fn user_agent() -> String {
-    format!("fish-dock/{}", crate::updates::current())
+    format!("atoll/{}", crate::updates::current())
 }
 
 fn latest() -> Result<Value, String> {
@@ -1046,7 +1047,7 @@ fn write_config(exe: &Path, port: u16) -> Result<(), Value> {
     let file = exe.with_extension("config");
     let existing = std::fs::read_to_string(&file).ok();
     if existing.is_some() {
-        let backup = PathBuf::from(format!("{}.wakuwaku.bak", file.display()));
+        let backup = PathBuf::from(format!("{}.atoll.bak", file.display()));
         if !backup.exists() {
             std::fs::copy(&file, &backup).map_err(|e| error("config", format!("{}: {e}", backup.display())))?;
         }
@@ -1100,7 +1101,7 @@ fn visible_owner(sh:&Shared)->Result<isize,String>{
 
 // `file` run as administrator (Windows asks the person), waited for up to
 // `wait_ms` if given; for a test, written down and its answer waited for
-// (WAKUWAKU_TEST_ELEVATE).
+// (ATOLL_TEST_ELEVATE).
 pub(crate) fn elevate(sh: &Shared, file: &Path, params: &str, dir: &Path, wait_ms: Option<u32>) -> Asked {
     sh.log(&format!("lhm: as administrator: {} {params}", file.display()));
     if let Some(test) = std::env::var_os(ELEVATE_TEST).filter(|v| !v.is_empty()) {
@@ -1433,12 +1434,12 @@ pub fn admin_only(sddl: &str) -> bool {
 
 // The marker she leaves in hers.
 fn marker(sha256: &str) -> String {
-    json!({ "installedBy": "Wakuwaku", "wakuwaku": crate::updates::current(), "sha256": sha256, "at": crate::now_ms() }).to_string()
+    json!({ "installedBy": "Atoll", "atoll": crate::updates::current(), "sha256": sha256, "at": crate::now_ms() }).to_string()
 }
 
 // Hers there: its exe, when the marker says she put it there.
 fn hers_in(dir: &Path) -> Option<PathBuf> {
-    dir.join(MARKER).is_file().then(|| EXES.iter().map(|e| dir.join(e)).find(|p| p.is_file())).flatten()
+    (dir.join(MARKER).is_file() || dir.join(LEGACY_MARKER).is_file()).then(|| EXES.iter().map(|e| dir.join(e)).find(|p| p.is_file())).flatten()
 }
 
 // The zip checked against its SHA-256 and unpacked into `dir`: the folder
@@ -2452,7 +2453,7 @@ mod tests {
         assert!(imp::elsewhere().iter().all(|(_, p)| p.is_file()));
     }
 
-    // Windows' question answered by a test (WAKUWAKU_TEST_ELEVATE): what
+    // Windows' question answered by a test (ATOLL_TEST_ELEVATE): what
     // would be run written down, its exit code (or a no) read back; no
     // answer in time, failed.
     #[test]
@@ -2477,7 +2478,7 @@ mod tests {
         let t = answer("7-0", "0\r\n");
         assert_eq!(asked_by_test(&dir, "7-0", Path::new(r"C:\w\wakuwaku.exe"), &format!("{ADMIN_FLAG} noStartup"), &dir, Some(60_000), patience), Asked::Ran(Some(0)));
         let v = t.join().unwrap();
-        assert_eq!((v["params"].as_str(), v["wait"].as_bool()), (Some("--fish-dock-lhm noStartup"), Some(true)));
+        assert_eq!((v["params"].as_str(), v["wait"].as_bool()), (Some("--atoll-lhm noStartup"), Some(true)));
         assert!(v["file"].as_str().unwrap().ends_with("wakuwaku.exe"));
         let t = answer("7-1", "declined");
         assert_eq!(asked_by_test(&dir, "7-1", Path::new(r"C:\x\LibreHardwareMonitor.exe"), "", &dir, None, patience), Asked::Declined);

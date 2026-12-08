@@ -16,7 +16,7 @@ import path from 'node:path'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const browser =
-  process.env.FISH_DOCK_TEST_BROWSER ||
+  process.env.ATOLL_TEST_BROWSER ||
   process.env.EDGE_BINARY ||
   'C:/Program Files/Google/Chrome/Application/chrome.exe'
 
@@ -136,7 +136,7 @@ function fmtRgb(p) {
 }
 
 test('Issue #99：液态玻璃与深/浅模式下插件 iframe 跨 OS 主题透明穿透（无 #121212 黑底）且不裁切边角', { timeout: 60000 }, async t => {
-  try { await access(browser) } catch { t.skip('未检测到可用 Chromium（请设置 FISH_DOCK_TEST_BROWSER 或 EDGE_BINARY）'); return }
+  try { await access(browser) } catch { t.skip('未检测到可用 Chromium（请设置 ATOLL_TEST_BROWSER 或 EDGE_BINARY）'); return }
 
   const styleCss = await readFile(path.join(root, 'app/src/pet/style.css'))
   const settingsCss = await readFile(path.join(root, 'app/src/pet/settings.css'))
@@ -216,7 +216,7 @@ test('Issue #99：液态玻璃与深/浅模式下插件 iframe 跨 OS 主题透�
     window.addEventListener('message', event => {
       if (event.data?.type === 'test:child-state') window.__childReports.push(event.data)
     })
-    window.__page = { key: 'fish.magpie/main', title: '模型服务', digest: 'digest-99' }
+    window.__page = { key: 'atoll.magpie/main', title: '模型服务', digest: 'digest-99' }
     window.__ext = window.ExtensionPage.create({
       lang: () => 'zh',
       getAppearance: () => window.__appearance,
@@ -250,12 +250,12 @@ test('Issue #99：液态玻璃与深/浅模式下插件 iframe 跨 OS 主题透�
 </body>
 </html>`
 
-  // 严格复刻 FISH-DOCK-Plugins/shared/dock.css + shared/gateway-page.css 的 color-scheme 与透明声明
+  // 严格复刻 Atoll-Plugins/shared/dock.css + shared/gateway-page.css 的 color-scheme 与透明声明
   const childHtml = `<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <script src="/${ticket}/_fish_bridge.js"></script>
+  <script src="/${ticket}/_atoll_bridge.js"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -296,8 +296,8 @@ test('Issue #99：液态玻璃与深/浅模式下插件 iframe 跨 OS 主题透�
         colorScheme: getComputedStyle(document.documentElement).colorScheme,
       }, '*')
     }
-    if (window.FishDock?.theme?.onChange) {
-      window.FishDock.theme.onChange(() => requestAnimationFrame(report))
+    if (window.Atoll?.theme?.onChange) {
+      window.Atoll.theme.onChange(() => requestAnimationFrame(report))
     }
     requestAnimationFrame(report)
   </script>
@@ -311,7 +311,7 @@ test('Issue #99：液态玻璃与深/浅模式下插件 iframe 跨 OS 主题透�
     if (req.url === '/extensions.css') { res.setHeader('Content-Type', 'text/css; charset=utf-8'); res.end(extensionsCss); return }
     if (req.url === '/extension-page.js') { res.setHeader('Content-Type', 'text/javascript; charset=utf-8'); res.end(extensionPageJs); return }
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'")
-    if (req.url === `/${ticket}/_fish_bridge.js`) { res.setHeader('Content-Type', 'text/javascript; charset=utf-8'); res.end(bridgeJs); return }
+    if (req.url === `/${ticket}/_atoll_bridge.js`) { res.setHeader('Content-Type', 'text/javascript; charset=utf-8'); res.end(bridgeJs); return }
     if (req.url === `/${ticket}/ui/index.html`) { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(childHtml); return }
     res.statusCode = 404
     res.end('missing')

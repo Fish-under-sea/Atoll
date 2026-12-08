@@ -6,8 +6,8 @@
 //! 约定（覆盖优先序写在文档与测试里）：
 //! - 覆盖优先序：显式注入（测试用 `*_of()`）> 环境变量 > 内置默认。
 //! - 环境变量空串 / 纯空白视为「没设」，回落默认；URL 末尾的 `/` 会被去掉。
-//! - 命名沿用既有 `FISH_DOCK_HOME` / `FISH_DOCK_APP_HOME` 风格，统一 `FISH_DOCK_` 前缀；
-//!   **不复用 `FISH_DOCK_HOME` 语义**——那是统一数据根（`storage_context.rs`），这里只新增专用键。
+//! - 命名沿用既有 `ATOLL_HOME` / `ATOLL_APP_HOME` 风格，统一 `ATOLL_` 前缀；
+//!   **不复用 `ATOLL_HOME` 语义**——那是统一数据根（`storage_context.rs`），这里只新增专用键。
 //! - 解析与读环境分离：`*_of()` 是纯函数（测试注入值，不碰进程环境，红线 9）；
 //!   对外 getter 才读一次环境。超时统一受 [`MAX_TIMEOUT_MS`] 夹取。
 //!
@@ -46,109 +46,106 @@ pub enum Category {
 }
 
 // —— 目录（Dir）——
-/// 数据根目录名（`%LOCALAPPDATA%\FISH Dock`）。**唯一一份定义**：runtime.rs 的
+/// 数据根目录名（`%LOCALAPPDATA%\Atoll`）。**唯一一份定义**：runtime.rs 的
 /// `app_home_from` 从这里取，别再在别处各写一个同名字面量。安装器导出的常量必须
-/// 与这个字面量逐字一致——安装器会删旧目录 %LOCALAPPDATA%\DSH-FISH，名字差一个
-/// 字，删掉的就会是别处（或者程序正在用）的数据。
-pub const HOME_NAME: &str = "FISH Dock";
-const ENV_APP_HOME: &str = "FISH_DOCK_APP_HOME";
-const ENV_UNIFIED_HOME: &str = "FISH_DOCK_HOME";
-const ENV_RESOURCES: &str = "FISH_DOCK_RESOURCES";
-/// 移植/测试用的数据目录覆盖（旧名沿用，无新前缀对应；见 config::user_data_override）。
-const ENV_USER_DATA_OVERRIDE: &str = "WAKUWAKU_USER_DATA";
+/// 与这个字面量逐字一致。
+pub const HOME_NAME: &str = "Atoll";
+const ENV_APP_HOME: &str = "ATOLL_APP_HOME";
+const ENV_UNIFIED_HOME: &str = "ATOLL_HOME";
+const ENV_RESOURCES: &str = "ATOLL_RESOURCES";
+/// 移植/测试用的数据目录覆盖（`ATOLL_USER_DATA`；见 config::user_data_override）。
+const ENV_USER_DATA_OVERRIDE: &str = "ATOLL_USER_DATA";
 
 // —— 端口（Port）——
 /// 宿主默认端口。main.rs 的 `DEFAULT_PORT` 引用这里，避免两处各写一个数。
 pub const DEFAULT_PORT: u16 = 47213;
-const ENV_PORT: &str = "FISH_DOCK_PORT";
-/// 旧名，保留兼容（现有的 `WAKUWAKU_PORT` 仍生效，优先级低于 `FISH_DOCK_PORT`）。
-const ENV_PORT_LEGACY: &str = "WAKUWAKU_PORT";
+const ENV_PORT: &str = "ATOLL_PORT";
 
 // —— URL（Url）——
-const ENV_PET_SITE: &str = "FISH_DOCK_PET_SITE";
+const ENV_PET_SITE: &str = "ATOLL_PET_SITE";
 /// 宠物站点默认值。fetch.rs 的 `SITE` 常量引用这里。
 pub const PET_SITE_DEFAULT: &str = "https://codex-pets.net";
 // 官网地址：关于页品牌图那个彩蛋点开的就是它（用户 2026-10-31）。**现在指向一个
 // 临时落地页，不是正式官网**。正式官网上线时只改这一个默认值（或设环境变量
-// FISH_DOCK_OFFICIAL_SITE），前端一行都不用动——settings.js 只发
+// ATOLL_OFFICIAL_SITE），前端一行都不用动——settings.js 只发
 // `settings_open_site("officialSite")`，真正的地址由这里给（settings.rs site_url）。
-const ENV_OFFICIAL_SITE: &str = "FISH_DOCK_OFFICIAL_SITE";
+const ENV_OFFICIAL_SITE: &str = "ATOLL_OFFICIAL_SITE";
 pub const OFFICIAL_SITE_DEFAULT: &str = "https://h5.metaapp.cn/online/h5/BUsvkkbBiAq2pF2Ttx4j/1.0.2/6/index.html";
-const ENV_GITHUB_API: &str = "FISH_DOCK_GITHUB_API";
+const ENV_GITHUB_API: &str = "ATOLL_GITHUB_API";
 const GITHUB_API_DEFAULT: &str = "https://api.github.com";
-const ENV_UPDATE_REPO: &str = "FISH_DOCK_UPDATE_REPO";
-const UPDATE_REPO_DEFAULT: &str = "https://github.com/Fish-under-sea/FISH-Dock/";
-const ENV_UPDATE_LATEST: &str = "FISH_DOCK_UPDATE_LATEST";
-const UPDATE_LATEST_DEFAULT: &str = "https://api.github.com/repos/Fish-under-sea/FISH-Dock/releases/latest";
-const ENV_UPDATE_RELEASES: &str = "FISH_DOCK_UPDATE_RELEASES";
-const UPDATE_RELEASES_DEFAULT: &str = "https://api.github.com/repos/Fish-under-sea/FISH-Dock/releases?per_page=5";
-const ENV_NPM_REGISTRY: &str = "FISH_DOCK_PLUGIN_NPM_REGISTRY";
+const ENV_UPDATE_REPO: &str = "ATOLL_UPDATE_REPO";
+const UPDATE_REPO_DEFAULT: &str = "https://github.com/Fish-under-sea/Atoll/";
+const ENV_UPDATE_LATEST: &str = "ATOLL_UPDATE_LATEST";
+const UPDATE_LATEST_DEFAULT: &str = "https://api.github.com/repos/Fish-under-sea/Atoll/releases/latest";
+const ENV_UPDATE_RELEASES: &str = "ATOLL_UPDATE_RELEASES";
+const UPDATE_RELEASES_DEFAULT: &str = "https://api.github.com/repos/Fish-under-sea/Atoll/releases?per_page=5";
+const ENV_NPM_REGISTRY: &str = "ATOLL_PLUGIN_NPM_REGISTRY";
 pub const NPM_REGISTRY_DEFAULT: &str = "https://registry.npmjs.org";
-const ENV_NPM_MIRROR: &str = "FISH_DOCK_PLUGIN_NPM_MIRROR";
+const ENV_NPM_MIRROR: &str = "ATOLL_PLUGIN_NPM_MIRROR";
 pub const NPM_MIRROR_DEFAULT: &str = "https://registry.npmmirror.com";
-const ENV_CATALOG_RAW: &str = "FISH_DOCK_PLUGIN_CATALOG_URL";
-pub const CATALOG_RAW_DEFAULT: &str = "https://raw.githubusercontent.com/Fish-under-sea/FISH-DOCK-Plugins/main/catalog/stable.json";
-const ENV_CATALOG_API: &str = "FISH_DOCK_PLUGIN_CATALOG_API";
-pub const CATALOG_API_DEFAULT: &str = "https://api.github.com/repos/Fish-under-sea/FISH-DOCK-Plugins/contents/catalog/stable.json?ref=main";
+const ENV_CATALOG_RAW: &str = "ATOLL_PLUGIN_CATALOG_URL";
+pub const CATALOG_RAW_DEFAULT: &str = "https://raw.githubusercontent.com/Fish-under-sea/Atoll-Plugins/main/catalog/stable.json";
+const ENV_CATALOG_API: &str = "ATOLL_PLUGIN_CATALOG_API";
+pub const CATALOG_API_DEFAULT: &str = "https://api.github.com/repos/Fish-under-sea/Atoll-Plugins/contents/catalog/stable.json?ref=main";
 // —— 2.0.4 T-F（resources）：镜像前缀与择源偏好 ——
 // 四个都是「配了才启用」：默认空＝不加候选，保留原地址（方案 §7.2）。
 // 空串必须能表达「没配」，因此这几个 getter 不以内置地址兜底。
-const ENV_RAW_MIRROR: &str = "FISH_DOCK_RAW_MIRROR";
-const ENV_GH_PROXY: &str = "FISH_DOCK_GH_PROXY";
-const ENV_GITEE_REPO: &str = "FISH_DOCK_GITEE_REPO";
-const ENV_PET_MIRROR: &str = "FISH_DOCK_PET_MIRROR";
+const ENV_RAW_MIRROR: &str = "ATOLL_RAW_MIRROR";
+const ENV_GH_PROXY: &str = "ATOLL_GH_PROXY";
+const ENV_GITEE_REPO: &str = "ATOLL_GITEE_REPO";
+const ENV_PET_MIRROR: &str = "ATOLL_PET_MIRROR";
 /// raw.githubusercontent.com 的前缀镜像（sources::picks 的 raw 候选）。
 pub const RAW_MIRROR_DEFAULT: &str = "";
 /// 主仓在 Gitee 的镜像仓库（更新检查候选 + 发行资产候选，`AGENTS.md` §8.1）。
 ///
-/// 2.1.1 / #72：Gitee 侧已经有发行资产（`FISH-Dock-Update-<ver>.exe` 与它的
+/// 2.1.1 / #72：Gitee 侧已经有发行资产（`Atoll-Update-<ver>.exe` 与它的
 /// `.sha256`），所以这条通道改成**默认启用**——国内不配代理也能从 Gitee 拉更新。
 /// 关掉的办法是显式写 `off`（也认 `none` / `0`），因为「空串」在这里已经是
 /// 「没覆盖，用默认」的意思（`text_of` 的既有口径）。
-pub const GITEE_REPO_DEFAULT: &str = "https://gitee.com/Fish-under-sea/FISH-Dock";
+pub const GITEE_REPO_DEFAULT: &str = "https://gitee.com/Fishundersea/Atoll";
 
 // —— 超时（Timeout，毫秒除非注明）——
-const ENV_NET_CONNECT_MS: &str = "FISH_DOCK_NET_CONNECT_MS";
-const ENV_NET_HEAD_MS: &str = "FISH_DOCK_NET_HEAD_MS";
-const ENV_PET_MS: &str = "FISH_DOCK_PET_TIMEOUT_MS";
-const ENV_UPDATE_MS: &str = "FISH_DOCK_UPDATE_TIMEOUT_MS";
-const ENV_AUTH_MS: &str = "FISH_DOCK_AUTH_TIMEOUT_MS";
+const ENV_NET_CONNECT_MS: &str = "ATOLL_NET_CONNECT_MS";
+const ENV_NET_HEAD_MS: &str = "ATOLL_NET_HEAD_MS";
+const ENV_PET_MS: &str = "ATOLL_PET_TIMEOUT_MS";
+const ENV_UPDATE_MS: &str = "ATOLL_UPDATE_TIMEOUT_MS";
+const ENV_AUTH_MS: &str = "ATOLL_AUTH_TIMEOUT_MS";
 const DEFAULT_NET_CONNECT_MS: u64 = 15_000;
 const DEFAULT_NET_HEAD_MS: u64 = 30_000;
 const DEFAULT_PET_MS: u64 = 30_000;
 const DEFAULT_UPDATE_MS: u64 = 20_000;
 const DEFAULT_AUTH_MS: u64 = 20_000;
-const ENV_PROXY_PROBE_MS: &str = "FISH_DOCK_PROXY_PROBE_MS";
+const ENV_PROXY_PROBE_MS: &str = "ATOLL_PROXY_PROBE_MS";
 const DEFAULT_PROXY_PROBE_MS: u64 = 600;
-const ENV_PROXY_CONNECT_MS: &str = "FISH_DOCK_PROXY_CONNECT_MS";
+const ENV_PROXY_CONNECT_MS: &str = "ATOLL_PROXY_CONNECT_MS";
 const DEFAULT_PROXY_CONNECT_MS: u64 = 300;
 /// 自愈只探测本机租约端口；保留原有 200ms 预算，与设置页探测分别定义。
 pub const PROXY_HEAL_CONNECT_TIMEOUT: Duration = Duration::from_millis(200);
-const ENV_AGY_SYNC_MS: &str = "FISH_DOCK_AGY_SYNC_MS";
+const ENV_AGY_SYNC_MS: &str = "ATOLL_AGY_SYNC_MS";
 const DEFAULT_AGY_SYNC_MS: u64 = 250;
-const ENV_PROXY_TEST_MS: &str = "FISH_DOCK_PROXY_TEST_MS";
+const ENV_PROXY_TEST_MS: &str = "ATOLL_PROXY_TEST_MS";
 const DEFAULT_PROXY_TEST_MS: u64 = 10_000;
-const ENV_PLUGIN_DOWNLOAD_SECS: &str = "FISH_DOCK_PLUGIN_DOWNLOAD_TIMEOUT_SECS";
+const ENV_PLUGIN_DOWNLOAD_SECS: &str = "ATOLL_PLUGIN_DOWNLOAD_TIMEOUT_SECS";
 const DEFAULT_PLUGIN_DOWNLOAD_SECS: u64 = 30;
-const ENV_PLUGIN_ACTIVATE_SECS: &str = "FISH_DOCK_PLUGIN_ACTIVATE_TIMEOUT_SECS";
+const ENV_PLUGIN_ACTIVATE_SECS: &str = "ATOLL_PLUGIN_ACTIVATE_TIMEOUT_SECS";
 const DEFAULT_PLUGIN_ACTIVATE_SECS: u64 = 5;
 // 停用（plugin.deactivate）单独一份预算：它要收内核、探控制器、还系统代理，几件
 // 事串起来正常就要几秒。以前复用激活的 5 秒，clash 的 restore 排在最后，经常在
 // 收尾前被强杀——用户只看到「关了内核，整台机器没网」（2.1.8）。
-const ENV_PLUGIN_DEACTIVATE_SECS: &str = "FISH_DOCK_PLUGIN_DEACTIVATE_TIMEOUT_SECS";
+const ENV_PLUGIN_DEACTIVATE_SECS: &str = "ATOLL_PLUGIN_DEACTIVATE_TIMEOUT_SECS";
 const DEFAULT_PLUGIN_DEACTIVATE_SECS: u64 = 30;
-const ENV_PLUGIN_RPC_SECS: &str = "FISH_DOCK_PLUGIN_RPC_TIMEOUT_SECS";
+const ENV_PLUGIN_RPC_SECS: &str = "ATOLL_PLUGIN_RPC_TIMEOUT_SECS";
 const DEFAULT_PLUGIN_RPC_SECS: u64 = 15;
-const ENV_PLUGIN_EVENT_SECS: &str = "FISH_DOCK_PLUGIN_EVENT_TIMEOUT_SECS";
+const ENV_PLUGIN_EVENT_SECS: &str = "ATOLL_PLUGIN_EVENT_TIMEOUT_SECS";
 const DEFAULT_PLUGIN_EVENT_SECS: u64 = 10;
 // —— T04 冷/热分档（诊断 A4）：开机自启那阵 I/O 与杀软最重，热态能过的预算
 // 冷态过不去——按「登录后多久」分档放宽，而不是整体调大（热态保持原值）——
 // t18：测试要拿它强制冷态/热态，所以对 crate 内可见（不对外，语义不变）。
-pub(crate) const ENV_PLUGIN_COLD_UNTIL: &str = "FISH_DOCK_PLUGIN_COLD_UNTIL_SECS";
+pub(crate) const ENV_PLUGIN_COLD_UNTIL: &str = "ATOLL_PLUGIN_COLD_UNTIL_SECS";
 /// 冷态判据：登录后这么多秒内（含正好那一刻）算冷启，见 [`plugin_startup_cold`]。
 pub const PLUGIN_COLD_UNTIL_SECS: u64 = 300;
 /// 冷态档的握手/激活预算（热态沿用 [`DEFAULT_PLUGIN_ACTIVATE_SECS`] 不动）。
-const ENV_PLUGIN_ACTIVATE_COLD_SECS: &str = "FISH_DOCK_PLUGIN_ACTIVATE_COLD_TIMEOUT_SECS";
+const ENV_PLUGIN_ACTIVATE_COLD_SECS: &str = "ATOLL_PLUGIN_ACTIVATE_COLD_TIMEOUT_SECS";
 const PLUGIN_ACTIVATE_COLD_SECS: u64 = 20;
 /// 下发 SDK 的宿主调用时限上限：与 `sdk/node/plugin.mjs` 校验 requestTimeout 的
 /// 上限一致——预算再大（环境变量调高档位）也不许把 SDK 推到「握手即拒绝」。
@@ -161,99 +158,91 @@ pub const MAX_TIMEOUT_MS: u64 = 600_000;
 // 另有硬上限，不再把「阶段预算 × 重试次数」相乘（旧账 4×(60+60)+0.5+2+5≈487.5 s）。
 // 旧键 `timeout.plugin_activate_secs` / `timeout.plugin_activate_cold_secs` 降级为
 // **只读下限**：新键生效，旧键被显式设置时参与 max()，已有用户配置只放宽不收紧。
-const ENV_PLUGIN_COLD_AFTER_START: &str = "FISH_DOCK_PLUGIN_COLD_AFTER_START_SECS";
+const ENV_PLUGIN_COLD_AFTER_START: &str = "ATOLL_PLUGIN_COLD_AFTER_START_SECS";
 /// 冷态判据的第二个锚点：进程启动后这么多秒内也算冷态（登录锚点是
 /// `timeout.plugin_cold_until_secs`）。慢机器上「登录很久了 Dock 才被拉起」同样要紧。
 pub const PLUGIN_COLD_AFTER_START_SECS: u64 = 120;
-const ENV_PLUGIN_START_COLD_SECS: &str = "FISH_DOCK_PLUGIN_START_COLD_SECS";
+const ENV_PLUGIN_START_COLD_SECS: &str = "ATOLL_PLUGIN_START_COLD_SECS";
 /// 冷态一次启动尝试的共享预算（hello + activate + 服务探测）。
 const PLUGIN_START_COLD_SECS: u64 = 60;
-const ENV_PLUGIN_START_WARM_SECS: &str = "FISH_DOCK_PLUGIN_START_WARM_SECS";
+const ENV_PLUGIN_START_WARM_SECS: &str = "ATOLL_PLUGIN_START_WARM_SECS";
 /// 热态一次启动尝试的共享预算。
 const PLUGIN_START_WARM_SECS: u64 = 10;
-const ENV_PLUGIN_START_LIFECYCLE_SECS: &str = "FISH_DOCK_PLUGIN_START_LIFECYCLE_SECS";
+const ENV_PLUGIN_START_LIFECYCLE_SECS: &str = "ATOLL_PLUGIN_START_LIFECYCLE_SECS";
 /// 一次自启生命周期总预算：排队、校验、退避、重试全计入；到期不再开新尝试。
 const PLUGIN_START_LIFECYCLE_SECS: u64 = 180;
 
-// —— 2.0.4 T-Q（runtime）：排障开关的集中入口 ——
-// 旧 `WAKUWAKU_DEBUG=1` 仍然认（只读别名），新名 `FISH_DOCK_DEBUG` 优先。
-const ENV_DEBUG: &str = "FISH_DOCK_DEBUG";
-const ENV_DEBUG_LEGACY: &str = "WAKUWAKU_DEBUG";
+// —— 排障开关的集中入口 ——
+const ENV_DEBUG: &str = "ATOLL_DEBUG";
 
 // —— 重试（Retry）——
-const ENV_PLUGIN_REDIRECT_HOPS: &str = "FISH_DOCK_PLUGIN_REDIRECT_HOPS";
+const ENV_PLUGIN_REDIRECT_HOPS: &str = "ATOLL_PLUGIN_REDIRECT_HOPS";
 const DEFAULT_PLUGIN_REDIRECT_HOPS: usize = 5;
-const ENV_HTTP_REDIRECTS: &str = "FISH_DOCK_HTTP_REDIRECTS";
+const ENV_HTTP_REDIRECTS: &str = "ATOLL_HTTP_REDIRECTS";
 const DEFAULT_HTTP_REDIRECTS: usize = 10;
 
 // —— 缓存上限（Cache）——
-const ENV_GALLERY_KEEP: &str = "FISH_DOCK_GALLERY_CACHE_KEEP";
+const ENV_GALLERY_KEEP: &str = "ATOLL_GALLERY_CACHE_KEEP";
 const DEFAULT_GALLERY_KEEP: usize = 8;
-const ENV_NOTES_KEEP: &str = "FISH_DOCK_NOTES_KEEP";
+const ENV_NOTES_KEEP: &str = "ATOLL_NOTES_KEEP";
 const DEFAULT_NOTES_KEEP: usize = 5;
-const ENV_PLUGIN_FETCH_KEEP: &str = "FISH_DOCK_PLUGIN_FETCH_LOG_KEEP";
+const ENV_PLUGIN_FETCH_KEEP: &str = "ATOLL_PLUGIN_FETCH_LOG_KEEP";
 const DEFAULT_PLUGIN_FETCH_KEEP: usize = 20;
-const ENV_CRASH_KEEP: &str = "FISH_DOCK_CRASH_KEEP";
+const ENV_CRASH_KEEP: &str = "ATOLL_CRASH_KEEP";
 const DEFAULT_CRASH_KEEP: usize = 20;
 
 // —— 轮询间隔（Interval，毫秒）——
-const ENV_TICKER_MS: &str = "FISH_DOCK_TICKER_MS";
+const ENV_TICKER_MS: &str = "ATOLL_TICKER_MS";
 const DEFAULT_TICKER_MS: u64 = 500;
-const ENV_FULLSCREEN_MS: &str = "FISH_DOCK_FULLSCREEN_MS";
+const ENV_FULLSCREEN_MS: &str = "ATOLL_FULLSCREEN_MS";
 const DEFAULT_FULLSCREEN_MS: u64 = 300;
-const ENV_QUIET_AFTER_MS: &str = "FISH_DOCK_QUIET_AFTER_MS";
-/// 旧名，保留兼容（优先序低于 `FISH_DOCK_QUIET_AFTER_MS`）。
-const ENV_QUIET_AFTER_MS_LEGACY: &str = "WAKUWAKU_QUIET_AFTER_MS";
+const ENV_QUIET_AFTER_MS: &str = "ATOLL_QUIET_AFTER_MS";
 const DEFAULT_QUIET_AFTER_MS: u64 = 90_000;
-const ENV_IDLE_HIDE_MS: &str = "FISH_DOCK_IDLE_HIDE_MS";
-/// 旧名，保留兼容（优先序低于 `FISH_DOCK_IDLE_HIDE_MS`）。
-const ENV_IDLE_HIDE_MS_LEGACY: &str = "WAKUWAKU_IDLE_HIDE_MS";
-const ENV_LHM_EVERY_MS: &str = "FISH_DOCK_LHM_EVERY_MS";
+const ENV_IDLE_HIDE_MS: &str = "ATOLL_IDLE_HIDE_MS";
+const ENV_LHM_EVERY_MS: &str = "ATOLL_LHM_EVERY_MS";
 const DEFAULT_LHM_EVERY_MS: u64 = 3_000;
-const ENV_LHM_EVERY_QUIET_MS: &str = "FISH_DOCK_LHM_EVERY_QUIET_MS";
+const ENV_LHM_EVERY_QUIET_MS: &str = "ATOLL_LHM_EVERY_QUIET_MS";
 const DEFAULT_LHM_EVERY_QUIET_MS: u64 = 10_000;
-const ENV_MONITOR_MIN_MS: &str = "FISH_DOCK_MONITOR_MIN_MS";
+const ENV_MONITOR_MIN_MS: &str = "ATOLL_MONITOR_MIN_MS";
 const DEFAULT_MONITOR_MIN_MS: u64 = 1_000;
-const ENV_MONITOR_MAX_MS: &str = "FISH_DOCK_MONITOR_MAX_MS";
+const ENV_MONITOR_MAX_MS: &str = "ATOLL_MONITOR_MAX_MS";
 const DEFAULT_MONITOR_MAX_MS: u64 = 10_000;
-const ENV_MONITOR_OFF_MS: &str = "FISH_DOCK_MONITOR_OFF_MS";
+const ENV_MONITOR_OFF_MS: &str = "ATOLL_MONITOR_OFF_MS";
 const DEFAULT_MONITOR_OFF_MS: u64 = 3_600_000;
 
 // —— 体积阈值（Size，字节）——
-const ENV_LOG_TAIL_BYTES: &str = "FISH_DOCK_LOG_TAIL_BYTES";
+const ENV_LOG_TAIL_BYTES: &str = "ATOLL_LOG_TAIL_BYTES";
 const DEFAULT_LOG_TAIL_BYTES: u64 = 256 * 1024;
-const ENV_PLUGIN_FILE_BYTES: &str = "FISH_DOCK_PLUGIN_FILE_LIMIT";
+const ENV_PLUGIN_FILE_BYTES: &str = "ATOLL_PLUGIN_FILE_LIMIT";
 const DEFAULT_PLUGIN_FILE_BYTES: usize = 128 * 1024 * 1024;
-const ENV_PLUGIN_TOTAL_BYTES: &str = "FISH_DOCK_PLUGIN_TOTAL_LIMIT";
+const ENV_PLUGIN_TOTAL_BYTES: &str = "ATOLL_PLUGIN_TOTAL_LIMIT";
 const DEFAULT_PLUGIN_TOTAL_BYTES: usize = 256 * 1024 * 1024;
-const ENV_CATALOG_BYTES: &str = "FISH_DOCK_CATALOG_MAX_BYTES";
+const ENV_CATALOG_BYTES: &str = "ATOLL_CATALOG_MAX_BYTES";
 const DEFAULT_CATALOG_BYTES: usize = 512 * 1024;
-const ENV_NPM_TARBALL_SLACK_BYTES: &str = "FISH_DOCK_NPM_TARBALL_SLACK";
+const ENV_NPM_TARBALL_SLACK_BYTES: &str = "ATOLL_NPM_TARBALL_SLACK";
 const DEFAULT_NPM_TARBALL_SLACK_BYTES: usize = 8 * 1024 * 1024;
-/// 插件升级「回滚点」导出的唯一上限（单文件与总量共用，默认 8 MiB，`FISH_DOCK_*` 可覆盖）。
+/// 插件升级「回滚点」导出的唯一上限（单文件与总量共用，默认 8 MiB，`ATOLL_*` 可覆盖）。
 /// 回滚点只装配置类小文件；逐文件超限跳过、总量超限降级为「本次无回滚点」，绝不阻断更新（#37）。
-const ENV_PLUGIN_ROLLBACK_BYTES: &str = "FISH_DOCK_PLUGIN_ROLLBACK_LIMIT";
+const ENV_PLUGIN_ROLLBACK_BYTES: &str = "ATOLL_PLUGIN_ROLLBACK_LIMIT";
 const DEFAULT_PLUGIN_ROLLBACK_BYTES: usize = 8 * 1024 * 1024;
 
 // —— 字符串开关（Text）——
-const ENV_BROWSER_ARGS: &str = "FISH_DOCK_BROWSER_ARGS";
-/// 旧名，保留兼容（优先序低于 `FISH_DOCK_BROWSER_ARGS`）。
-const ENV_BROWSER_ARGS_LEGACY: &str = "WAKUWAKU_BROWSER_ARGS";
-const ENV_GITHUB_CLIENT_ID: &str = "FISH_DOCK_GITHUB_CLIENT_ID";
+const ENV_BROWSER_ARGS: &str = "ATOLL_BROWSER_ARGS";
+const ENV_GITHUB_CLIENT_ID: &str = "ATOLL_GITHUB_CLIENT_ID";
 // —— 2.0.4 T-F（resources）：择源偏好（auto / domestic / overseas）——
-const ENV_MIRROR_PREFER: &str = "FISH_DOCK_MIRROR_PREFER";
+const ENV_MIRROR_PREFER: &str = "ATOLL_MIRROR_PREFER";
 /// 择源偏好默认值：auto 表示按现状（原站优先、镜像兜底）。
 pub const MIRROR_PREFER_DEFAULT: &str = "auto";
 
 /// 全部配置键的清单（文档表 + 自查脚本对照）。
 pub const KEYS: &[Key] = &[
     // 目录
-    Key { name: "dir.app_home", env: ENV_APP_HOME, default: "%LOCALAPPDATA%/FISH Dock", category: Category::Dir, impact: "宿主数据根（WebView 资料、设置、宠物）" },
-    Key { name: "dir.unified_root", env: ENV_UNIFIED_HOME, default: "%USERPROFILE%/.fish-dock", category: Category::Dir, impact: "统一数据根（凭据/roster/keys），见 storage_context" },
+    Key { name: "dir.app_home", env: ENV_APP_HOME, default: "%LOCALAPPDATA%/Atoll", category: Category::Dir, impact: "宿主数据根（WebView 资料、设置、宠物）" },
+    Key { name: "dir.unified_root", env: ENV_UNIFIED_HOME, default: "%USERPROFILE%/.atoll", category: Category::Dir, impact: "统一数据根（凭据/roster/keys），见 storage_context" },
     Key { name: "dir.resources", env: ENV_RESOURCES, default: "<exe>/resources", category: Category::Dir, impact: "安装资源（Node 与许可文件）目录，开发期可指向 checkout" },
-    Key { name: "dir.user_data", env: ENV_USER_DATA_OVERRIDE, default: "(空=按数据根)", category: Category::Dir, impact: "移植/测试的数据目录覆盖（旧名沿用 WAKUWAKU_USER_DATA）" },
+    Key { name: "dir.user_data", env: ENV_USER_DATA_OVERRIDE, default: "(空=按数据根)", category: Category::Dir, impact: "移植/测试的数据目录覆盖（旧名沿用 ATOLL_USER_DATA）" },
     // 端口
-    Key { name: "port.dock", env: ENV_PORT, default: "47213", category: Category::Port, impact: "宿主本地 HTTP 端口（hooks/插件上报），旧 WAKUWAKU_PORT 仍兼容" },
+    Key { name: "port.dock", env: ENV_PORT, default: "47213", category: Category::Port, impact: "宿主本地 HTTP 端口（hooks/插件上报）" },
     // URL
     Key { name: "url.pet_site", env: ENV_PET_SITE, default: PET_SITE_DEFAULT, category: Category::Url, impact: "宠物图库站点（gallery/下载）" },
     Key { name: "url.github_api", env: ENV_GITHUB_API, default: GITHUB_API_DEFAULT, category: Category::Url, impact: "GitHub API 主机（CI/仓库操作）" },
@@ -303,8 +292,8 @@ pub const KEYS: &[Key] = &[
     // 轮询间隔
     Key { name: "interval.ticker_ms", env: ENV_TICKER_MS, default: "500", category: Category::Interval, impact: "主 ticker 心跳间隔" },
     Key { name: "interval.fullscreen_ms", env: ENV_FULLSCREEN_MS, default: "300", category: Category::Interval, impact: "全屏检测轮询间隔" },
-    Key { name: "interval.quiet_after_ms", env: ENV_QUIET_AFTER_MS, default: "90000", category: Category::Interval, impact: "闲置多久进入 quiet（旧 WAKUWAKU_QUIET_AFTER_MS 兼容）" },
-    Key { name: "interval.idle_hide_ms", env: ENV_IDLE_HIDE_MS, default: "0", category: Category::Interval, impact: "空闲多久隐藏会话（0/未设=按 idleHideMin 设置；旧 WAKUWAKU_IDLE_HIDE_MS 兼容）" },
+    Key { name: "interval.quiet_after_ms", env: ENV_QUIET_AFTER_MS, default: "90000", category: Category::Interval, impact: "闲置多久进入 quiet" },
+    Key { name: "interval.idle_hide_ms", env: ENV_IDLE_HIDE_MS, default: "0", category: Category::Interval, impact: "空闲多久隐藏会话（0/未设=按 idleHideMin 设置）" },
     Key { name: "interval.lhm_every_ms", env: ENV_LHM_EVERY_MS, default: "3000", category: Category::Interval, impact: "LHM 传感器轮询（活跃）" },
     Key { name: "interval.lhm_every_quiet_ms", env: ENV_LHM_EVERY_QUIET_MS, default: "10000", category: Category::Interval, impact: "LHM 传感器轮询（quiet）" },
     Key { name: "interval.monitor_min_ms", env: ENV_MONITOR_MIN_MS, default: "1000", category: Category::Interval, impact: "硬件监视最短轮询间隔" },
@@ -318,10 +307,9 @@ pub const KEYS: &[Key] = &[
     Key { name: "size.npm_tarball_slack_bytes", env: ENV_NPM_TARBALL_SLACK_BYTES, default: "8388608", category: Category::Size, impact: "npm tarball 相对插件归档的余量（8 MiB）" },
     Key { name: "size.plugin_rollback_bytes", env: ENV_PLUGIN_ROLLBACK_BYTES, default: "8388608", category: Category::Size, impact: "插件升级回滚点导出上限（单文件与总量共用，8 MiB）；超限逐项跳过、不阻断更新（#37）" },
     // 字符串开关
-    Key { name: "text.browser_args", env: ENV_BROWSER_ARGS, default: "(空=用内置)", category: Category::Text, impact: "WebView2 额外启动参数（旧 WAKUWAKU_BROWSER_ARGS 兼容）" },
+    Key { name: "text.browser_args", env: ENV_BROWSER_ARGS, default: "(空=用内置)", category: Category::Text, impact: "WebView2 额外启动参数" },
     Key { name: "text.github_client_id", env: ENV_GITHUB_CLIENT_ID, default: "(见内置 DEFAULT_CLIENT_ID)", category: Category::Text, impact: "GitHub OAuth 设备流 clientId 覆盖" },
-// —— 2.0.4 T-Q（runtime）——
-    Key { name: "text.debug", env: ENV_DEBUG, default: "(空=关)", category: Category::Text, impact: "排障日志开关（1 开）；旧 WAKUWAKU_DEBUG 只读兼容，新名优先" },
+    Key { name: "text.debug", env: ENV_DEBUG, default: "(空=关)", category: Category::Text, impact: "排障日志开关（1 开）" },
     // 2.0.4 T-F（resources）：择源偏好，白名单外回落 auto
     Key { name: "mirror.prefer", env: ENV_MIRROR_PREFER, default: MIRROR_PREFER_DEFAULT, category: Category::Text, impact: "sources::picks 的候选排序（auto/domestic/overseas；非法值回落 auto）" },
 ];
@@ -331,11 +319,6 @@ pub const KEYS: &[Key] = &[
 /// 读一次环境变量；空串/空白视为没设。
 fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.trim().is_empty())
-}
-
-/// 按顺序取第一个「设了」的环境变量（新前缀在前、旧名在后；空串视为没设）。
-fn var_chain(names: &[&str]) -> Option<String> {
-    names.iter().find_map(|name| var(name))
 }
 
 /// 文本：去空白、去末尾 `/`；空则用默认。
@@ -377,33 +360,32 @@ fn interval_ms(env: &str, default_ms: u64) -> Duration {
 }
 
 // —— 目录 ——
-/// 统一数据根环境变量（`FISH_DOCK_HOME`，`storage_context.rs` 读取）。
+/// 统一数据根环境变量（`ATOLL_HOME`，`storage_context.rs` 读取）。
 pub fn unified_root_env() -> Option<PathBuf> {
     std::env::var_os(ENV_UNIFIED_HOME).filter(|p| !p.is_empty()).map(PathBuf::from)
 }
-/// 数据根（`FISH_DOCK_APP_HOME` 优先，否则 `%LOCALAPPDATA%\FISH Dock`）。委托 runtime 的唯一来源。
+/// 数据根（`ATOLL_APP_HOME` 优先，否则 `%LOCALAPPDATA%\Atoll`）。委托 runtime 的唯一来源。
 #[cfg(any(feature = "installed", test))]
 pub fn app_home() -> Result<PathBuf, String> {
     crate::runtime::app_home()
 }
-/// 安装资源目录覆盖（开发期 `FISH_DOCK_RESOURCES`，兼容旧的 `DSH_FISH_RESOURCES`）。
+/// 安装资源目录覆盖（开发期 `ATOLL_RESOURCES`）。
 pub fn resources_override() -> Option<PathBuf> {
-    var(ENV_RESOURCES).or_else(|| var("DSH_FISH_RESOURCES")).map(PathBuf::from)
+    var(ENV_RESOURCES).map(PathBuf::from)
 }
-/// 移植/测试用的数据目录覆盖（`WAKUWAKU_USER_DATA`，旧名沿用）。
+/// 移植/测试用的数据目录覆盖（`ATOLL_USER_DATA`）。
 pub fn user_data_override() -> Option<PathBuf> {
     var(ENV_USER_DATA_OVERRIDE).map(PathBuf::from)
 }
 
 // —— 端口 ——
-/// 端口（`FISH_DOCK_PORT` > 旧 `WAKUWAKU_PORT` > 47213）。
+/// 端口（`ATOLL_PORT` > 47213）。
 pub fn port() -> u16 {
-    port_of(var(ENV_PORT).as_deref(), var(ENV_PORT_LEGACY).as_deref())
+    port_of(var(ENV_PORT).as_deref())
 }
-pub fn port_of(fish_dock_port: Option<&str>, legacy_port: Option<&str>) -> u16 {
-    fish_dock_port
+pub fn port_of(atoll_port: Option<&str>) -> u16 {
+    atoll_port
         .and_then(|p| p.trim().parse::<u16>().ok())
-        .or_else(|| legacy_port.and_then(|p| p.trim().parse::<u16>().ok()))
         .unwrap_or(DEFAULT_PORT)
 }
 
@@ -420,11 +402,11 @@ pub fn plugin_npm_mirror() -> String { text(ENV_NPM_MIRROR, NPM_MIRROR_DEFAULT) 
 pub fn plugin_catalog_raw() -> String { text(ENV_CATALOG_RAW, CATALOG_RAW_DEFAULT) }
 pub fn plugin_catalog_api() -> String { text(ENV_CATALOG_API, CATALOG_API_DEFAULT) }
 // —— 官方插件发行资产基址（#68）——
-// 插件仓 Release 的 tag 形如 v<version>，资产名是 <slug>.fish-plugin，所以只有前缀是
+// 插件仓 Release 的 tag 形如 v<version>，资产名是 <slug>.atoll-plugin，所以只有前缀是
 // 常量、后半段由 plugin_store 按版本拼。它放在配置集中化唯一入口，而不是 plugin_store
 // 里：既守住红线 5「默认值/URL 只在 config.rs 定义」，也让内置已验证版本表不必把同一段
 // 前缀重复 12 遍（硬编码自查 remaining 因此自然归零，不需要白名单）。
-pub const PLUGIN_RELEASE_BASE: &str = "https://github.com/Fish-under-sea/FISH-DOCK-Plugins/releases/download";
+pub const PLUGIN_RELEASE_BASE: &str = "https://github.com/Fish-under-sea/Atoll-Plugins/releases/download";
 // —— 2.0.4 T-F（resources）：镜像前缀 ——
 // 空串就是「没配」：调用方据此决定不加候选，不许伪造镜像或改指第三方站点。
 // 2.1.1 起唯一的例外是 `url.gitee_repo`：它有内置默认值（主仓的 Gitee 镜像），
@@ -514,14 +496,13 @@ pub fn plugin_start_budget() -> Duration {
 pub fn plugin_start_lifecycle() -> Duration {
     plugin_secs(ENV_PLUGIN_START_LIFECYCLE_SECS, PLUGIN_START_LIFECYCLE_SECS)
 }
-/// 2.0.4 T-Q：排障日志开关。新名 `FISH_DOCK_DEBUG` 优先，旧 `WAKUWAKU_DEBUG` 只读兼容；
-/// 只认 `1`（与 server.rs 改造前一致），空/空白视为没设。
-pub fn debug_enabled_of(fish_dock: Option<&str>, legacy: Option<&str>) -> bool {
-    fish_dock.or(legacy).is_some_and(|value| value.trim() == "1")
+/// 排障日志开关（`ATOLL_DEBUG=1`）；空/空白视为没设。
+pub fn debug_enabled_of(atoll: Option<&str>) -> bool {
+    atoll.is_some_and(|value| value.trim() == "1")
 }
 /// 本次进程的排障日志开关。
 pub fn debug_enabled() -> bool {
-    debug_enabled_of(var(ENV_DEBUG).as_deref(), var(ENV_DEBUG_LEGACY).as_deref())
+    debug_enabled_of(var(ENV_DEBUG).as_deref())
 }
 /// 随 host.hello 下发 SDK 的宿主调用时限（毫秒）——就是这一档启动预算本身，再夹住
 /// [`PLUGIN_HOST_CALL_TIMEOUT_CAP_MS`]：SDK 对 requestTimeout 校验 `(1, 30000]`，
@@ -547,11 +528,11 @@ pub fn crash_keep() -> usize { num(ENV_CRASH_KEEP, DEFAULT_CRASH_KEEP) }
 // —— 轮询间隔 ——
 pub fn ticker_interval() -> Duration { interval_ms(ENV_TICKER_MS, DEFAULT_TICKER_MS) }
 pub fn fullscreen_interval() -> Duration { interval_ms(ENV_FULLSCREEN_MS, DEFAULT_FULLSCREEN_MS) }
-pub fn quiet_after() -> Duration { interval_ms_of(var_chain(&[ENV_QUIET_AFTER_MS, ENV_QUIET_AFTER_MS_LEGACY]).as_deref(), DEFAULT_QUIET_AFTER_MS) }
+pub fn quiet_after() -> Duration { interval_ms(ENV_QUIET_AFTER_MS, DEFAULT_QUIET_AFTER_MS) }
 /// 空闲多久隐藏会话的环境覆盖。**0 / 未设即「按设置 idleHideMin」**：这里没有
 /// 默认值，`None` 就是「按设置」，只有排障/测试才用环境覆盖。
 pub fn idle_hide_override() -> Option<u64> {
-    var_chain(&[ENV_IDLE_HIDE_MS, ENV_IDLE_HIDE_MS_LEGACY]).and_then(|t| t.trim().parse::<u64>().ok())
+    var(ENV_IDLE_HIDE_MS).and_then(|t| t.trim().parse::<u64>().ok())
 }
 pub fn lhm_every() -> Duration { interval_ms(ENV_LHM_EVERY_MS, DEFAULT_LHM_EVERY_MS) }
 pub fn lhm_every_quiet() -> Duration { interval_ms(ENV_LHM_EVERY_QUIET_MS, DEFAULT_LHM_EVERY_QUIET_MS) }
@@ -569,11 +550,11 @@ pub fn npm_tarball_slack_bytes() -> usize { num(ENV_NPM_TARBALL_SLACK_BYTES, DEF
 pub fn plugin_rollback_limit() -> usize { num(ENV_PLUGIN_ROLLBACK_BYTES, DEFAULT_PLUGIN_ROLLBACK_BYTES) }
 
 // —— 字符串开关 ——
-/// WebView2 额外启动参数（`FISH_DOCK_BROWSER_ARGS` > 旧 `WAKUWAKU_BROWSER_ARGS`）。
+/// WebView2 额外启动参数（`ATOLL_BROWSER_ARGS`）。
 pub fn browser_args_extra() -> Option<String> {
-    var_chain(&[ENV_BROWSER_ARGS, ENV_BROWSER_ARGS_LEGACY]).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    var(ENV_BROWSER_ARGS).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
-/// GitHub OAuth clientId 覆盖（`FISH_DOCK_GITHUB_CLIENT_ID`）；None 时调用处再落到 option_env!/内置。
+/// GitHub OAuth clientId 覆盖（`ATOLL_GITHUB_CLIENT_ID`）；None 时调用处再落到 option_env!/内置。
 pub fn github_client_id_override() -> Option<String> {
     var(ENV_GITHUB_CLIENT_ID).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
@@ -589,7 +570,7 @@ pub fn mirror_prefer_of(raw: Option<&str>) -> &'static str {
 pub fn mirror_prefer() -> &'static str { mirror_prefer_of(var(ENV_MIRROR_PREFER).as_deref()) }
 
 // 环境变量相关的测试要串行（进程环境是全局的）。runtime.rs 的 app_home 覆盖测试
-// 也用这把锁，避免两边同时改 FISH_DOCK_APP_HOME。
+// 也用这把锁，避免两边同时改 ATOLL_APP_HOME。
 #[cfg(test)]
 pub(crate) static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -599,13 +580,13 @@ mod tests {
 
     // —— 键表自洽 ——
     #[test]
-    fn every_key_has_a_fish_dock_env_and_default() {
+    fn every_key_has_a_atoll_env_and_default() {
         for key in KEYS {
             assert!(!key.name.is_empty(), "键名不能为空");
             assert!(!key.default.is_empty(), "{} 缺默认值", key.name);
             assert!(
-                key.env.starts_with("FISH_DOCK_") || key.env == ENV_APP_HOME || key.env == ENV_USER_DATA_OVERRIDE,
-                "{} 的环境变量命名要 FISH_DOCK_ 前缀（旧名兼容项单独标注）：{}",
+                key.env.starts_with("ATOLL_") || key.env == ENV_APP_HOME || key.env == ENV_USER_DATA_OVERRIDE,
+                "{} 的环境变量命名要 ATOLL_ 前缀（旧名兼容项单独标注）：{}",
                 key.name,
                 key.env
             );
@@ -707,38 +688,30 @@ mod tests {
         assert_eq!(plugin_host_call_timeout_ms_of(Duration::from_millis(1)), 1, "下限保护：不为 0");
     }
 
-    // 2.0.4 T-Q：资源目录与排障开关的新名优先、旧名只读兼容。
+    // 3.0.0：资源目录与排障开关统一走 ATOLL_*。
     #[test]
-    fn resources_and_debug_prefer_the_fish_dock_names() {
+    fn resources_and_debug_use_atoll_names() {
         let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let new = std::env::temp_dir().join("fish-res-new");
-        let old = std::env::temp_dir().join("fish-res-old");
+        let new = std::env::temp_dir().join("atoll-res-new");
         let saved_new = std::env::var_os(ENV_RESOURCES);
-        let saved_old = std::env::var_os("DSH_FISH_RESOURCES");
         std::env::set_var(ENV_RESOURCES, &new);
-        std::env::set_var("DSH_FISH_RESOURCES", &old);
-        assert_eq!(resources_override().as_deref(), Some(new.as_path()), "FISH_DOCK_RESOURCES 优先");
-        std::env::remove_var(ENV_RESOURCES);
-        assert_eq!(resources_override().as_deref(), Some(old.as_path()), "没有新名时旧 DSH_FISH_RESOURCES 仍兼容");
+        assert_eq!(resources_override().as_deref(), Some(new.as_path()), "ATOLL_RESOURCES 生效");
         std::env::set_var(ENV_RESOURCES, "   ");
-        assert_eq!(resources_override().as_deref(), Some(old.as_path()), "空白新名视为没设");
+        assert_eq!(resources_override(), None, "空白视为没设");
+        std::env::remove_var(ENV_RESOURCES);
+        assert_eq!(resources_override(), None);
         match saved_new { Some(v) => std::env::set_var(ENV_RESOURCES, v), None => std::env::remove_var(ENV_RESOURCES) }
-        match saved_old { Some(v) => std::env::set_var("DSH_FISH_RESOURCES", v), None => std::env::remove_var("DSH_FISH_RESOURCES") }
-        // 排障开关：只认 1，新名优先。
-        assert!(debug_enabled_of(Some("1"), Some("0")));
-        assert!(debug_enabled_of(None, Some("1")), "旧 WAKUWAKU_DEBUG 兼容");
-        assert!(!debug_enabled_of(Some("0"), Some("1")), "新名优先：设 0 就不开");
-        assert!(!debug_enabled_of(None, None));
-        assert!(!debug_enabled_of(Some("true"), None), "只认 1");
+        assert!(debug_enabled_of(Some("1")));
+        assert!(!debug_enabled_of(Some("0")));
+        assert!(!debug_enabled_of(None));
+        assert!(!debug_enabled_of(Some("true")), "只认 1");
     }
 
     #[test]
-    fn port_prefers_fish_dock_over_legacy() {
-        assert_eq!(port_of(None, None), 47213);
-        assert_eq!(port_of(Some("50000"), None), 50000);
-        assert_eq!(port_of(Some("50000"), Some("40000")), 50000, "FISH_DOCK_PORT 优先");
-        assert_eq!(port_of(None, Some("40000")), 40000, "旧 WAKUWAKU_PORT 兼容");
-        assert_eq!(port_of(Some("bad"), Some("40000")), 40000, "坏值跳过用旧的");
+    fn port_uses_atoll_or_default() {
+        assert_eq!(port_of(None), 47213);
+        assert_eq!(port_of(Some("50000")), 50000);
+        assert_eq!(port_of(Some("bad")), 47213);
     }
 
     // 2.0.4 T-F（resources）：四个镜像前缀默认必须是「没配」（空串），
@@ -800,8 +773,8 @@ mod tests {
 
     #[test]
     fn env_redirects_the_data_root() {
-        // 目录重定向：设 FISH_DOCK_APP_HOME 为一个绝对临时目录，app_home() 就跟着变。
-        let target = std::env::temp_dir().join("fish-config-app-home-env-test");
+        // 目录重定向：设 ATOLL_APP_HOME 为一个绝对临时目录，app_home() 就跟着变。
+        let target = std::env::temp_dir().join("atoll-config-app-home-env-test");
         let got = with_env(ENV_APP_HOME, &target.to_string_lossy(), app_home);
         assert_eq!(got.ok().as_deref(), Some(target.as_path()), "设 env 后数据根应重定向到该目录");
     }
@@ -830,40 +803,30 @@ mod tests {
     fn env_changes_a_poll_interval_and_a_size_threshold() {
         assert_eq!(with_env(ENV_TICKER_MS, "750", ticker_interval).as_millis(), 750);
         assert_eq!(with_env(ENV_LOG_TAIL_BYTES, "4096", log_tail_bytes), 4096);
-        // #37：回滚点上限是单一入口，可用 FISH_DOCK_PLUGIN_ROLLBACK_LIMIT 覆盖。
+        // #37：回滚点上限是单一入口，可用 ATOLL_PLUGIN_ROLLBACK_LIMIT 覆盖。
         assert_eq!(with_env(ENV_PLUGIN_ROLLBACK_BYTES, "1048576", plugin_rollback_limit), 1_048_576);
     }
 
-    // 旧名兼容：WAKUWAKU_* 仍要能读，且新名优先，空串视为没设回落旧名。
     #[test]
-    fn legacy_wakuwaku_names_still_read_and_new_names_win() {
+    fn atoll_interval_and_browser_args_envs_work() {
         let _g = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let keys = [ENV_QUIET_AFTER_MS, ENV_QUIET_AFTER_MS_LEGACY, ENV_IDLE_HIDE_MS, ENV_IDLE_HIDE_MS_LEGACY, ENV_BROWSER_ARGS, ENV_BROWSER_ARGS_LEGACY];
+        let keys = [ENV_QUIET_AFTER_MS, ENV_IDLE_HIDE_MS, ENV_BROWSER_ARGS];
         let saved: Vec<(&str, Option<std::ffi::OsString>)> = keys.iter().map(|k| (*k, std::env::var_os(k))).collect();
         for k in keys { std::env::remove_var(k); }
-        // 旧名单独设 → 仍能读到
-        std::env::set_var(ENV_QUIET_AFTER_MS_LEGACY, "11111");
-        assert_eq!(quiet_after().as_millis(), 11_111, "旧 WAKUWAKU_QUIET_AFTER_MS 仍生效");
-        std::env::set_var(ENV_IDLE_HIDE_MS_LEGACY, "60000");
-        assert_eq!(idle_hide_override(), Some(60_000), "旧 WAKUWAKU_IDLE_HIDE_MS 仍生效");
-        std::env::set_var(ENV_BROWSER_ARGS_LEGACY, "--old-flag");
-        assert_eq!(browser_args_extra().as_deref(), Some("--old-flag"), "旧 WAKUWAKU_BROWSER_ARGS 仍生效");
-        // 新名优先
         std::env::set_var(ENV_QUIET_AFTER_MS, "22222");
-        assert_eq!(quiet_after().as_millis(), 22_222, "新 FISH_DOCK_QUIET_AFTER_MS 优先于旧名");
+        assert_eq!(quiet_after().as_millis(), 22_222);
         std::env::set_var(ENV_IDLE_HIDE_MS, "30000");
-        assert_eq!(idle_hide_override(), Some(30_000), "新 FISH_DOCK_IDLE_HIDE_MS 优先于旧名");
+        assert_eq!(idle_hide_override(), Some(30_000));
         std::env::set_var(ENV_BROWSER_ARGS, "--new-flag");
-        assert_eq!(browser_args_extra().as_deref(), Some("--new-flag"), "新 FISH_DOCK_BROWSER_ARGS 优先于旧名");
-        // 空串视为没设 → 回落旧名
+        assert_eq!(browser_args_extra().as_deref(), Some("--new-flag"));
         std::env::set_var(ENV_BROWSER_ARGS, "   ");
-        assert_eq!(browser_args_extra().as_deref(), Some("--old-flag"), "新名为空视为没设，回落旧名");
+        assert_eq!(browser_args_extra(), None);
         for (k, v) in saved {
             match v { Some(v) => std::env::set_var(k, v), None => std::env::remove_var(k) }
         }
     }
 
-    // github clientId 与用户数据目录覆盖也走 config（旧名 WAKUWAKU_USER_DATA 沿用）。
+    // github clientId 与用户数据目录覆盖也走 config（旧名 ATOLL_USER_DATA 沿用）。
     #[test]
     fn env_reads_github_client_id_and_user_data_override() {
         let _g = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
@@ -875,7 +838,7 @@ mod tests {
         std::env::set_var(ENV_GITHUB_CLIENT_ID, "abc123");
         assert_eq!(github_client_id_override().as_deref(), Some("abc123"));
         assert_eq!(user_data_override(), None);
-        let dir = std::env::temp_dir().join("fish-config-user-data-env-test");
+        let dir = std::env::temp_dir().join("atoll-config-user-data-env-test");
         std::env::set_var(ENV_USER_DATA_OVERRIDE, &dir);
         assert_eq!(user_data_override().as_deref(), Some(dir.as_path()));
         match s1 { Some(v) => std::env::set_var(ENV_GITHUB_CLIENT_ID, v), None => std::env::remove_var(ENV_GITHUB_CLIENT_ID) }

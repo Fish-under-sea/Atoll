@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const outDir = path.join(root, 'build/error-copy')
 fs.mkdirSync(outDir, { recursive: true })
-const browser = process.env.FISH_DOCK_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+const browser = process.env.ATOLL_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const panelSrc = fs.readFileSync(path.join(root, 'app/src/pet/extension-panel.js'), 'utf8')
 const settingsCss = fs.readFileSync(path.join(root, 'app/src/pet/settings.css'), 'utf8')
 const extCss = fs.readFileSync(path.join(root, 'app/src/pet/extensions.css'), 'utf8')
@@ -31,13 +31,13 @@ const boot = `
 const payload = ${JSON.stringify(failure)}
 const lang = () => 'zh'
 const panel = window.ExtensionPanel.create({ lang, redraw(){}, confirm:()=>true, deviceDialog(){}, syncAuthFocus:async()=>{}, invoke: async (command,args)=>{
-  if(command==='extension_view') return {installed:[], star:{verified:true,authenticated:true,configured:true,login:'reviewer'}, runtime:null, node:null, root:'X:/合成/.fish-dock'}
-  if(command==='extension_catalog') return {cached:true, catalog:{plugins:[{id:'fish.magpie',name:'Magpie',version:'2.1.0',description:'模型网关',authors:['FISH'],hostApi:1,platform:'windows-x86_64',bytes:4096,dependencies:['Node 24']}]}}
+  if(command==='extension_view') return {installed:[], star:{verified:true,authenticated:true,configured:true,login:'reviewer'}, runtime:null, node:null, root:'X:/合成/.atoll'}
+  if(command==='extension_catalog') return {cached:true, catalog:{plugins:[{id:'atoll.magpie',name:'Magpie',version:'3.0.0',description:'模型网关',authors:['FISH'],hostApi:1,platform:'windows-x86_64',bytes:4096,dependencies:['Node 24']}]}}
   if(command==='extension_manage') throw JSON.stringify(payload)
   if(command==='extension_progress') return {items:[]}
   return undefined
 }})
-;(async()=>{ await panel.load(); await panel.store(); await panel.action('install','fish.magpie'); document.getElementById('host').innerHTML = panel.render(); window.__ready = true })().catch(e=>{ window.__err = String(e) })
+;(async()=>{ await panel.load(); await panel.store(); await panel.action('install','atoll.magpie'); document.getElementById('host').innerHTML = panel.render(); window.__ready = true })().catch(e=>{ window.__err = String(e) })
 `
 
 const html = `<!doctype html><html><head><meta charset="utf-8">
@@ -61,7 +61,7 @@ const server = createServer((req, res) => {
   res.statusCode = 404; res.end('missing')
 })
 await new Promise(r => server.listen(0, '127.0.0.1', r))
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'fish-error-copy-'))
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'atoll-error-copy-'))
 const child = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--force-color-profile=srgb', 'about:blank'], { stdio: 'ignore', windowsHide: true })
 const pause = ms => new Promise(r => setTimeout(r, ms))
 const until = async (job, ms = 20000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { const v = await job(); if (v) return v } catch (e) { last = e }; await pause(80) } throw last || Error('超时') }

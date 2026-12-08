@@ -1,5 +1,5 @@
 // The way from a program's button on her taskbar up to its windows' list
-// (zhoupengjie/Wakuwaku#56): with one program's list open, when another's
+// (upstream #56): with one program's list open, when another's
 // button the pointer is on takes it over. A hand goes up in an arc, often
 // out to the side first, and the cards at a wide list's ends lie over the
 // neighbouring buttons: the list changed at once to whichever button it

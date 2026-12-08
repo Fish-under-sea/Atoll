@@ -12,7 +12,7 @@ pub struct Discovery {pub path:Option<PathBuf>,pub source:Option<String>,pub ver
  #[test]fn development_discovers_path_and_rejects_incompatible_versions(){let got=select(false,vec![("path",PathBuf::from("old")),("path",PathBuf::from("new"))],|p|Ok(if p==Path::new("old"){"v20.1.0"}else{"v24.13.0"}.into()));assert_eq!(got.path,Some(PathBuf::from("new")));assert!(got.candidates[0].error.is_some());}
  // 探测缓存（T05）：同一个二进制不重复起进程；文件一变（换版本、原地升级）就重探。
  #[test]fn a_probed_node_is_remembered_until_the_binary_changes(){
-  let path=std::env::temp_dir().join(format!("fish-dock-node-probe-{}.txt",std::process::id()));
+  let path=std::env::temp_dir().join(format!("atoll-node-probe-{}.txt",std::process::id()));
   std::fs::write(&path,b"one").unwrap();
   assert_eq!(cached(&path),None,"没探过就不该有缓存");
   remember(&path,"v24.14.0");
@@ -74,7 +74,7 @@ fn remember(path:&Path,version:&str){
 pub fn discover(saved:Option<PathBuf>)->Discovery{
  let installed=cfg!(feature="installed");let mut rows=Vec::new();
  if let Some(path)=saved{rows.push(("saved",path));}
- #[cfg(debug_assertions)]if let Some(path)=std::env::var_os("FISH_DOCK_DEV_NODE"){rows.push(("development",PathBuf::from(path)));}
+ #[cfg(debug_assertions)]if let Some(path)=std::env::var_os("ATOLL_DEV_NODE"){rows.push(("development",PathBuf::from(path)));}
  #[cfg(feature="installed")]if let Ok(root)=crate::runtime::component("node"){rows.push(("bundled",root.join(if cfg!(windows){"node.exe"}else{"node"})));}
  if !installed{if let Some(paths)=std::env::var_os("PATH"){for directory in std::env::split_paths(&paths){let path=directory.join(if cfg!(windows){"node.exe"}else{"node"});if path.is_file()&&!rows.iter().any(|(_,p)|p==&path){rows.push(("path",path));}}}}
  let mut result=select(installed,rows,probe);if result.path.is_none()&&result.warning.is_none(){result.warning=Some(if installed{"随包 Node 缺失、损坏或不兼容，请修复安装或显式选择 Node.js 24。"}else{"开发构建未找到兼容 Node.js 24；请配置完整路径或系统 PATH。"}.into());}result

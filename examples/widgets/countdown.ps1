@@ -1,4 +1,4 @@
-﻿# Deadlines in Wakuwaku's island: the next one and how long until it; the
+﻿# Deadlines in Atoll's island: the next one and how long until it; the
 # island opens an hour before it, and when it comes.
 #
 #   pwsh examples/widgets/countdown.ps1 -At '2026-10-10 18:00' -Title 交周报

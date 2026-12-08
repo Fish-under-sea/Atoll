@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "FISH Dock",
-  "version": "2.4.2",
-  "identifier": "com.fish.dock",
+  "productName": "Atoll",
+  "version": "3.0.0",
+  "identifier": "com.fish.atoll",
   "build": {
     "frontendDist": "../src"
   },
@@ -17,6 +17,6 @@
   },
   "bundle": {
     "active": false,
-    "icon": ["icons/FISH-Dock-Windows.ico", "icons/fish-dock.png"]
+    "icon": ["icons/Atoll-Windows.ico", "icons/atoll.png"]
   }
 }
