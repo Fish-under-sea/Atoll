@@ -359,21 +359,29 @@ Var StageSeed
 Var StageName
 Var StageDir
 Var HomeMigrationFailed
+Var LegacyDefaultDir
 SetCompressor /SOLID lzma
 SetCompressorDictSize 32
 ShowInstDetails show
 ShowUninstDetails show
 BrandingText "\${PRODUCT} \${VERSION}"
 
-; 升级时沿用 2.x 旧卸载表登记里的安装位置（Uninstall\\FISH Dock）：
-; 新名 Atoll 在第一次用 3.0.0 安装过之前并不存在，InstallDirRegKey 读不到，会装出第二份。
+; 升级时读取 2.x 旧卸载表登记的安装位置（Uninstall\\FISH Dock）：
+; - 若旧位置是 2.x 默认目录（$LOCALAPPDATA\\Programs\\FISH Dock），3.0.0 改用新默认目录
+;   $LOCALAPPDATA\\Programs\\Atoll，并记住旧路径，安装完成后自动收尾清理旧目录；
+; - 若旧位置是用户自定义路径，继续原地覆盖升级。
 Function .onInit
+  StrCpy $LegacyDefaultDir ""
   ReadRegStr $1 HKCU "\${UNINSTALL_KEY}" "InstallLocation"
   \${If} $1 == ""
 ${legacyInstallDirLines}
     \${If} $1 != ""
     \${AndIf} \${FileExists} "$1\\*.*"
-      StrCpy $INSTDIR $1
+      \${If} $1 == "$LOCALAPPDATA\\Programs\\${LEGACY_RUN_NAME}"
+        StrCpy $LegacyDefaultDir $1
+      \${Else}
+        StrCpy $INSTDIR $1
+      \${EndIf}
     \${EndIf}
   \${EndIf}
 ${webviewCheck}FunctionEnd
@@ -484,6 +492,16 @@ ${runMigrationLines}
   \${EndIf}
 
 ${legacyKeyLines}
+
+  ; 若从 2.x 默认安装目录（Programs\\FISH Dock）迁到新默认目录（Programs\\Atoll），
+  ; 在新目录安装成功后自动停掉旧目录进程，并按旧归属清单白名单清理受管文件与空目录。
+  \${If} $LegacyDefaultDir != ""
+  \${AndIf} $LegacyDefaultDir != $INSTDIR
+    nsExec::ExecToLog '"$SYSDIR\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\\install-stop.ps1" -InstallRoot "$LegacyDefaultDir"'
+    Pop $0
+    nsExec::ExecToLog '"$PLUGINSDIR\\bootstrap\\node.exe" "$INSTDIR\\install-update.cjs" --cleanup-legacy-dir "$LegacyDefaultDir"'
+    Pop $0
+  \${EndIf}
 
   ; 清理可能残留的 ProductName 键，只用 DisplayName + DisplayVersion。
   DeleteRegValue HKCU "\${UNINSTALL_KEY}" "ProductName"

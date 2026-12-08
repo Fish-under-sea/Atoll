@@ -449,6 +449,31 @@ test('统一数据根校验失败或目标已存在时，旧 .fish-dock 毫发�
       assert.ok(logged.some(line => /删除失败/.test(line)))
     } finally { fs.rmSync(base, { recursive: true, force: true }) }
   }
+  // 7) 插件运行时目录（如 Magpie Bun 缓存与技能软链）跳过不跟进，普通文件全量核验迁移，树外文件毫发无损
+  {
+    const { base, from, to } = dataRootFixture()
+    try {
+      seed(from, {
+        '.fishplugin-magpie/storage.json': JSON.stringify({ pluginId: 'fish.magpie', directory: '.fishplugin-magpie', pluginVersion: '2.5.4', dataSchema: 1 }),
+        '.fishplugin-magpie/credentials/magpie-runtime/data/config.json': '{"ok":true}',
+      })
+      const outside = path.join(base, 'outside-skill')
+      fs.mkdirSync(outside, { recursive: true })
+      fs.writeFileSync(path.join(outside, 'SKILL.md'), 'keep-me-intact')
+      const linkDir = path.join(from, '.fishplugin-magpie/credentials/magpie-runtime/data/library/skills')
+      fs.mkdirSync(linkDir, { recursive: true })
+      let linked = false
+      try { fs.symlinkSync(outside, path.join(linkDir, 'ego-browser'), 'junction'); linked = true } catch {}
+      if (linked) {
+        const result = updater.migrateDataRoot(from, to, fs, { attempts: 1 })
+        assert.equal(result.migrated, true)
+        assert.equal(result.removed, true)
+        assert.equal(fs.existsSync(from), false, '旧 .fish-dock 必须静默清除')
+        assert.equal(fs.readFileSync(path.join(to, '.atoll-plugin-magpie/credentials/magpie-runtime/data/config.json'), 'utf8'), '{"ok":true}')
+        assert.equal(fs.readFileSync(path.join(outside, 'SKILL.md'), 'utf8'), 'keep-me-intact', '树外技能目录绝不能被修改或删除')
+      }
+    } finally { fs.rmSync(base, { recursive: true, force: true }) }
+  }
 })
 
 // ── 3.0.0 覆盖 2.x 升级：清理旧主程序与随包固定版 WebView2 ──────────────────

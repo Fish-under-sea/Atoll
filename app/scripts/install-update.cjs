@@ -324,13 +324,24 @@ function update(stage, root, io = fs, options = {}) {
 }
 /// 一棵目录树里的全部普通文件：相对路径（用 `/` 分隔）、字节数与 SHA-256，按路径排序。
 /// 迁移前后各盘一次，两份清单必须逐条对上，才敢静默清除旧目录。
-/// 链接（含 Windows 的 junction）与非普通文件一律拒绝：跟着链接走会把树外的东西也算进来。
-function inventoryTree(root, io = fs) {
+/// 默认拒绝任何链接（含 Windows 的 junction）与非普通文件；
+/// 仅当 `skipPluginRuntimeSymlinks: true`（用于统一数据根，因为 Magpie 运行时会在
+/// `.fishplugin-<key>/credentials/` 下创建 Bun 缓存 junction 与外部技能链接）时，
+/// 对该路径下的符号链接按「不跟进目标、不读树外内容」安全跳过并记账，其余位置一律拒绝。
+function inventoryTree(root, io = fs, options = {}) {
+  const skipPluginRuntimeSymlinks = Boolean(options.skipPluginRuntimeSymlinks);
+  const skippedLinks = Array.isArray(options.skippedLinks) ? options.skippedLinks : null;
   const rows = [];
   (function walk(dir) {
     for (const entry of io.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name), name = path.relative(root, full).split(path.sep).join('/');
-      if (entry.isSymbolicLink()) throw Error('用户数据目录里有链接，已停止迁移：' + name);
+      if (entry.isSymbolicLink()) {
+        if (skipPluginRuntimeSymlinks && /^\.fishplugin-[^/]+\/credentials\//.test(name)) {
+          if (skippedLinks) skippedLinks.push(name);
+          continue;
+        }
+        throw Error('用户数据目录里有链接，已停止迁移：' + name);
+      }
       if (entry.isDirectory()) { walk(full); continue; }
       if (!entry.isFile()) throw Error('用户数据目录里有非普通文件，已停止迁移：' + name);
       const { bytes, sha256 } = hashFile(io, full);
@@ -338,6 +349,22 @@ function inventoryTree(root, io = fs) {
     }
   })(root);
   return rows.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+/// 删除包含符号链接/Windows junction 的旧目录：先只拆除链接点本身（绝不跟进目标目录），再递归删除剩余空树。
+function removeTreeSafe(root, io = fs) {
+  (function unlinkLinks(dir) {
+    let entries;
+    try { entries = io.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        try { io.unlinkSync(full); } catch { try { io.rmdirSync(full); } catch {} }
+        continue;
+      }
+      if (entry.isDirectory()) unlinkLinks(full);
+    }
+  })(root);
+  io.rmSync(root, { recursive: true, force: true });
 }
 const sameInventory = (a, b) => a.length === b.length && a.every((f, i) => f.path === b[i].path && f.bytes === b[i].bytes && f.sha256 === b[i].sha256);
 function isMigrationSkipped(env = process.env) {
@@ -489,7 +516,11 @@ function migrateDataRoot(from, to, io = fs, options = {}) {
   let last = null;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const before = inventoryTree(from, io);
+      const skippedLinks = [];
+      const before = inventoryTree(from, io, { skipPluginRuntimeSymlinks: true, skippedLinks });
+      if (skippedLinks.length) {
+        log(`统一数据根迁移跳过 ${skippedLinks.length} 个插件运行时符号链接（不触碰链接目标）`);
+      }
       // 预检目标路径是否有重名碰撞（例如旧目录里同时混有 .fishplugin-feishu 与 .atoll-plugin-feishu）。
       const mapped = [];
       const seenTargets = new Set();
@@ -536,7 +567,7 @@ function migrateDataRoot(from, to, io = fs, options = {}) {
         throw error;
       }
       let removed = false;
-      try { io.rmSync(from, { recursive: true, force: true }); removed = !io.existsSync(from); }
+      try { removeTreeSafe(from, io); removed = !io.existsSync(from); }
       catch (error) { log('旧统一数据根删除失败（数据已迁到新目录并核对过，可稍后手动删除）：' + error.message); }
       if (!removed) log('旧统一数据根仍在（可能有文件被占用）：' + from);
       report(SAY.migratedData(before.length, ((Date.now() - start) / 1000).toFixed(1)));
@@ -549,12 +580,53 @@ function migrateDataRoot(from, to, io = fs, options = {}) {
   report(SAY.migrateDataFailed(last.message));
   throw last;
 }
+/// 安全清理 2.x 默认旧安装目录（如 %LOCALAPPDATA%\Programs\FISH Dock）：
+/// 仅逐个删除旧归属清单 / 旧资源清单登记的受管文件与安装器产物，再收空 resources 与旧目录本身，
+/// 绝不递归删除目录、绝不触碰用户放进去的无归属文件。
+function cleanupLegacyInstallDir(legacyDir, io = fs, log = () => {}) {
+  if (!legacyDir || !io.existsSync(legacyDir)) return { cleaned: 0, removedDir: false };
+  const root = path.resolve(legacyDir);
+  const target = resolver(root, io);
+  const old = manifest(root, io, target);
+  const owned = new Set([
+    ...EXE_NAMES,
+    'uninstall.exe',
+    MANIFEST,
+    STATE,
+    'install-update.cjs',
+    'install-stop.ps1',
+    LOG,
+    FAILED,
+  ]);
+  for (const f of (old ? old.files : legacy(root, io, target))) owned.add(f.path);
+  let cleaned = 0;
+  for (const rel of owned) {
+    let full;
+    try { full = target(rel); } catch { continue; }
+    const meta = stat(io, full);
+    if (!meta || !meta.isFile() || meta.isSymbolicLink()) continue;
+    try { io.unlinkSync(full); cleaned++; } catch {}
+  }
+  pruneEmptyResourceDirs(root, io);
+  try { io.rmdirSync(path.join(root, 'resources')); } catch {}
+  let removedDir = false;
+  try { io.rmdirSync(root); removedDir = !io.existsSync(root); } catch {}
+  log(`清理旧默认安装目录 ${root}：删除 ${cleaned} 个受管文件，目录${removedDir ? '已清空移除' : '保留（含非受管文件或被占用）'}`);
+  return { cleaned, removedDir };
+}
 module.exports = {
-  update, recover, migrateHome, migrateDataRoot, homePaths, dataRootPaths, inventoryTree, mapDataRelativePath,
+  update, recover, migrateHome, migrateDataRoot, cleanupLegacyInstallDir, homePaths, dataRootPaths, inventoryTree, mapDataRelativePath,
   HOME_FROM, HOME_TO, DATA_FROM, DATA_TO, HOME_OVERRIDES, DATA_OVERRIDES, OFFICIAL_PLUGIN_KEYS,
   MIGRATE_FLAG, MIGRATE_SKIP, MIGRATE_ATTEMPTS, FAILED,
 };
 if (require.main === module) {
+  if (process.argv[2] === '--cleanup-legacy-dir') {
+    const dir = process.argv[3];
+    if (dir) {
+      try { cleanupLegacyInstallDir(path.resolve(dir), fs, () => {}); } catch {}
+    }
+    process.exit(0);
+  }
   // 安装器日志（nsExec 转出去的那一屏）只用 ASCII；细节写进 install.log。
   // 出口都过 ascii()：连报错里带的中文路径也不会漏到那一屏上。
   let log = () => {};

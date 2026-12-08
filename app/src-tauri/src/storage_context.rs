@@ -76,7 +76,14 @@ fn collect_tree(root: &Path, current: &Path, out: &mut BTreeMap<String, Vec<u8>>
             linked |= meta.file_attributes() & 0x400 != 0;
         }
         if linked {
-            return Err("旧数据目录包含符号链接，已停止自动迁移".into());
+            let rel = path.strip_prefix(root).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+            let in_plugin_runtime = rel.starts_with(".fishplugin-") && rel.contains("/credentials/");
+            if !in_plugin_runtime {
+                return Err("旧数据目录包含符号链接，已停止自动迁移".into());
+            }
+            // 插件运行时目录（如 Magpie 的 Bun 缓存 junction / Library 技能软链）
+            // 跳过不跟进树外内容，避免阻断其余用户数据迁移。
+            continue;
         }
         if meta.is_dir() {
             collect_tree(root, &path, out)?;
