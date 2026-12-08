@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# Copies an Atoll GitHub release to Gitee (default: github.com/Fish-under-sea/Atoll -> gitee.com/Fishundersea/Atoll),
+# Copies an Atoll GitHub release to Gitee (default: github.com/Fish-under-sea/Atoll -> gitee.com/Fish-under-sea/Atoll),
 # for those in China: the same tag, title and notes; the same exe, taken from
 # GitHub's release (or given) and checked by GitHub's SHA-256; and
 # <exe>.sha256 beside it, put up after the exe: the updater takes a release
@@ -10,7 +10,7 @@
 #   $env:GITEE_TOKEN = '<a Gitee private token, scope projects>'
 #   pwsh scripts/gitee-release.ps1 -Version 3.0.0 [-Asset Atoll-Setup-3.0.0.exe] [-DryRun]
 #
-# 默认仓库是 GitHub Fish-under-sea/Atoll → Gitee Fishundersea/Atoll，
+# 默认仓库是 GitHub Fish-under-sea/Atoll → Gitee Fish-under-sea/Atoll，
 # 指向原项目（zhoupengjie/Wakuwaku）必须显式 -AllowUpstream，避免把新版本发到上游。
 # The tag must be on Gitee first (git push <gitee remote> v3.0.0). Run again,
 # it adds only what is missing. Without GITEE_TOKEN it writes nothing and
@@ -22,7 +22,7 @@ param(
     [string]$Exe,
     [string]$Owner = '',
     [string]$GithubOwner = 'Fish-under-sea',
-    [string]$GiteeOwner = 'Fishundersea',
+    [string]$GiteeOwner = 'Fish-under-sea',
     [string]$Repo = 'Atoll',
     [switch]$AllowUpstream,
     [switch]$DryRun

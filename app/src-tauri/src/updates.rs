@@ -53,7 +53,7 @@ const GITHUB_RELEASES: &str = "https://api.github.com/repos/Fish-under-sea/Atoll
 // Gitee 的公告源：Gitee 没有「列表发行说明」的公开 API（它的 /api/v5/repos/<owner>/<repo>/releases
 // 需要访问令牌且返回形状与 GitHub 不同）。前置条件（配齐才启用，见 notes_sources）：
 //   1) 一个可匿名访问的 Gitee 仓库，README 或 releases 页面可作为公告来源；
-//   2) ATOLL_NOTES_GITEE 指向它（如 https://gitee.com/Fishundersea/Atoll）；
+//   2) ATOLL_NOTES_GITEE 指向它（如 https://gitee.com/Fish-under-sea/Atoll）；
 //   3) 该仓库的发行说明按 GitHub 同名约定维护（tag_name/name/body/published_at）。
 // 未配置时这一源**明确跳过并记录「未配置」**（notes_sources 返回 Skip），不伪装可用、
 // 不静默空白（t10 硬要求）。更新检查那一路的仓库地址自 2.0.4 起由
@@ -369,7 +369,7 @@ fn allowed(url: &str) -> bool {
 //
 // 附加条目 A 的实测矩阵（`docs/guides/domestic-mirror-matrix-2026-11-04.md` §4.2）
 // 撞到的正是纯前缀比较的坑：`config::gitee_repo()` 会去掉尾部 `/`，于是配了
-// `https://gitee.com/Fishundersea/Atoll` 之后，`…/Atoll-Plugins`（插件仓，
+// `https://gitee.com/Fish-under-sea/Atoll` 之后，`…/Atoll-Plugins`（插件仓，
 // 同名前缀）也会被判成「在放行范围内」——等于用户配了一个仓，白名单却悄悄覆盖了
 // 另一个仓。这里只**收窄**、不放宽：
 //
@@ -1964,11 +1964,11 @@ mod tests {
         assert_eq!(github_only[0].0, "GitHub");
         // 配置了 Gitee：gitee 顺序下它在前，且地址指向 Gitee 的 API（{repo} 已替换、
         // 末尾斜杠已去掉、https://gitee.com/ 前缀已归一成 owner/repo）。
-        let gitee_first = source_labels(&notes_sources(&notes_config("https://gitee.com/Fishundersea/Atoll/", DEFAULT_GITHUB, "gitee")));
-        assert_eq!(gitee_first[0], ("Gitee", true, "https://gitee.com/api/v5/repos/Fishundersea/Atoll/releases?per_page=5&direction=desc".to_string()));
+        let gitee_first = source_labels(&notes_sources(&notes_config("https://gitee.com/Fish-under-sea/Atoll/", DEFAULT_GITHUB, "gitee")));
+        assert_eq!(gitee_first[0], ("Gitee", true, "https://gitee.com/api/v5/repos/Fish-under-sea/Atoll/releases?per_page=5&direction=desc".to_string()));
         assert_eq!(gitee_first[1].0, "GitHub", "Gitee 失败还有 GitHub 兜底");
         // auto 顺序下配置过的 Gitee 排第二，且可读。
-        let auto_configured = source_labels(&notes_sources(&notes_config("Fishundersea/Atoll", DEFAULT_GITHUB, "auto")));
+        let auto_configured = source_labels(&notes_sources(&notes_config("Fish-under-sea/Atoll", DEFAULT_GITHUB, "auto")));
         assert_eq!(auto_configured[1], ("Gitee", true, gitee_first[0].2.clone()), "裸 owner/repo 也认");
         // GitHub 地址可经配置覆盖；乱形状的 Gitee 配置明确跳过且写明原因。
         let overridden = source_labels(&notes_sources(&notes_config("https://gitee.com/a/b/c", "https://api.github.com/repos/other/repo/releases?per_page=5", "github")));
@@ -2256,7 +2256,7 @@ mod tests {
     // —— 附加条目 A / S2：Gitee 更新候选与 Gitee 附件候选都「配了才启用」 ——
     //
     // 实测口径（2026-11-04，`docs/guides/domestic-mirror-matrix-2026-11-04.md`）：
-    // Gitee 主仓 `https://gitee.com/Fishundersea/Atoll` 匿名 API 200、tags 13 个
+    // Gitee 主仓 `https://gitee.com/Fish-under-sea/Atoll` 匿名 API 200、tags 13 个
     // （v1.0.0…v2.0.4），但 `/api/v5/.../releases` 返回 `[]`、`/releases` 页面里
     // `releases/download` 与 `releases/tag` 命中 0 条、`releases/download/v2.0.4/<资产>`
     // 全部 404 —— **没有发行版本、没有附件**。所以这两条候选配了也常落空，靠
@@ -2362,7 +2362,7 @@ mod tests {
         keep
     }
 
-    const GITEE_REPO: &str = "https://gitee.com/Fishundersea/Atoll";
+    const GITEE_REPO: &str = "https://gitee.com/Fish-under-sea/Atoll";
 
     // endpoints() 的 Gitee 候选：2.1.1（#72）起**默认启用**主仓镜像（Gitee 侧已经有
     // 发行资产），`off`/`none`/`0` 明确关掉；写坏的地址原样交给 `gitee_found` 去 404，
@@ -2400,8 +2400,8 @@ mod tests {
     fn the_gitee_candidate_stays_inside_the_same_allowance() {
         let _urls = production_urls();
         let asset = "https://github.com/Fish-under-sea/Atoll/releases/download/v2.0.4/Atoll-Update-2.0.4.exe";
-        let gitee_asset = "https://gitee.com/Fishundersea/Atoll/releases/download/v2.0.4/Atoll-Update-2.0.4.exe";
-        let plugin_asset = "https://gitee.com/Fishundersea/Atoll-Plugins/releases/download/v2.2.0/feishu.atoll-plugin";
+        let gitee_asset = "https://gitee.com/Fish-under-sea/Atoll/releases/download/v2.0.4/Atoll-Update-2.0.4.exe";
+        let plugin_asset = "https://gitee.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.2.0/feishu.atoll-plugin";
         // t10 F1(b)：环境自己钉住——四个镜像键全清成「不存在」，所以候选表只可能是
         // ［原地址］或［原地址, Gitee 附件］，不会因为同模块别处设了 GH_PROXY 而多出
         // 「Release 加速」一条（那正是并行跑时这条用例随机红的原因）。
@@ -2457,25 +2457,25 @@ mod tests {
         let _urls = production_urls();
         with_gitee(Some(GITEE_REPO), || {
             for ok in [
-                "https://gitee.com/Fishundersea/Atoll/releases/tag/v2.0.4",
-                "https://gitee.com/Fishundersea/Atoll/releases/download/v2.0.4/Atoll-Setup-2.0.4.exe",
-                "https://gitee.com/Fishundersea/Atoll/releases/download/v2.0.4/Atoll-Setup-2.0.4.exe.sha256",
-                "https://gitee.com/fishundersea/atoll/releases/download/v2.0.4/x.exe",
+                "https://gitee.com/Fish-under-sea/Atoll/releases/tag/v2.0.4",
+                "https://gitee.com/Fish-under-sea/Atoll/releases/download/v2.0.4/Atoll-Setup-2.0.4.exe",
+                "https://gitee.com/Fish-under-sea/Atoll/releases/download/v2.0.4/Atoll-Setup-2.0.4.exe.sha256",
+                "https://gitee.com/fish-under-sea/atoll/releases/download/v2.0.4/x.exe",
                 "https://github.com/Fish-under-sea/Atoll/releases/download/v2.0.4/Atoll-Update-2.0.4.exe",
             ] {
                 assert!(allowed(ok), "{ok} 该放行");
             }
             for bad in [
                 // 同名前缀的别的仓：Gitee 侧与 GitHub 侧都不放行。
-                "https://gitee.com/Fishundersea/Atoll-Plugins/releases/download/v2.2.0/feishu.atoll-plugin",
-                "https://gitee.com/Fishundersea/Atoll-Plugins/releases/tag/v2.2.0",
-                "https://gitee.com/Fishundersea/AtollX/releases/download/v1/x.exe",
+                "https://gitee.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.2.0/feishu.atoll-plugin",
+                "https://gitee.com/Fish-under-sea/Atoll-Plugins/releases/tag/v2.2.0",
+                "https://gitee.com/Fish-under-sea/AtollX/releases/download/v1/x.exe",
                 "https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.2.0/feishu.atoll-plugin",
                 // 仓库地址到此为止（没有边界）：既有口径就是不放行。
-                "https://gitee.com/Fishundersea/Atoll",
+                "https://gitee.com/Fish-under-sea/Atoll",
                 "https://github.com/Fish-under-sea/Atoll",
                 // 主机名伪装与别的账号。
-                "https://gitee.com.evil.example/Fishundersea/Atoll/releases/tag/v2.0.4",
+                "https://gitee.com.evil.example/Fish-under-sea/Atoll/releases/tag/v2.0.4",
                 "https://gitee.com/someone-else/Atoll/releases/tag/v2.0.4",
                 "https://gitee.com/zhoupengjie/Wakuwaku/releases/tag/v0.3.4",
             ] {
@@ -2484,7 +2484,7 @@ mod tests {
         });
         // 显式关掉 Gitee（off）时，Gitee 侧一条都不放行。
         with_gitee(Some("off"), || {
-            for bad in ["https://gitee.com/Fishundersea/Atoll/releases/tag/v2.0.4", "https://gitee.com/Fishundersea/Atoll-Plugins/releases/download/v2.2.0/feishu.atoll-plugin"] {
+            for bad in ["https://gitee.com/Fish-under-sea/Atoll/releases/tag/v2.0.4", "https://gitee.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.2.0/feishu.atoll-plugin"] {
                 assert!(!allowed(bad), "{bad} 不该放行");
             }
         });

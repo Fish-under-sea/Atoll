@@ -88,7 +88,7 @@
 
 ## 七、Gitee 通道与国内镜像
 
-- Gitee 仓：`https://gitee.com/Fishundersea/Atoll`，是**国内仓库入口**，发行与 catalog 的权威仍在 GitHub。
+- Gitee 仓：`https://gitee.com/Fish-under-sea/Atoll`，是**国内仓库入口**，发行与 catalog 的权威仍在 GitHub。
 - **Gitee tag 指向 Gitee 自有历史提交**：在 Gitee main 上重放 GitHub 本轮提交，核对两边树一致，再推送 Gitee main 和 tag；不直接推 GitHub tag、不强推历史。
 - 发布脚本 `app/scripts/gitee-release.ps1` 已参数化且默认指向本仓（`-Owner 'Fish-under-sea' -Repo 'Atoll'`），并有上游保护（遇 `zhoupengjie/Wakuwaku` 直接 `throw`，除非显式 `-AllowUpstream`）。**无 `GITEE_TOKEN` 时脚本只校验不写入**；令牌来源见本机覆盖，令牌内容不得入库、写入 remote 或提交记录。
 - 请求 Gitee 返回 TLS `Authentication failed` 时，先用同一令牌经 Node TLS 验证身份；不要把 TLS 握手错误直接判成令牌失效。

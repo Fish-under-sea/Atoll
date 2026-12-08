@@ -828,9 +828,9 @@ mod tests {
 
     /// Dock 自己的发行资产（`updates::installer_names` 的真实形状）。
     const DOCK_ASSET: &str = "https://github.com/Fish-under-sea/Atoll/releases/download/v2.0.4/Atoll-Setup-2.0.4.exe";
-    /// 配好之后期望的 Gitee 附件地址（`AGENTS.md` §八的双仓路径；Gitee 命名空间为 Fishundersea）。
-    const DOCK_GITEE: &str = "https://gitee.com/Fishundersea/Atoll";
-    const DOCK_GITEE_ASSET: &str = "https://gitee.com/Fishundersea/Atoll/releases/download/v2.0.4/Atoll-Setup-2.0.4.exe";
+    /// 配好之后期望的 Gitee 附件地址（`AGENTS.md` §八的双仓路径）。
+    const DOCK_GITEE: &str = "https://gitee.com/Fish-under-sea/Atoll";
+    const DOCK_GITEE_ASSET: &str = "https://gitee.com/Fish-under-sea/Atoll/releases/download/v2.0.4/Atoll-Setup-2.0.4.exe";
     /// 插件仓的资产：另一个 repo，永远不该被改指到 Dock 的 Gitee 仓。
     const PLUGIN_ASSET: &str = "https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.2.0/feishu.atoll-plugin";
 
@@ -906,7 +906,7 @@ mod tests {
     fn a_malformed_gitee_repo_yields_no_candidate() {
         let _g = env_lock();
         // 注意：空串/空白**不再**是「没配」——2.1.1 起它们是「没覆盖，用默认仓库」。
-        for bad in ["off ", "gitee.com/Fishundersea/Atoll", "http://gitee.com/Fishundersea/Atoll", "https://github.com/Fish-under-sea/Atoll", "https://gitee.com/Fishundersea", "https://gitee.com/Fishundersea/Atoll/extra", "https://gitee.com//Atoll"] {
+        for bad in ["off ", "gitee.com/Fish-under-sea/Atoll", "http://gitee.com/Fish-under-sea/Atoll", "https://github.com/Fish-under-sea/Atoll", "https://gitee.com/Fish-under-sea", "https://gitee.com/Fish-under-sea/Atoll/extra", "https://gitee.com//Atoll"] {
             with_env("ATOLL_GITEE_REPO", bad, || assert!(picks(DOCK_ASSET).is_empty(), "{bad:?} 不该产生候选：{:?}", picks(DOCK_ASSET)));
         }
         // 非 Release 资产的形状（tag 页、API、缺文件名、嵌套路径）也不映射。
@@ -914,7 +914,7 @@ mod tests {
             with_env("ATOLL_GITEE_REPO", DOCK_GITEE, || assert!(picks(shape).is_empty(), "{shape} 不该产生候选：{:?}", picks(shape)));
         }
         // Gitee 会规范化仓名（`AGENTS.md` §八），所以大小写不敏感、尾部斜杠可有。
-        for good in ["https://gitee.com/Fishundersea/Atoll", "https://gitee.com/Fishundersea/Atoll/", "https://gitee.com/FISHUNDERSEA/atoll"] {
+        for good in ["https://gitee.com/Fish-under-sea/Atoll", "https://gitee.com/Fish-under-sea/Atoll/", "https://gitee.com/FISH-UNDER-SEA/atoll"] {
             let got = with_env("ATOLL_GITEE_REPO", good, || picks(DOCK_ASSET));
             assert_eq!(got.len(), 1, "{good:?} → {got:?}");
         }

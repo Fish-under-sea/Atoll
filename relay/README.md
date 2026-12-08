@@ -115,7 +115,7 @@ curl.exe https://atoll-crash.<你的子域名>.workers.dev/
 
 Gitee 现在有**仓库级私人令牌**：只对指定仓库生效。用它的话，用自己的账号也可以，令牌泄露了别人也只能在 Atoll 开、改 issue。缺点是 issue 的作者是你自己，Gitee 不会因为你自己的操作通知你；想收到通知就另建一个小号，用小号的令牌（小号不需要是 Atoll 的成员，公开仓库谁都能开 issue）。
 
-1. 确认 <https://gitee.com/Fishundersea/Atoll> 开着 Issue：仓库 → 管理 → 功能设置 → Issue。
+1. 确认 <https://gitee.com/Fish-under-sea/Atoll> 开着 Issue：仓库 → 管理 → 功能设置 → Issue。
 2. 右上角头像 → **设置** → **私人令牌** → **生成新令牌**。
 3. 描述写 `atoll crash relay`，令牌类型选**仓库级私人令牌**、仓库选 Atoll，权限**只勾 `issues`**，提交后复制令牌。令牌只显示这一次，直接粘进阿里云的环境变量里，不要发到聊天、截图或者任何文件里。
 

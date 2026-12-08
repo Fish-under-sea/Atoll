@@ -102,7 +102,7 @@ pub const RAW_MIRROR_DEFAULT: &str = "";
 /// `.sha256`），所以这条通道改成**默认启用**——国内不配代理也能从 Gitee 拉更新。
 /// 关掉的办法是显式写 `off`（也认 `none` / `0`），因为「空串」在这里已经是
 /// 「没覆盖，用默认」的意思（`text_of` 的既有口径）。
-pub const GITEE_REPO_DEFAULT: &str = "https://gitee.com/Fishundersea/Atoll";
+pub const GITEE_REPO_DEFAULT: &str = "https://gitee.com/Fish-under-sea/Atoll";
 
 // —— 超时（Timeout，毫秒除非注明）——
 const ENV_NET_CONNECT_MS: &str = "ATOLL_NET_CONNECT_MS";
