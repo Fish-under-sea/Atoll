@@ -1,4 +1,4 @@
-﻿﻿<# 安装器在干净 Windows 使用系统 PowerShell 执行；不要求用户预装 pwsh。 #>
+﻿<# 安装器在干净 Windows 使用系统 PowerShell 执行；不要求用户预装 pwsh。 #>
 param([Parameter(Mandatory=$true)][string]$InstallRoot)
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath($InstallRoot).TrimEnd('\')

@@ -65,14 +65,21 @@ function withoutLegacyInstallDir(source) {
   return stripped
 }
 
-test('安装前置 PowerShell 脚本带 UTF-8 BOM，兼容 Windows PowerShell 5.1', () => {
+test('安装前置 PowerShell 脚本带单个 UTF-8 BOM，兼容 Windows PowerShell 5.1 真实 -File 执行', () => {
   const file = path.join(root, 'scripts/install-stop.ps1')
   const bytes = fs.readFileSync(file)
   assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf])
+  assert.notDeepEqual([...bytes.subarray(3, 6)], [0xef, 0xbb, 0xbf], '禁止重复 UTF-8 BOM（PowerShell 5.1 会把第二个 BOM 当作命令字符而失败）')
+  assert.ok(!bytes.subarray(3).toString('utf8').includes('\uFEFF'), '脚本正文不得包含任何 U+FEFF 字节序标记')
   if (process.platform === 'win32') {
     const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe')
-    const result = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', `[scriptblock]::Create([IO.File]::ReadAllText('${file.replace(/'/g,"''")}')) | Out-Null`], { stdio: 'inherit', windowsHide: true })
-    assert.equal(result.status, 0, 'Windows PowerShell 5.1 必须能解析安装脚本')
+    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atoll-stop-ps51-'))
+    try {
+      const result = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file, '-InstallRoot', emptyDir], { encoding: 'utf8', windowsHide: true })
+      assert.equal(result.status, 0, `Windows PowerShell 5.1 必须能直接 -File 执行安装脚本：${result.stderr || result.stdout}`)
+    } finally {
+      fs.rmSync(emptyDir, { recursive: true, force: true })
+    }
   }
 })
 
