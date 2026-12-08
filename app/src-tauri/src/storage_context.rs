@@ -64,29 +64,122 @@ fn transform_migrated_entry(rel: &str, bytes: Vec<u8>) -> (String, Vec<u8>) {
     (mapped_rel, bytes)
 }
 
-fn collect_tree(root: &Path, current: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> Result<(), String> {
+fn is_reparse_or_symlink(meta: &fs::Metadata) -> bool {
+    let mut linked = meta.file_type().is_symlink();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        linked |= meta.file_attributes() & 0x400 != 0;
+    }
+    linked
+}
+
+fn normalize_link_target(raw: &Path) -> PathBuf {
+    let s = raw.to_string_lossy();
+    let stripped = s.strip_prefix(r"\\?\").unwrap_or(&s).trim_end_matches(['\\', '/']);
+    PathBuf::from(stripped)
+}
+
+fn is_plugin_runtime_rel(rel: &str) -> bool {
+    (rel.starts_with(".fishplugin-") || rel.starts_with(".atoll-plugin-"))
+        && rel.contains("/credentials/")
+}
+
+fn is_magpie_library_rel(rel: &str) -> bool {
+    rel.starts_with(".fishplugin-magpie/credentials/magpie-runtime/data/library/")
+}
+
+fn create_dir_link(target: &Path, link: &Path) -> Result<(), String> {
+    if let Some(parent) = link.parent() {
+        fs::create_dir_all(parent).map_err(|_| "创建链接父目录失败".to_string())?;
+    }
+    #[cfg(windows)]
+    {
+        let win_target = target.to_string_lossy().replace('/', "\\");
+        let win_link = link.to_string_lossy().replace('/', "\\");
+        if std::os::windows::fs::symlink_dir(&win_target, &win_link).is_ok() {
+            return Ok(());
+        }
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let status = std::process::Command::new("cmd.exe")
+            .args(["/D", "/C", "mklink", "/J"])
+            .arg(&win_link)
+            .arg(&win_target)
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map_err(|e| format!("创建目录联接失败：{e}"))?;
+        if status.success() {
+            return Ok(());
+        }
+        return Err(format!("创建目录联接返回错误码：{status}"));
+    }
+    #[cfg(not(windows))]
+    {
+        std::os::unix::fs::symlink(target, link).map_err(|e| format!("创建目录软链失败：{e}"))
+    }
+}
+
+fn unlink_entry(path: &Path) {
+    let _ = fs::remove_file(path).or_else(|_| fs::remove_dir(path));
+}
+
+fn remove_tree_safe(root: &Path) -> Result<(), std::io::Error> {
+    fn strip_links(dir: &Path) {
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+            if is_reparse_or_symlink(&meta) {
+                unlink_entry(&path);
+                continue;
+            }
+            if meta.is_dir() {
+                strip_links(&path);
+            }
+        }
+    }
+    if root.exists() {
+        strip_links(root);
+        fs::remove_dir_all(root)?;
+    }
+    Ok(())
+}
+
+fn collect_tree(
+    root: &Path,
+    current: &Path,
+    out: &mut BTreeMap<String, Vec<u8>>,
+    mut preserved_links: Option<&mut Vec<(String, PathBuf)>>,
+) -> Result<(), String> {
     for entry in fs::read_dir(current).map_err(|_| "旧数据目录读取失败")? {
         let entry = entry.map_err(|_| "旧数据条目读取失败")?;
         let path = entry.path();
         let meta = fs::symlink_metadata(&path).map_err(|_| "旧数据元数据读取失败")?;
-        let mut linked = meta.file_type().is_symlink();
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            linked |= meta.file_attributes() & 0x400 != 0;
-        }
-        if linked {
+        if is_reparse_or_symlink(&meta) {
             let rel = path.strip_prefix(root).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-            let in_plugin_runtime = rel.starts_with(".fishplugin-") && rel.contains("/credentials/");
-            if !in_plugin_runtime {
+            if !is_plugin_runtime_rel(&rel) {
                 return Err("旧数据目录包含符号链接，已停止自动迁移".into());
             }
-            // 插件运行时目录（如 Magpie 的 Bun 缓存 junction / Library 技能软链）
-            // 跳过不跟进树外内容，避免阻断其余用户数据迁移。
+            if let Some(links) = preserved_links.as_deref_mut() {
+                if is_magpie_library_rel(&rel) {
+                    if let Ok(raw_target) = fs::read_link(&path) {
+                        let clean = normalize_link_target(&raw_target);
+                        let inside_legacy = clean.starts_with(root);
+                        if !clean.as_os_str().is_empty() && !inside_legacy {
+                            links.push((rel, clean));
+                            continue;
+                        }
+                    }
+                }
+            }
+            // 插件运行时缓存链接（如 Bun 缓存 junction）跳过不跟进树外内容，避免阻断其余用户数据迁移。
             continue;
         }
         if meta.is_dir() {
-            collect_tree(root, &path, out)?;
+            collect_tree(root, &path, out, preserved_links.as_deref_mut())?;
         } else if meta.is_file() {
             let rel = path.strip_prefix(root).map_err(|_| "旧数据相对路径无效")?
                 .to_string_lossy().replace('\\', "/");
@@ -99,9 +192,98 @@ fn collect_tree(root: &Path, current: &Path, out: &mut BTreeMap<String, Vec<u8>>
     Ok(())
 }
 
+fn remap_legacy_plugin_target(raw: &Path, legacy: &Path, target: &Path) -> Option<PathBuf> {
+    let clean = normalize_link_target(raw);
+    let clean_str = clean.to_string_lossy().to_string();
+    let pairs = [
+        (".fishplugin-feishu", ".atoll-plugin-feishu"),
+        (".fishplugin-clash", ".atoll-plugin-clash"),
+        (".fishplugin-magpie", ".atoll-plugin-magpie"),
+    ];
+    for (old_ns, new_ns) in pairs {
+        let old_dir = legacy.join(old_ns).to_string_lossy().to_string();
+        let new_dir = target.join(new_ns).to_string_lossy().to_string();
+        let sep = std::path::MAIN_SEPARATOR;
+        let old_prefix = format!("{old_dir}{sep}");
+        #[cfg(windows)]
+        let matched = clean_str.to_ascii_lowercase().starts_with(&old_prefix.to_ascii_lowercase());
+        #[cfg(not(windows))]
+        let matched = clean_str.starts_with(&old_prefix);
+        if matched {
+            return Some(PathBuf::from(format!("{new_dir}{sep}{}", &clean_str[old_prefix.len()..])));
+        }
+    }
+    None
+}
+
+fn repair_migrated_agent_links(home: &Path, legacy: &Path, target: &Path) {
+    fn walk(dir: &Path, depth: usize, legacy: &Path, target: &Path, old_magpie: &str, new_magpie: &str) {
+        if depth > 4 { return; }
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if matches!(name_str.as_ref(), "AppData" | "node_modules" | ".git" | "cache" | LEGACY_ROOT_NAME | CURRENT_ROOT_NAME) {
+                continue;
+            }
+            if depth == 0 && !name_str.starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+            if is_reparse_or_symlink(&meta) {
+                if let Ok(raw) = fs::read_link(&path) {
+                    if let Some(next_target) = remap_legacy_plugin_target(&raw, legacy, target) {
+                        if next_target.exists() {
+                            unlink_entry(&path);
+                            let _ = create_dir_link(&next_target, &path);
+                        }
+                    }
+                }
+                continue;
+            }
+            if meta.is_file() && name_str == ".magpie-library" && meta.len() <= 64 * 1024 {
+                if let Ok(text) = fs::read_to_string(&path) {
+                    #[cfg(windows)]
+                    let changed = text.to_ascii_lowercase().contains(&old_magpie.to_ascii_lowercase());
+                    #[cfg(not(windows))]
+                    let changed = text.contains(old_magpie);
+                    if changed {
+                        let replaced = if cfg!(windows) {
+                            let lower = text.to_ascii_lowercase();
+                            let needle = old_magpie.to_ascii_lowercase();
+                            let mut out = String::with_capacity(text.len());
+                            let mut cursor = 0;
+                            while let Some(pos) = lower[cursor..].find(&needle) {
+                                let abs = cursor + pos;
+                                out.push_str(&text[cursor..abs]);
+                                out.push_str(new_magpie);
+                                cursor = abs + old_magpie.len();
+                            }
+                            out.push_str(&text[cursor..]);
+                            out
+                        } else {
+                            text.replace(old_magpie, new_magpie)
+                        };
+                        let _ = fs::write(&path, replaced);
+                    }
+                }
+                continue;
+            }
+            if meta.is_dir() {
+                walk(&path, depth + 1, legacy, target, old_magpie, new_magpie);
+            }
+        }
+    }
+    let old_magpie = legacy.join(".fishplugin-magpie").to_string_lossy().to_string();
+    let new_magpie = target.join(".atoll-plugin-magpie").to_string_lossy().to_string();
+    walk(home, 0, legacy, target, &old_magpie, &new_magpie);
+}
+
 /// 单层升级迁移：`%USERPROFILE%\.fish-dock` → `%USERPROFILE%\.atoll`。
-/// 整树盘点（拒符号链接）→ 逐文件复制并转换官方插件命名空间 → 逐文件 SHA-256 核对 →
-/// 清单完全对齐后自动静默清除旧目录；任一步失败立即删除半成品新目录并完整保留旧目录。
+/// 整树盘点（拒符号链接，保留 Magpie 资源库外部目录联接）→ 逐文件复制并转换官方插件命名空间 →
+/// 逐文件 SHA-256 核对 → 清单完全对齐后自动静默清除旧目录并重指向悬空 Agent 技能链接；
+/// 任一步失败立即安全删除半成品新目录并完整保留旧目录。
 pub fn migrate_legacy_root_if_needed(home: &Path, target: &Path) -> Result<MigrationOutcome, String> {
     if target.file_name().and_then(|n| n.to_str()) != Some(CURRENT_ROOT_NAME) {
         return Ok(MigrationOutcome { migrated: false, removed_legacy: false, verified_files: 0 });
@@ -117,7 +299,8 @@ pub fn migrate_legacy_root_if_needed(home: &Path, target: &Path) -> Result<Migra
     storage::safe(target)?;
 
     let mut source_files = BTreeMap::new();
-    collect_tree(&legacy, &legacy, &mut source_files)?;
+    let mut preserved_links = Vec::new();
+    collect_tree(&legacy, &legacy, &mut source_files, Some(&mut preserved_links))?;
 
     let mut expected: BTreeMap<String, (usize, String)> = BTreeMap::new();
     let copy_result: Result<(), String> = (|| {
@@ -137,8 +320,13 @@ pub fn migrate_legacy_root_if_needed(home: &Path, target: &Path) -> Result<Migra
             }
             expected.insert(mapped_rel, (len, digest));
         }
+        for (rel, link_target) in &preserved_links {
+            let (mapped_rel, _) = transform_migrated_entry(rel, Vec::new());
+            let dest = target.join(&mapped_rel);
+            create_dir_link(link_target, &dest)?;
+        }
         let mut actual_files = BTreeMap::new();
-        collect_tree(target, target, &mut actual_files)?;
+        collect_tree(target, target, &mut actual_files, None)?;
         if actual_files.len() != expected.len() {
             return Err("迁移后文件清单数量不一致".into());
         }
@@ -154,12 +342,13 @@ pub fn migrate_legacy_root_if_needed(home: &Path, target: &Path) -> Result<Migra
     })();
 
     if let Err(error) = copy_result {
-        let _ = fs::remove_dir_all(target);
+        let _ = remove_tree_safe(target);
         return Err(error);
     }
 
     // 确认导入全部核对无误后，自动静默清除旧数据目录；删除受系统锁占时不视为迁移失败。
-    let removed_legacy = fs::remove_dir_all(&legacy).is_ok() && !legacy.exists();
+    let removed_legacy = remove_tree_safe(&legacy).is_ok() && !legacy.exists();
+    repair_migrated_agent_links(home, &legacy, target);
     Ok(MigrationOutcome { migrated: true, removed_legacy, verified_files: expected.len() })
 }
 
@@ -350,5 +539,46 @@ mod tests {
         assert!(!outcome.migrated);
         assert!(legacy.join("old.txt").exists(), "目标已存在时不覆盖也不删除旧目录");
         fs::remove_dir_all(&base).unwrap();
+    }
+    #[test]
+    fn migration_preserves_magpie_library_link_and_repoints_agent_links() {
+        let base = std::env::temp_dir().join(format!("atoll-migrate-links-{}-{}", std::process::id(), crate::now_ms()));
+        let home = base.join("home");
+        let external_skill = base.join("external-ego-browser");
+        fs::create_dir_all(&external_skill).unwrap();
+        fs::write(external_skill.join("SKILL.md"), b"# ego-browser").unwrap();
+
+        let legacy = home.join(".fish-dock");
+        let target = home.join(".atoll");
+        let old_skills = legacy.join(".fishplugin-magpie/credentials/magpie-runtime/data/library/skills");
+        fs::create_dir_all(old_skills.join("tdd")).unwrap();
+        fs::write(old_skills.join("tdd/SKILL.md"), b"# tdd").unwrap();
+        create_dir_link(&external_skill, &old_skills.join("ego-browser")).unwrap();
+
+        let claude_skills = home.join(".claude/skills");
+        create_dir_link(&old_skills.join("tdd"), &claude_skills.join("tdd")).unwrap();
+        create_dir_link(&old_skills.join("ego-browser"), &claude_skills.join("ego-browser")).unwrap();
+
+        let gemini_tdd = home.join(".gemini/config/skills/tdd");
+        fs::create_dir_all(&gemini_tdd).unwrap();
+        fs::write(
+            gemini_tdd.join(".magpie-library"),
+            format!("copied from {} by magpie\nhash 123\n", old_skills.join("tdd").display()),
+        ).unwrap();
+
+        let outcome = migrate_legacy_root_if_needed(&home, &target).unwrap();
+        assert!(outcome.migrated);
+        assert!(outcome.removed_legacy);
+        assert!(!legacy.exists());
+
+        let new_skills = target.join(".atoll-plugin-magpie/credentials/magpie-runtime/data/library/skills");
+        assert_eq!(fs::read(new_skills.join("ego-browser/SKILL.md")).unwrap(), b"# ego-browser");
+        assert_eq!(fs::read(external_skill.join("SKILL.md")).unwrap(), b"# ego-browser");
+        assert_eq!(fs::read(claude_skills.join("tdd/SKILL.md")).unwrap(), b"# tdd");
+        assert_eq!(fs::read(claude_skills.join("ego-browser/SKILL.md")).unwrap(), b"# ego-browser");
+        let marker = fs::read_to_string(gemini_tdd.join(".magpie-library")).unwrap();
+        assert!(marker.contains(&new_skills.join("tdd").to_string_lossy().to_string()));
+        assert!(marker.contains("hash 123"));
+        let _ = remove_tree_safe(&base);
     }
 }

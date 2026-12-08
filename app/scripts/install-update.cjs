@@ -327,16 +327,41 @@ function update(stage, root, io = fs, options = {}) {
 /// 默认拒绝任何链接（含 Windows 的 junction）与非普通文件；
 /// 仅当 `skipPluginRuntimeSymlinks: true`（用于统一数据根，因为 Magpie 运行时会在
 /// `.fishplugin-<key>/credentials/` 下创建 Bun 缓存 junction 与外部技能链接）时，
-/// 对该路径下的符号链接按「不跟进目标、不读树外内容」安全跳过并记账，其余位置一律拒绝。
+/// 对该路径下的符号链接按「不跟进目标、不读树外内容」安全处理：
+///   - 若位于 Magpie 资源库（`.../magpie-runtime/data/library/...`）且提供 `preservedLinks`，
+///     记录原目标以便迁移后在 `.atoll` 内原样重建目录联接（如外部技能 `ego-browser`）；
+///   - 其余插件运行时缓存链接仅跳过记账，其余位置一律拒绝。
+function normalizeLinkTarget(raw) {
+  return String(raw || '').replace(/^\\\\\?\\/, '').replace(/[\\/]+$/, '');
+}
+function isPluginRuntimeRel(name) {
+  return /^\.(?:fishplugin|atoll-plugin)-[^/]+\/credentials\//.test(name);
+}
+function isMagpieLibraryRel(name) {
+  return /^\.fishplugin-magpie\/credentials\/magpie-runtime\/data\/library\//.test(name);
+}
 function inventoryTree(root, io = fs, options = {}) {
   const skipPluginRuntimeSymlinks = Boolean(options.skipPluginRuntimeSymlinks);
   const skippedLinks = Array.isArray(options.skippedLinks) ? options.skippedLinks : null;
+  const preservedLinks = Array.isArray(options.preservedLinks) ? options.preservedLinks : null;
+  const rootCanon = canonical(root);
   const rows = [];
   (function walk(dir) {
     for (const entry of io.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name), name = path.relative(root, full).split(path.sep).join('/');
       if (entry.isSymbolicLink()) {
-        if (skipPluginRuntimeSymlinks && /^\.fishplugin-[^/]+\/credentials\//.test(name)) {
+        if (skipPluginRuntimeSymlinks && isPluginRuntimeRel(name)) {
+          if (preservedLinks && isMagpieLibraryRel(name)) {
+            try {
+              const target = normalizeLinkTarget(io.readlinkSync(full));
+              const targetCanon = canonical(path.resolve(path.dirname(full), target));
+              const insideLegacy = targetCanon === rootCanon || targetCanon.startsWith(rootCanon + path.sep);
+              if (target && !insideLegacy) {
+                preservedLinks.push({ path: name, target });
+                continue;
+              }
+            } catch { /* 读取目标失败时回退跳过，不阻断迁移 */ }
+          }
           if (skippedLinks) skippedLinks.push(name);
           continue;
         }
@@ -516,9 +541,87 @@ function transformDataFile(relPath, sourceBytes) {
   }
   return { transformed: false };
 }
+/// 统一数据根迁完后，修复用户主目录下各 Agent 配置目录里指向旧 `.fish-dock\.fishplugin-<key>\`
+/// 的符号链接/junction（以及 Magpie 技能复制标记 `.magpie-library` 中的旧路径），
+/// 避免升级后 Claude Code / Codex / DSH / Antigravity 报悬空链接或「已有同名技能，与资源库中的不同」。
+/// 只动目标精确落在旧 `.fish-dock\.fishplugin-<key>\` 且新目标存在的链接与标记，绝不触碰其他文件或目录。
+function repairMigratedAgentLinks(homeDir, fromRoot, toRoot, io = fs, log = () => {}) {
+  const result = { repointedLinks: 0, updatedMarkers: 0 };
+  if (!homeDir || !io.existsSync(homeDir)) return result;
+  const prefixPairs = OFFICIAL_PLUGIN_KEYS.map(key => ({
+    oldDir: path.join(fromRoot, `.fishplugin-${key}`),
+    newDir: path.join(toRoot, `.atoll-plugin-${key}`),
+  }));
+  const magpieOldDir = path.join(fromRoot, '.fishplugin-magpie');
+  const magpieNewDir = path.join(toRoot, '.atoll-plugin-magpie');
+  const skipNames = new Set(['AppData', 'node_modules', '.git', 'cache', DATA_FROM, DATA_TO]);
+  const remapTarget = raw => {
+    const clean = normalizeLinkTarget(raw);
+    const cleanLower = process.platform === 'win32' ? clean.toLowerCase() : clean;
+    for (const { oldDir, newDir } of prefixPairs) {
+      const oldPrefix = oldDir + path.sep;
+      const oldCmp = process.platform === 'win32' ? oldPrefix.toLowerCase() : oldPrefix;
+      if (cleanLower.startsWith(oldCmp)) {
+        return newDir + path.sep + clean.slice(oldPrefix.length);
+      }
+      const oldExact = process.platform === 'win32' ? oldDir.toLowerCase() : oldDir;
+      if (cleanLower === oldExact) return newDir;
+    }
+    return null;
+  };
+  (function walk(dir, depth) {
+    if (depth > 4) return;
+    let entries;
+    try { entries = io.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (skipNames.has(entry.name)) continue;
+      if (depth === 0 && !entry.name.startsWith('.')) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        let rawTarget;
+        try { rawTarget = io.readlinkSync(full); } catch { continue; }
+        const nextTarget = remapTarget(rawTarget);
+        if (!nextTarget || !io.existsSync(nextTarget)) continue;
+        let linkType = process.platform === 'win32' ? 'junction' : 'dir';
+        try {
+          if (io.statSync(nextTarget).isFile()) linkType = 'file';
+        } catch {}
+        try {
+          try { io.unlinkSync(full); } catch { io.rmdirSync(full); }
+          io.symlinkSync(nextTarget, full, linkType);
+          result.repointedLinks++;
+        } catch (err) {
+          log(`修复旧技能链接失败（已跳过）：${full} -> ${err.message}`);
+        }
+        continue;
+      }
+      if (entry.isFile() && entry.name === '.magpie-library') {
+        try {
+          const meta = io.lstatSync(full);
+          if (meta.size > 64 * 1024) continue;
+          const text = io.readFileSync(full, 'utf8');
+          const escaped = magpieOldDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const pattern = new RegExp(escaped, process.platform === 'win32' ? 'gi' : 'g');
+          if (pattern.test(text)) {
+            io.writeFileSync(full, text.replace(pattern, magpieNewDir), 'utf8');
+            result.updatedMarkers++;
+          }
+        } catch {}
+        continue;
+      }
+      if (entry.isDirectory()) walk(full, depth + 1);
+    }
+  })(homeDir, 0);
+  if (result.repointedLinks || result.updatedMarkers) {
+    log(`已重指向 ${result.repointedLinks} 个旧 Agent 技能链接，更新 ${result.updatedMarkers} 个技能复制标记`);
+  }
+  return result;
+}
 /// 统一数据根单层迁移（%USERPROFILE%\.fish-dock → %USERPROFILE%\.atoll）：
-/// 整树盘点（拒符号链接）→ 逐文件复制/受管归属转换 → 逐文件 SHA-256 校验 → 整树清单一致 →
-/// 确认导入完全无误后自动静默清除旧 `.fish-dock`；任一步失败删除半成品 `.atoll`，旧目录毫发无损。
+/// 整树盘点（拒符号链接，插件运行时缓存跳过、Magpie 资源库外部目录联接原样保留）→
+/// 逐文件复制/受管归属转换 → 逐文件 SHA-256 校验 → 整树清单一致 →
+/// 确认导入完全无误后自动静默清除旧 `.fish-dock` 并修复各 Agent 指向旧路径的悬空技能链接；
+/// 任一步失败删除半成品 `.atoll`，旧目录毫发无损。
 function migrateDataRoot(from, to, io = fs, options = {}) {
   const report = typeof options.report === 'function' ? options.report : () => {};
   const log = options.log || (() => {});
@@ -533,9 +636,13 @@ function migrateDataRoot(from, to, io = fs, options = {}) {
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       const skippedLinks = [];
-      const before = inventoryTree(from, io, { skipPluginRuntimeSymlinks: true, skippedLinks });
+      const preservedLinks = [];
+      const before = inventoryTree(from, io, { skipPluginRuntimeSymlinks: true, skippedLinks, preservedLinks });
       if (skippedLinks.length) {
         log(`统一数据根迁移跳过 ${skippedLinks.length} 个插件运行时符号链接（不触碰链接目标）`);
+      }
+      if (preservedLinks.length) {
+        log(`统一数据根迁移将原样保留 ${preservedLinks.length} 个 Magpie 资源库外部目录联接`);
       }
       // 预检目标路径是否有重名碰撞（例如旧目录里同时混有 .fishplugin-feishu 与 .atoll-plugin-feishu）。
       const mapped = [];
@@ -576,18 +683,47 @@ function migrateDataRoot(from, to, io = fs, options = {}) {
             expected.push({ path: targetRel, bytes, sha256 });
           }
         }
+        let recreatedLinks = 0;
+        for (const link of preservedLinks) {
+          const targetRel = mapDataRelativePath(link.path);
+          const dstLink = path.join(to, ...targetRel.split('/'));
+          io.mkdirSync(path.dirname(dstLink), { recursive: true });
+          const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+          io.symlinkSync(link.target, dstLink, linkType);
+          const actualTarget = normalizeLinkTarget(io.readlinkSync(dstLink));
+          if (canonical(actualTarget) !== canonical(link.target)) {
+            throw Error('统一数据根资源库联接重建校验不一致：' + targetRel);
+          }
+          recreatedLinks++;
+        }
         expected.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-        if (!sameInventory(expected, inventoryTree(to, io))) throw Error('统一数据根迁移后的清单与预期不一致');
+        if (!sameInventory(expected, inventoryTree(to, io, { skipPluginRuntimeSymlinks: true }))) throw Error('统一数据根迁移后的清单与预期不一致');
+        if (recreatedLinks !== preservedLinks.length) throw Error('统一数据根资源库联接数量不一致');
       } catch (error) {
-        try { io.rmSync(to, { recursive: true, force: true }); } catch { /* 旧目录完好，半成品残骸留待下次重试 */ }
+        try { removeTreeSafe(to, io); } catch { /* 旧目录完好，半成品残骸留待下次重试 */ }
         throw error;
       }
       let removed = false;
       try { removeTreeSafe(from, io); removed = !io.existsSync(from); }
       catch (error) { log('旧统一数据根删除失败（数据已迁到新目录并核对过，可稍后手动删除）：' + error.message); }
       if (!removed) log('旧统一数据根仍在（可能有文件被占用）：' + from);
+      const repair = options.repairAgentLinks === false
+        ? { repointedLinks: 0, updatedMarkers: 0 }
+        : repairMigratedAgentLinks(path.dirname(from), from, to, io, log);
       report(SAY.migratedData(before.length, ((Date.now() - start) / 1000).toFixed(1)));
-      return { migrated: true, removed, reason: removed ? 'removed' : 'delete-failed', files: before.length, rewritten, from, to, attempts: attempt };
+      return {
+        migrated: true,
+        removed,
+        reason: removed ? 'removed' : 'delete-failed',
+        files: before.length,
+        rewritten,
+        preservedLinks: preservedLinks.length,
+        repointedLinks: repair.repointedLinks,
+        updatedMarkers: repair.updatedMarkers,
+        from,
+        to,
+        attempts: attempt,
+      };
     } catch (error) {
       last = error;
       log(`统一数据根迁移第 ${attempt}/${attempts} 次未成功：${error.message}`);
@@ -631,7 +767,7 @@ function cleanupLegacyInstallDir(legacyDir, io = fs, log = () => {}) {
   return { cleaned, removedDir };
 }
 module.exports = {
-  update, recover, migrateHome, migrateDataRoot, cleanupLegacyInstallDir, homePaths, dataRootPaths, inventoryTree, mapDataRelativePath,
+  update, recover, migrateHome, migrateDataRoot, repairMigratedAgentLinks, cleanupLegacyInstallDir, homePaths, dataRootPaths, inventoryTree, mapDataRelativePath,
   HOME_FROM, HOME_TO, DATA_FROM, DATA_TO, HOME_OVERRIDES, DATA_OVERRIDES, OFFICIAL_PLUGIN_KEYS,
   MIGRATE_FLAG, MIGRATE_SKIP, MIGRATE_ATTEMPTS, FAILED,
 };

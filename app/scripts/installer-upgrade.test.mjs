@@ -636,3 +636,85 @@ test('3.0.0 Setup 覆盖 2.x：旧 resources/webview2 文件被占用时更新�
     assert.equal(fs.existsSync(path.join(f.installRoot, '.atoll-install-transaction')), false)
   } finally { fs.rmSync(f.base, { recursive: true, force: true }) }
 })
+
+test('3.0.0 统一数据根迁移：保留 Magpie 资源库外部技能联接并自动重指向 Agent 悬空技能与复制标记', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'atoll-magpie-links-'))
+  try {
+    const home = path.join(base, 'home')
+    const externalSkill = path.join(base, 'external-ego-browser')
+    const externalCache = path.join(base, 'external-bun-cache')
+    const externalOwnSkill = path.join(base, 'user-own-skill')
+    seed(externalSkill, { 'SKILL.md': '# ego-browser\nexternal skill' })
+    seed(externalCache, { 'pkg.bin': 'cache-data' })
+    seed(externalOwnSkill, { 'SKILL.md': '# user-own\nuntouched' })
+
+    const legacy = path.join(home, '.fish-dock')
+    const next = path.join(home, '.atoll')
+    const oldLibSkills = path.join(legacy, '.fishplugin-magpie', 'credentials', 'magpie-runtime', 'data', 'library', 'skills')
+    const oldCacheDir = path.join(legacy, '.fishplugin-magpie', 'credentials', 'magpie-runtime', 'data', 'cache')
+    seed(legacy, {
+      'host/config/settings.json': '{"theme":"glass"}',
+      '.fishplugin-magpie/storage.json': JSON.stringify({
+        pluginId: 'fish.magpie',
+        directory: '.fishplugin-magpie',
+        pluginVersion: '2.5.4',
+        dataSchema: 1,
+      }),
+      '.fishplugin-magpie/credentials/magpie-runtime/data/library/skills/tdd/SKILL.md': '# tdd',
+    })
+    fs.mkdirSync(oldLibSkills, { recursive: true })
+    fs.mkdirSync(oldCacheDir, { recursive: true })
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir'
+    // 外部技能目录联接：必须无损保留
+    fs.symlinkSync(externalSkill, path.join(oldLibSkills, 'ego-browser'), linkType)
+    // 运行时缓存目录联接：安全跳过且绝不破坏外部缓存
+    fs.symlinkSync(externalCache, path.join(oldCacheDir, 'bun-link'), linkType)
+
+    // 模拟各 Agent 指向旧 .fish-dock 的技能联接 + .magpie-library 复制标记 + 用户自有链接
+    const claudeSkills = path.join(home, '.claude', 'skills')
+    const dshSkills = path.join(home, '.dsh', 'skills')
+    const geminiSkill = path.join(home, '.gemini', 'config', 'skills', 'tdd')
+    fs.mkdirSync(claudeSkills, { recursive: true })
+    fs.mkdirSync(dshSkills, { recursive: true })
+    fs.symlinkSync(path.join(oldLibSkills, 'tdd'), path.join(claudeSkills, 'tdd'), linkType)
+    fs.symlinkSync(path.join(oldLibSkills, 'ego-browser'), path.join(claudeSkills, 'ego-browser'), linkType)
+    fs.symlinkSync(externalOwnSkill, path.join(claudeSkills, 'my-own'), linkType)
+    fs.symlinkSync(path.join(oldLibSkills, 'tdd'), path.join(dshSkills, 'tdd'), linkType)
+    seed(geminiSkill, {
+      'SKILL.md': '# tdd',
+      '.magpie-library': `copied from ${path.join(oldLibSkills, 'tdd')} by magpie, and copied again when it changes\nhash abcdef\n`,
+    })
+
+    const result = updater.migrateDataRoot(legacy, next)
+    assert.equal(result.migrated, true)
+    assert.equal(result.removed, true)
+    assert.equal(result.preservedLinks, 1)
+    assert.equal(result.repointedLinks, 3)
+    assert.equal(result.updatedMarkers, 1)
+    assert.equal(fs.existsSync(legacy), false)
+
+    // 1. Magpie 资源库里的外部技能联接原样恢复，外部目录毫发无损
+    const newEgoLink = path.join(next, '.atoll-plugin-magpie', 'credentials', 'magpie-runtime', 'data', 'library', 'skills', 'ego-browser')
+    assert.equal(fs.lstatSync(newEgoLink).isSymbolicLink(), true)
+    assert.equal(fs.readFileSync(path.join(newEgoLink, 'SKILL.md'), 'utf8'), '# ego-browser\nexternal skill')
+    assert.equal(fs.readFileSync(path.join(externalSkill, 'SKILL.md'), 'utf8'), '# ego-browser\nexternal skill')
+    // 2. 运行时缓存联接未复制进新目录，但外部缓存目录毫发无损
+    assert.equal(fs.existsSync(path.join(next, '.atoll-plugin-magpie', 'credentials', 'magpie-runtime', 'data', 'cache', 'bun-link')), false)
+    assert.equal(fs.readFileSync(path.join(externalCache, 'pkg.bin'), 'utf8'), 'cache-data')
+    // 3. Agent 技能联接全部改指向新 .atoll 路径并可读
+    const newLibSkills = path.join(next, '.atoll-plugin-magpie', 'credentials', 'magpie-runtime', 'data', 'library', 'skills')
+    const norm = p => p.replace(/^\\\\\?\\/, '').replace(/[\\/]+$/, '').toLowerCase()
+    assert.equal(norm(fs.readlinkSync(path.join(claudeSkills, 'tdd'))), norm(path.join(newLibSkills, 'tdd')))
+    assert.equal(norm(fs.readlinkSync(path.join(claudeSkills, 'ego-browser'))), norm(path.join(newLibSkills, 'ego-browser')))
+    assert.equal(norm(fs.readlinkSync(path.join(dshSkills, 'tdd'))), norm(path.join(newLibSkills, 'tdd')))
+    assert.equal(fs.readFileSync(path.join(claudeSkills, 'ego-browser', 'SKILL.md'), 'utf8'), '# ego-browser\nexternal skill')
+    // 4. 用户指向外部目录的自有链接绝不被误改
+    assert.equal(norm(fs.readlinkSync(path.join(claudeSkills, 'my-own'))), norm(externalOwnSkill))
+    // 5. .magpie-library 标记里的旧路径更新为新 .atoll 路径，且 hash 行保留
+    const markerText = fs.readFileSync(path.join(geminiSkill, '.magpie-library'), 'utf8')
+    assert.ok(markerText.includes(path.join(newLibSkills, 'tdd')))
+    assert.ok(markerText.includes('hash abcdef'))
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
