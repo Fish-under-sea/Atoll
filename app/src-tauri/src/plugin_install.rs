@@ -117,8 +117,25 @@ impl std::fmt::Display for VerifyFail { fn fmt(&self,f:&mut std::fmt::Formatter<
 impl Manager<'_> {
     fn registry(&self) -> Result<Registry,String> {
         let Some(bytes) = self.context.host.read("config","installed-plugins.json")? else { return Ok(Registry { schema:1,entries:BTreeMap::new() }); };
-        let registry: Registry = serde_json::from_slice(&bytes).map_err(|_| "插件安装注册表损坏")?;
+        let mut registry: Registry = serde_json::from_slice(&bytes).map_err(|_| "插件安装注册表损坏")?;
         if registry.schema != 1 || registry.entries.len() > 100 { return Err("插件安装注册表版本或数量无效".into()); }
+        // 3.0.0 单层迁移：2.x 留下的旧官方插件登记（fish.feishu / fish.clash / fish.magpie）
+        // 使用旧协议与旧命名空间，已由 3.0.0 的 atoll.* 替代。首次读取时自动清理这些失效登记
+        // 及对应的旧包副本（绝不动用户数据目录 .atoll-plugin-*），防止整张插件页与 Star 验证卡被阻断。
+        let retired_legacy: Vec<String> = registry.entries.iter()
+            .filter(|(id, row)| row.official && matches!(id.as_str(), "fish.feishu" | "fish.clash" | "fish.magpie"))
+            .map(|(id, _)| id.clone())
+            .collect();
+        if !retired_legacy.is_empty() {
+            for id in &retired_legacy {
+                registry.entries.remove(id);
+                let legacy_pkg = self.context.host.path().join("packages").join(id);
+                if legacy_pkg.is_dir() {
+                    let _ = std::fs::remove_dir_all(&legacy_pkg);
+                }
+            }
+            let _ = self.save(&registry);
+        }
         for (id,row) in &registry.entries {
             row.manifest.validate(&self.context.root,source(row),&platform())?;
             if id != &row.manifest.id || row.digest.len() != 64 || !row.digest.bytes().all(|b| b.is_ascii_hexdigit()) { return Err("插件注册归属或摘要无效".into()); }
@@ -1821,5 +1838,36 @@ mod tests {
     fn a_corrupt_registry_header_still_fails() {
         let bytes = serde_json::to_vec(&serde_json::json!({"schema":1,"entries":{},"somethingElse":true})).unwrap();
         assert!(serde_json::from_slice::<Registry>(&bytes).is_err(), "注册表顶层含未知字段必须报错");
+    }
+
+    // 3.0.0 升级单层兼容：2.x 留下的 fish.clash / fish.magpie 旧官方条目读取时自动清除，
+    // 绝不把整个插件页和 GitHub Star 验证卡拖死，也不动已迁入 .atoll-plugin-* 的用户数据。
+    #[test]
+    fn legacy_2x_official_entries_are_retired_without_blocking_plugin_view() {
+        let root = std::env::temp_dir().join(format!("atoll-retire-2x-{}-{}", std::process::id(), crate::now_ms()));
+        let context = Context::open(root.clone(), "3.0.0").unwrap();
+        let legacy_clash = serde_json::json!({
+            "manifest": {
+                "schema": 1, "id": "fish.clash", "name": "Clash 代理", "version": "2.5.3", "hostApi": 1,
+                "platforms": [platform()],
+                "storage": {"directory": ".fishplugin-clash", "dataSchema": 1},
+                "backend": {"runtime": "node", "entry": "backend.mjs"},
+                "files": {"backend.mjs": "0".repeat(64)}
+            },
+            "digest": "0".repeat(64), "official": true, "enabled": true
+        });
+        context.host.write("config", "installed-plugins.json", &serde_json::to_vec(&serde_json::json!({"schema":1,"entries":{"fish.clash":legacy_clash}})).unwrap()).unwrap();
+        let legacy_pkg = context.host.path().join("packages/fish.clash/2.5.3/deadbeef");
+        std::fs::create_dir_all(&legacy_pkg).unwrap();
+        let user_data = root.join(".atoll-plugin-clash/config/profiles.yaml");
+        std::fs::create_dir_all(user_data.parent().unwrap()).unwrap();
+        std::fs::write(&user_data, "keep-me").unwrap();
+
+        let manager = Manager { context: &context };
+        let list = manager.list().expect("2.x 旧官方插件条目不得阻断 3.0.0 插件列表加载");
+        assert!(list.is_empty(), "2.x 旧官方条目应自动清除等待用户安装 3.0.0");
+        assert!(!context.host.path().join("packages/fish.clash").exists(), "旧 2.x 插件二进制包应顺手清理");
+        assert_eq!(std::fs::read_to_string(&user_data).unwrap(), "keep-me", "用户插件数据必须毫发无损");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

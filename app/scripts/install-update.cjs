@@ -498,6 +498,22 @@ function transformDataFile(relPath, sourceBytes) {
     if (JSON.stringify(converted) === JSON.stringify(parsed)) return { transformed: false };
     return { transformed: true, bytes: Buffer.from(JSON.stringify(converted, null, 2) + '\n', 'utf8') };
   }
+  if (relPath === 'host/config/installed-plugins.json') {
+    let parsed;
+    try { parsed = JSON.parse(sourceBytes.toString('utf8')); } catch { return { transformed: false }; }
+    if (!parsed || typeof parsed !== 'object' || !parsed.entries || typeof parsed.entries !== 'object') return { transformed: false };
+    let changed = false;
+    const entries = { ...parsed.entries };
+    for (const key of OFFICIAL_PLUGIN_KEYS) {
+      const legacyId = `fish.${key}`;
+      if (entries[legacyId]?.official === true) {
+        delete entries[legacyId];
+        changed = true;
+      }
+    }
+    if (!changed) return { transformed: false };
+    return { transformed: true, bytes: Buffer.from(JSON.stringify({ ...parsed, entries }, null, 2) + '\n', 'utf8') };
+  }
   return { transformed: false };
 }
 /// 统一数据根单层迁移（%USERPROFILE%\.fish-dock → %USERPROFILE%\.atoll）：
@@ -539,7 +555,7 @@ function migrateDataRoot(from, to, io = fs, options = {}) {
           const srcFile = path.join(from, ...f.path.split('/'));
           const dstFile = path.join(to, ...targetRel.split('/'));
           io.mkdirSync(path.dirname(dstFile), { recursive: true });
-          const needsTransformCheck = /^\.fishplugin-[^/]+\/storage\.json$/.test(f.path) || f.path === 'host/config/plugins.json';
+          const needsTransformCheck = /^\.fishplugin-[^/]+\/storage\.json$/.test(f.path) || f.path === 'host/config/plugins.json' || f.path === 'host/config/installed-plugins.json';
           let converted = { transformed: false };
           if (needsTransformCheck) {
             const raw = io.readFileSync(srcFile);
