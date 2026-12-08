@@ -347,10 +347,13 @@ test('#27 新名字档：2.0.0 起卸载键、主程序、Run 值、登录开关
   // com.fish.dshfish 的 WebView2 用户数据目录不再被使用——那只是浏览器缓存/存储，
   // 换成新目录后首次启动自己重建；插件身份与令牌在我们自己的数据根里，不受影响。
   assert.equal(config.identifier, 'com.fish.dock', '应用标识随名字层一起换（旧标识的 WebView2 缓存作废，数据根不受影响）')
-  // 图标：新名进安装包与 bundle，旧名保留一版别名（文件还在）。
+  // 图标：正式品牌名进安装包与 bundle，旧名别名已清理。
   assert.ok(config.bundle.icon.includes('icons/FISH-Dock-Windows.ico'), config.bundle.icon.join(','))
+  for (const current of ['src-tauri/icons/FISH-Dock-Windows.ico', 'src-tauri/icons/fish-dock.png']) {
+    assert.ok(existsSync(new URL(`../${current}`, import.meta.url)), `正式品牌图标应存在：${current}`)
+  }
   for (const alias of ['src-tauri/icons/DSH-FISH-Windows.ico', 'src-tauri/icons/dsh-fish.png']) {
-    assert.ok(existsSync(new URL(`../${alias}`, import.meta.url)), `旧图标别名要留一版：${alias}`)
+    assert.ok(!existsSync(new URL(`../${alias}`, import.meta.url)), `旧图标别名应已清理：${alias}`)
   }
   const runtime = readFileSync(new URL('../src-tauri/src/runtime.rs', import.meta.url), 'utf8')
   // 盯的是「宿主还读不读这个环境变量」，不是文件里能不能出现这五个字：

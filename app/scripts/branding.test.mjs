@@ -14,9 +14,15 @@ test('应用元数据、通知与用户品牌一致，内部身份保持兼容',
   assert.equal(config.productName, 'FISH Dock')
   assert.equal(config.identifier, 'com.fish.dock')
   assert.deepEqual(config.bundle.icon, ['icons/FISH-Dock-Windows.ico', 'icons/fish-dock.png'])
-  // 旧图标名保留一版别名（#27 P1）：两个文件都还在，字节一致。
-  for (const alias of ['src-tauri/icons/DSH-FISH-Windows.ico', 'src-tauri/icons/dsh-fish.png']) {
-    assert.ok(fs.existsSync(new URL(alias, root)), `旧图标别名要留一版：${alias}`)
+  // 旧图标名别名与早期占位图标已清理，仅保留正式品牌图标。
+  for (const retired of [
+    'src-tauri/icons/DSH-FISH-Windows.ico',
+    'src-tauri/icons/dsh-fish.png',
+    'src-tauri/icons/icon.ico',
+    'src-tauri/icons/icon.png',
+    'src-tauri/icons/tray',
+  ]) {
+    assert.ok(!fs.existsSync(new URL(retired, root)), `已退役图标不应再残留：${retired}`)
   }
   const notify = read('src-tauri/src/notify.rs')
   assert.ok(notify.includes(`pub const APP_ID: &str = "${config.identifier}";`))
@@ -45,12 +51,14 @@ test('托盘、通知和 README 使用用户原图，不再引用自绘素材', 
     assert.match(product, new RegExp(`src="assets/readme/hero-${lang}-light[^" ]*\\.png"`))
     assert.ok(!product.includes('art/fish-dock-master.png'))
   }
-  assert.match(read('../assets/readme/hero.html'), /id="portrait" src="DSH-FISH\.png"/)
-  assert.equal(createHash('sha256').update(fs.readFileSync(new URL('../assets/readme/DSH-FISH.png', root))).digest('hex'), 'cbef6d848787c339e8379d8f70155deae680b575881b8609373bfcb80d7f7650')
+  assert.match(read('../assets/readme/hero.html'), /id="portrait" src="fish-dock-portrait\.png"/)
+  assert.equal(createHash('sha256').update(fs.readFileSync(new URL('../assets/readme/fish-dock-portrait.png', root))).digest('hex'), 'cbef6d848787c339e8379d8f70155deae680b575881b8609373bfcb80d7f7650')
+  assert.ok(!fs.existsSync(new URL('../assets/readme/DSH-model-broker.png', root)), '主仓不应残留插件仓吉祥物')
+  assert.ok(!fs.existsSync(new URL('../assets/readme/DSH-FISH.png', root)), '主仓吉祥物旧命名应已迁移为 fish-dock-portrait.png')
 })
 
 test('用户原始 ICO 与 PNG 保持不变，托盘直接复用 ICO 内的原图', () => {
-  const ico = fs.readFileSync(new URL('src-tauri/icons/DSH-FISH-Windows.ico', root))
+  const ico = fs.readFileSync(new URL('src-tauri/icons/FISH-Dock-Windows.ico', root))
   assert.equal(ico.readUInt16LE(2), 1)
   const sizes = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => {
     const at = 6 + i * 16
@@ -61,7 +69,7 @@ test('用户原始 ICO 与 PNG 保持不变，托盘直接复用 ICO 内的原�
     return width
   })
   assert.deepEqual(sizes.sort((a, b) => a - b), [16, 20, 24, 32, 40, 48, 64, 96, 128, 256])
-  const png = fs.readFileSync(new URL('src-tauri/icons/dsh-fish.png', root))
+  const png = fs.readFileSync(new URL('src-tauri/icons/fish-dock.png', root))
   assert.equal(createHash('sha256').update(ico).digest('hex'), '5130fe9d4e381de4692446aa08729ad2de59cca443f7d40367fbcdff41fbfed0')
   assert.equal(createHash('sha256').update(png).digest('hex'), '5688f69de350b8c75e0832e7b5928c680a1b7faa14ecd0259306afbd5c4178b9')
   const entry = 6 + sizes.indexOf(256) * 16

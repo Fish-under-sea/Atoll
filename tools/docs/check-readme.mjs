@@ -35,8 +35,8 @@ for(const file of files){
     }
   }
 }
-assert.equal(hash('app/src-tauri/icons/DSH-FISH-Windows.ico'),'5130fe9d4e381de4692446aa08729ad2de59cca443f7d40367fbc dff41fbfed0'.replace(' ',''))
-assert.equal(hash('app/src-tauri/icons/dsh-fish.png'),'5688f69de350b8c75e0832e7b5928c680a1b7faa14ecd0259306afbd5c4178b9')
+assert.equal(hash('app/src-tauri/icons/FISH-Dock-Windows.ico'),'5130fe9d4e381de4692446aa08729ad2de59cca443f7d40367fbc dff41fbfed0'.replace(' ',''))
+assert.equal(hash('app/src-tauri/icons/fish-dock.png'),'5688f69de350b8c75e0832e7b5928c680a1b7faa14ecd0259306afbd5c4178b9')
 for(const file of ['sdk/node/plugin.mjs','sdk/browser/bridge.js','licenses/Our-Free-Model.txt','app/src-tauri/src/plugin_install.rs','app/src-tauri/src/model_focus.rs'])assert.ok(fs.existsSync(path.join(root,file)),`缺少宿主源码 ${file}`)
 assert.ok(!fs.existsSync(path.join(root,'dsh-our-free-model')),'主仓不再包含废弃 OFM 服务树')
 console.log(JSON.stringify({documents:files.length,version,independentPlugins:true,localReferences:true,anchors:true,originalIcon:true,fullSource:true}))
