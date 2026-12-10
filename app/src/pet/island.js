@@ -4172,16 +4172,22 @@
     const { dl, mode, g } = dockLookInfo()
     const light = mode === 'light'
     const glassOn = mode === 'glass'
+    const surfOp = Number(g.surfaceOp ?? 32)
+    const cardOp = Number(g.cardOp ?? surfOp)
+    const isClearGlass = glassOn && (g.preset === 'clear' || Math.min(surfOp, cardOp) <= 15)
     const rootEl = document.documentElement
     const root = rootEl.style
     body.classList.toggle('dock-light', light)
     body.classList.toggle('dock-glass', glassOn)
+    body.classList.toggle('dock-clear', isClearGlass)
     body.classList.toggle('tb-light', light || (isLight() && view !== 'settings'))
     body.dataset.dockMode = mode
     body.dataset.dockGlass = glassOn ? '1' : '0'
+    body.dataset.dockClear = isClearGlass ? '1' : '0'
     if (rootEl.dataset) {
       rootEl.dataset.dockMode = mode
       rootEl.dataset.dockGlass = glassOn ? '1' : '0'
+      rootEl.dataset.dockClear = isClearGlass ? '1' : '0'
     }
     const sysAccent = (look.mode === 'light' ? look.accent?.dark : look.accent?.light) || ''
     const glassTinted = dl.accentMode === 'system' || /^#[0-9a-f]{6}$/i.test(dl.accent || '')
@@ -4195,41 +4201,47 @@
     root.setProperty('--dock-glass-tint-overlay', glassTinted ? '12%' : '0%')
     root.setProperty('--dock-glass-tint-rim', glassTinted ? '26%' : '0%')
     const settingsEl = document.getElementById('island-settings')
-    if (dl.headingColor && /^#[0-9a-f]{6}$/i.test(dl.headingColor)) {
-      root.setProperty('--dock-heading', dl.headingColor)
-      settingsEl?.style.setProperty('--dock-heading', dl.headingColor)
+    const optHead = isClearGlass ? '#ffffff' : ''
+    const optText = isClearGlass ? '#f8fafc' : ''
+    const optMuted = isClearGlass ? '#cbd5e1' : ''
+    const effHeading = (dl.headingColor && /^#[0-9a-f]{6}$/i.test(dl.headingColor)) ? dl.headingColor : optHead
+    const effText = (dl.textColor && /^#[0-9a-f]{6}$/i.test(dl.textColor)) ? dl.textColor : optText
+    const effMuted = (dl.mutedColor && /^#[0-9a-f]{6}$/i.test(dl.mutedColor)) ? dl.mutedColor : optMuted
+    if (effHeading) {
+      root.setProperty('--dock-heading', effHeading)
+      settingsEl?.style.setProperty('--dock-heading', effHeading)
     } else {
       root.removeProperty('--dock-heading')
       settingsEl?.style.removeProperty('--dock-heading')
     }
-    if (dl.textColor && /^#[0-9a-f]{6}$/i.test(dl.textColor)) {
-      root.setProperty('--dock-fg', dl.textColor)
-      settingsEl?.style.setProperty('--dock-fg', dl.textColor)
-      settingsEl?.style.setProperty('--fg', dl.textColor)
+    if (effText) {
+      root.setProperty('--dock-fg', effText)
+      settingsEl?.style.setProperty('--dock-fg', effText)
+      settingsEl?.style.setProperty('--fg', effText)
     } else {
       root.removeProperty('--dock-fg')
       settingsEl?.style.removeProperty('--dock-fg')
       settingsEl?.style.removeProperty('--fg')
     }
-    if (dl.mutedColor && /^#[0-9a-f]{6}$/i.test(dl.mutedColor)) {
-      root.setProperty('--dock-muted', dl.mutedColor)
-      settingsEl?.style.setProperty('--dock-muted', dl.mutedColor)
-      settingsEl?.style.setProperty('--g4', dl.mutedColor)
-      settingsEl?.style.setProperty('--g5', dl.mutedColor)
+    if (effMuted) {
+      root.setProperty('--dock-muted', effMuted)
+      settingsEl?.style.setProperty('--dock-muted', effMuted)
+      settingsEl?.style.setProperty('--g4', effMuted)
+      settingsEl?.style.setProperty('--g5', effMuted)
     } else {
       root.removeProperty('--dock-muted')
       settingsEl?.style.removeProperty('--dock-muted')
       settingsEl?.style.removeProperty('--g4')
       settingsEl?.style.removeProperty('--g5')
     }
-    root.setProperty('--dock-glass-surface-op', String((g.surfaceOp ?? 38) / 100))
+    root.setProperty('--dock-glass-surface-op', String(surfOp / 100))
     root.setProperty('--dock-glass-surface-blur', `${g.surfaceBlur ?? 18}px`)
-    root.setProperty('--dock-glass-card-op', String((g.cardOp ?? 22) / 100))
-    root.setProperty('--dock-glass-card-blur', `${g.cardBlur ?? 12}px`)
-    root.setProperty('--dock-glass-overlay-op', String((g.overlayOp ?? 45) / 100))
-    root.setProperty('--dock-glass-overlay-blur', `${g.overlayBlur ?? 16}px`)
-    root.setProperty('--dock-glass-control-op', String((g.controlOp ?? 28) / 100))
-    root.setProperty('--dock-glass-control-blur', `${g.controlBlur ?? 8}px`)
+    root.setProperty('--dock-glass-card-op', String(cardOp / 100))
+    root.setProperty('--dock-glass-card-blur', `${g.cardBlur ?? (g.surfaceBlur ?? 18)}px`)
+    root.setProperty('--dock-glass-overlay-op', String((g.overlayOp ?? 84) / 100))
+    root.setProperty('--dock-glass-overlay-blur', `${g.overlayBlur ?? 22}px`)
+    root.setProperty('--dock-glass-control-op', String((g.controlOp ?? 26) / 100))
+    root.setProperty('--dock-glass-control-blur', `${g.controlBlur ?? 10}px`)
     const paperUrl = now.dockPaperUrl || ''
     body.classList.toggle('dock-has-paper', !!paperUrl)
     if (paperUrl) {

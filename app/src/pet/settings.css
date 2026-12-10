@@ -4411,6 +4411,25 @@
   margin-top: 2px;
 }
 
+#island-settings .glass-custom-toggle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.tb-light #island-settings .glass-custom-toggle-bar {
+  border-top-color: rgba(0, 0, 0, 0.07);
+}
+
+#island-settings .glass-zones-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 #island-settings .glass-reg {
   display: flex;
   flex-direction: column;
@@ -4419,7 +4438,26 @@
   border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
 
-.tb-light #island-settings .glass-reg {
+.tb-light #island-settings .glass-custom-toggle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.tb-light #island-settings .glass-custom-toggle-bar {
+  border-top-color: rgba(0, 0, 0, 0.07);
+}
+
+#island-settings .glass-zones-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#island-settings .glass-reg {
   border-top-color: rgba(0, 0, 0, 0.07);
 }
 
@@ -5446,6 +5484,17 @@ body.dock-glass #island-settings .extension-service-shell,
 body.dock-glass #island-settings iframe {
   background: transparent;
   color-scheme: dark;
+}
+
+/* 全透+微模糊模式下，赋予底板文字微投影保障桌面/壁纸任意底色上的出厂可读性 */
+body.dock-clear #island-settings {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+body.dock-clear #island-settings input,
+body.dock-clear #island-settings textarea,
+body.dock-clear #island-settings .mono {
+  text-shadow: none;
 }
 
 /* 液态玻璃快捷开关「已启用」态：深邃星云透底 + 动态流光 RGB 描边 + 星芒闪烁特效，彻底解决透底黑字看不清的问题 */

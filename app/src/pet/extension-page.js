@@ -79,16 +79,17 @@
         const value = style?.getPropertyValue(source).trim()
         if (value) colors[`--dock-${name}`] = value
       }
+      if (appearance?.typography?.headingColor) colors['--dock-heading'] = appearance.typography.headingColor
       if (appearance?.typography?.textColor) colors['--dock-text'] = appearance.typography.textColor
       if (appearance?.typography?.mutedColor) colors['--dock-muted'] = appearance.typography.mutedColor
       const accent = appearance?.accent || rootStyle?.getPropertyValue('--dock-accent').trim() || (light ? '#005fb8' : '#5e9bff')
       colors['--dock-accent'] = accent
       const g = appearance?.glass
       if (g?.enabled) {
-        colors['--dock-glass-surface'] = `rgba(24, 26, 36, ${((g.surfaceOp ?? 38) / 100).toFixed(2)})`
-        colors['--dock-glass-card'] = `rgba(28, 30, 42, ${((g.cardOp ?? 22) / 100).toFixed(2)})`
-        colors['--dock-glass-overlay'] = `rgba(24, 26, 36, ${((g.overlayOp ?? 45) / 100).toFixed(2)})`
-        colors['--dock-glass-control'] = `rgba(42, 46, 62, ${((g.controlOp ?? 28) / 100).toFixed(2)})`
+        colors['--dock-glass-surface'] = `rgba(24, 26, 36, ${((g.surfaceOp ?? 32) / 100).toFixed(2)})`
+        colors['--dock-glass-card'] = `rgba(28, 30, 42, ${((g.cardOp ?? g.surfaceOp ?? 32) / 100).toFixed(2)})`
+        colors['--dock-glass-overlay'] = `rgba(24, 26, 36, ${((g.overlayOp ?? 84) / 100).toFixed(2)})`
+        colors['--dock-glass-control'] = `rgba(42, 46, 62, ${((g.controlOp ?? 26) / 100).toFixed(2)})`
         colors['--dock-glass-border'] = 'rgba(255, 255, 255, 0.16)'
       }
       record.frame.contentWindow.postMessage({

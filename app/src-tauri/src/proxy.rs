@@ -327,6 +327,113 @@ impl Way {
     pub fn agent(&self, timeout: Duration) -> Option<ureq::Agent> {
         self.agent_with(timeout, |c| c)
     }
+
+    /// 轻量化端点探测 Agent：整单探测严格受 `probe_timeout` 限制，防止探测拖慢开下载。
+    pub fn probe_agent_with(&self, probe_timeout: Duration, tweak: impl FnOnce(ConfigBuilder<AgentScope>) -> ConfigBuilder<AgentScope>) -> Option<ureq::Agent> {
+        self.agent_with(probe_timeout, tweak)
+    }
+
+    /// 流式大包下载专用 Agent：连接、响应头各受既定超时约束，整包只设高上限 `max_total`，
+    /// 正文阶段通过 `StallConnector` 将单次 socket 读空闲上限钳制在 `stall_timeout`——
+    /// 只要对方仍在持续回字节就绝不累计计时，慢速稳态传输不会在中途被砍断；彻底静默停滞
+    /// 超过 `stall_timeout` 则快速报错并切换下一个权重源。
+    pub fn stream_agent_with(
+        &self,
+        stall_timeout: Duration,
+        max_total: Option<Duration>,
+        tweak: impl FnOnce(ConfigBuilder<AgentScope>) -> ConfigBuilder<AgentScope>,
+    ) -> Option<ureq::Agent> {
+        use ureq::unversioned::resolver::DefaultResolver;
+        use ureq::unversioned::transport::DefaultConnector;
+        let connect = connect_timeout();
+        let head = head_timeout();
+        let config = ureq::Agent::config_builder()
+            .timeout_global(max_total)
+            .timeout_connect(Some(connect))
+            .timeout_recv_response(Some(head))
+            .timeout_recv_body(None);
+        Some(match self {
+            Way::Through(p) => {
+                let cfg = tweak(config.proxy(Some(ureq::Proxy::new(p).ok()?))).build();
+                ureq::Agent::with_parts(cfg, StallConnector::new(DefaultConnector::new(), stall_timeout), DefaultResolver::default())
+            }
+            Way::Manual(p) => crate::mail::proxy::through_with_stall(p, connect, stall_timeout, tweak(config)),
+            Way::Straight => {
+                let cfg = tweak(config.proxy(None)).build();
+                ureq::Agent::with_parts(cfg, StallConnector::new(DefaultConnector::new(), stall_timeout), DefaultResolver::default())
+            }
+            Way::Default => {
+                let cfg = tweak(config).build();
+                ureq::Agent::with_parts(cfg, StallConnector::new(DefaultConnector::new(), stall_timeout), DefaultResolver::default())
+            }
+        })
+    }
+}
+
+/// 将单次 `await_input(RecvBody)` 的读等待钳制在 `stall` 以内（但不累计整包计时），
+/// 避免 ureq `timeout_recv_body` 把慢速但持续传输的数据流截断。
+#[derive(Debug)]
+pub(crate) struct StallConnector<C> {
+    inner: C,
+    stall: Duration,
+}
+
+impl<C> StallConnector<C> {
+    pub(crate) fn new(inner: C, stall: Duration) -> Self {
+        Self { inner, stall }
+    }
+}
+
+impl<C> ureq::unversioned::transport::Connector<()> for StallConnector<C>
+where
+    C: ureq::unversioned::transport::Connector<()>,
+    C::Out: ureq::unversioned::transport::Transport + 'static,
+{
+    type Out = StallTransport<C::Out>;
+
+    fn connect(
+        &self,
+        details: &ureq::unversioned::transport::ConnectionDetails,
+        chained: Option<()>,
+    ) -> Result<Option<Self::Out>, ureq::Error> {
+        let Some(inner) = self.inner.connect(details, chained)? else { return Ok(None) };
+        Ok(Some(StallTransport { inner, stall: self.stall }))
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct StallTransport<T> {
+    inner: T,
+    stall: Duration,
+}
+
+impl<T: ureq::unversioned::transport::Transport> ureq::unversioned::transport::Transport for StallTransport<T> {
+    fn buffers(&mut self) -> &mut dyn ureq::unversioned::transport::Buffers {
+        self.inner.buffers()
+    }
+
+    fn transmit_output(&mut self, amount: usize, timeout: ureq::unversioned::transport::NextTimeout) -> Result<(), ureq::Error> {
+        self.inner.transmit_output(amount, timeout)
+    }
+
+    fn await_input(&mut self, mut timeout: ureq::unversioned::transport::NextTimeout) -> Result<bool, ureq::Error> {
+        if matches!(timeout.reason, ureq::Timeout::RecvBody | ureq::Timeout::Global) {
+            let cap: ureq::unversioned::transport::time::Duration = self.stall.into();
+            if timeout.after.is_not_happening() || cap < timeout.after {
+                timeout.after = cap;
+                timeout.reason = ureq::Timeout::RecvBody;
+            }
+        }
+        self.inner.await_input(timeout)
+    }
+
+    fn is_open(&mut self) -> bool {
+        self.inner.is_open()
+    }
+
+    fn is_tls(&self) -> bool {
+        self.inner.is_tls()
+    }
 }
 
 // The host of an address, lower case; IPv6 without its brackets.

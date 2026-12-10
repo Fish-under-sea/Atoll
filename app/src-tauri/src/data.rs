@@ -203,14 +203,14 @@ fn defaults() -> Map<String, Value> {
             "wallpaperZoom": 100,
             "glass": {
                 "preset": "balanced",
-                "surfaceOp": 38,
+                "surfaceOp": 32,
                 "surfaceBlur": 18,
-                "cardOp": 22,
-                "cardBlur": 12,
-                "overlayOp": 45,
-                "overlayBlur": 16,
-                "controlOp": 28,
-                "controlBlur": 8
+                "cardOp": 32,
+                "cardBlur": 18,
+                "overlayOp": 84,
+                "overlayBlur": 22,
+                "controlOp": 26,
+                "controlBlur": 10
             },
             "headingColor": "",
             "textColor": "",

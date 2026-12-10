@@ -139,10 +139,61 @@ fn download_timeout()->std::time::Duration{crate::config::plugin_download_timeou
 // 官方目录的三个读取口（raw / api / 环境覆盖）都在 crate::config 的 url.* 键里定，别处不许再写字面量。
 fn catalog_urls()->Vec<String>{vec![crate::config::plugin_catalog_raw(),crate::config::plugin_catalog_api()]}
 fn download(url:&str,limit:u64,id:Option<&str>)->Result<Vec<u8>,String>{
+    if id.is_some() {
+        return download_stream(url, limit, id);
+    }
     // 2.0.4 T-F（resources，审计 A05/A07）：原地址 + 镜像候选统一在 sources 展开，
     // 每候选再按代理路走；错误聚合保留每来源的原因。
     crate::sources::fetch_bytes_with(url,download_timeout(),limit,|candidate,limit|single_download(candidate,limit,id))
         .map_err(|fail|format!("官方商店下载失败（每来源都未成）：{}",fail.reason()))
+}
+fn download_stream(url:&str,limit:u64,id:Option<&str>)->Result<Vec<u8>,String>{
+    let cands=crate::sources::candidates(url);
+    let specs:Vec<crate::sources::EndpointSpec>=cands.iter().enumerate().map(|(i,p)|crate::sources::EndpointSpec{
+        label:p.label.to_string(),
+        url:p.url.clone(),
+        prefer_bonus:(cands.len().saturating_sub(i)) as f64*2.0,
+    }).collect();
+    let ranked=if specs.len()>1 {
+        crate::sources::rank_endpoints_with(&specs,|spec|crate::sources::probe_endpoint_with_guard(
+            &spec.url,
+            crate::config::endpoint_probe_timeout(),
+            &|cur,next|hop(cur,Some(next)).map(|_|()),
+        ))
+    } else {
+        specs.iter().map(|s|crate::sources::EndpointMetric{
+            label:s.label.clone(),url:s.url.clone(),reachable:true,missing:false,http_status:None,ttfb_ms:0,speed_kbps:0.0,weight:s.prefer_bonus,error:None,
+        }).collect()
+    };
+    let stall=crate::config::download_stall_timeout();
+    let max_total=crate::config::download_max_timeout();
+    let mut errors=Vec::new();
+    for metric in ranked {
+        if metric.missing {
+            errors.push(format!("{}：HTTP 404/410（不存在）",metric.label));
+            continue;
+        }
+        match crate::sources::stream_with_ways(
+            &metric.url,
+            stall,
+            max_total,
+            &|cur,next|hop(cur,Some(next)).map(|_|()),
+            |_way,mut response|{
+                let total=response.headers().get("Content-Length").and_then(|v|v.to_str().ok()).and_then(|v|v.parse::<u64>().ok());
+                if let Some(id)=id { crate::plugin_progress::know_total(id,total); }
+                let mut reader=response.body_mut().with_config().limit(limit).reader();
+                crate::plugin_progress::read_chunked(id,&mut reader,limit)
+                    .map_err(|error|if error=="已取消"||error.contains("超过大小限制"){error}else{format!("插件下载中断：{error}")})
+            },
+        ) {
+            Ok(bytes)=>return Ok(bytes),
+            Err((_kind,error))=>{
+                if error=="已取消"||error.contains("超过大小限制"){return Err(error);}
+                errors.push(format!("{}：{error}",metric.label));
+            }
+        }
+    }
+    Err(if errors.is_empty(){"官方商店连接失败，请检查网络后重试".into()}else{format!("官方商店下载失败（每来源都未成）：{}",errors.join("；"))})
 }
 fn single_download(url:&str,limit:u64,id:Option<&str>)->Result<Vec<u8>,String>{
     let mut last="官方商店连接失败，请检查网络后重试".to_string();
@@ -337,6 +388,48 @@ fn package_from_npm(bytes:&[u8],entry:&Entry,root:&Path)->Result<(crate::plugin_
 // 任一候选校验失败只算该来源该候选失败，继续下一条，绝不拿下载结果冒充期望摘要。
 // probe / fetch 都是注入点，测试不碰真网。
 fn fetch_from(candidates:&[Entry],registry:&str,mirror:&str,root:&Path,
+    probe:impl FnMut(&str)->Result<u16,String>,
+    fetch:impl FnMut(&str,u64)->Result<Vec<u8>,String>,
+)->Result<(crate::plugin_package::Package,String,FetchRecord,String),String>{
+    fetch_from_ordered(&[Origin::NpmRegistry,Origin::NpmMirror,Origin::GithubRelease],candidates,registry,mirror,root,probe,fetch)
+}
+/// 根据实时测速与延迟权重重排三源顺序（首选 + 兜底顺序）：
+/// 对每个 Origin 选出其候选中的最佳实测端点，按综合权重排序后保留三源完整备选链。
+fn rank_origins_with<F>(entry:&Entry,registry:&str,mirror:&str,probe:F)->([Origin;3],Vec<crate::sources::EndpointMetric>)
+where F:Fn(&crate::sources::EndpointSpec)->crate::sources::ProbeSample+Sync {
+    let candidates_of=|origin:Origin|->(String,f64){
+        match origin {
+            Origin::NpmRegistry=>(npm_tarball(registry,&entry.id,&entry.version).unwrap_or_default(),4.0),
+            Origin::NpmMirror=>(npm_tarball(mirror,&entry.id,&entry.version).unwrap_or_default(),3.0),
+            Origin::GithubRelease=>(entry.url.clone(),0.0),
+        }
+    };
+    let mut specs=Vec::new();
+    for origin in [Origin::NpmRegistry,Origin::NpmMirror,Origin::GithubRelease] {
+        let (raw,bonus)=candidates_of(origin);
+        if raw.is_empty(){continue;}
+        let cands=if matches!(origin,Origin::NpmRegistry|Origin::NpmMirror) {
+            vec![crate::sources::Pick{label:origin.label(),url:raw}]
+        } else {
+            crate::sources::candidates(&raw)
+        };
+        for (idx,pick) in cands.into_iter().enumerate() {
+            specs.push(crate::sources::EndpointSpec{
+                label:origin.slug().to_string(),
+                url:pick.url,
+                prefer_bonus:bonus-(idx as f64*0.5),
+            });
+        }
+    }
+    let ranked=crate::sources::rank_endpoints_with(&specs,probe);
+    let best_weight=|origin:Origin|->f64{
+        ranked.iter().filter(|m|m.label==origin.slug()).map(|m|m.weight).fold(f64::NEG_INFINITY,f64::max)
+    };
+    let mut order=[Origin::NpmRegistry,Origin::NpmMirror,Origin::GithubRelease];
+    order.sort_by(|a,b|best_weight(*b).total_cmp(&best_weight(*a)));
+    (order,ranked)
+}
+fn fetch_from_ordered(order:&[Origin],candidates:&[Entry],registry:&str,mirror:&str,root:&Path,
     mut probe:impl FnMut(&str)->Result<u16,String>,
     mut fetch:impl FnMut(&str,u64)->Result<Vec<u8>,String>,
 )->Result<(crate::plugin_package::Package,String,FetchRecord,String),String>{
@@ -350,7 +443,7 @@ fn fetch_from(candidates:&[Entry],registry:&str,mirror:&str,root:&Path,
     // 收下它塞进 JSON 的 attempts 字段，再随 recent.log 落盘），所以这句「可诊断性不丢」
     // 现在是成真的，不是空头承诺。
     let mut failures:Vec<crate::plugin_failure::SourceFailure>=Vec::new();
-    for origin in [Origin::NpmRegistry,Origin::NpmMirror,Origin::GithubRelease] {
+    for &origin in order {
         let mut reported=false;
         for entry in candidates {
             let url=match origin {
@@ -451,7 +544,12 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
     crate::plugin_progress::know_total(id,Some(latest.bytes));
     crate::plugin_progress::report(id,"校验",0,Some(latest.bytes))?;
     let registry=npm_registry();let mirror=npm_mirror();
-    let (package,digest,record,effective)=fetch_from(&candidates,&registry,&mirror,&context.root,fetch_head,|url,limit|download(url,limit,Some(id)))?;
+    let (order,metrics)=rank_origins_with(&latest,&registry,&mirror,|spec|{
+        crate::sources::probe_endpoint_with_guard(&spec.url,crate::config::endpoint_probe_timeout(),&|cur,next|hop(cur,Some(next)).map(|_|()))
+    });
+    let summary:Vec<String>=metrics.iter().map(|m|format!("{}(w={:.1},ttfb={}ms,{:.0}KB/s,ok={})",m.label,m.weight,m.ttfb_ms,m.speed_kbps,m.reachable)).collect();
+    eprintln!("Atoll: 官方插件 `{id}` 下载端测速排序：{}",summary.join(" > "));
+    let (package,digest,record,effective)=fetch_from_ordered(&order,&candidates,&registry,&mirror,&context.root,fetch_head,|url,limit|download(url,limit,Some(id)))?;
     let installed=candidates.iter().find(|row|row.version==effective).map_or(latest.bytes,|row|row.bytes);
     crate::plugin_progress::report(id,"提交",0,Some(installed))?;
     if let Err(error)=save_fetch(context,&record){eprintln!("Atoll: 插件下载来源记录写入失败（{}）：{error}",record.id);}
@@ -867,5 +965,21 @@ pub fn obtain_traced(context:&crate::storage_context::Context,id:&str)->Result<(
         assert_eq!(npm_tarball("https://registry.npmjs.org","atoll.magpie","2.0.0").unwrap(),"https://registry.npmjs.org/@fish-under-sea/atoll-plugin-magpie/-/atoll-plugin-magpie-2.0.0.tgz");
         assert!(npm_tarball("https://registry.npmjs.org","fish.OFM","2.0.0").is_err(),"插件 ID 的末段必须能当 npm 文件名片");
         assert_eq!(Origin::NpmMirror.slug(),"npm-mirror","日志里的来源名要稳定");
+    }
+    #[test]fn origin_ranking_picks_fastest_reachable_endpoint_first(){
+        let (entry,_young,_old)=drift_catalog();
+        let (order,metrics)=rank_origins_with(&entry,"https://registry.npmjs.org","https://registry.npmmirror.com",|spec|{
+            if spec.label=="npm-registry" {
+                crate::sources::ProbeSample{reachable:true,missing:false,http_status:Some(200),ttfb_ms:1200,speed_kbps:18.0,error:None}
+            } else if spec.label=="npm-mirror" {
+                crate::sources::ProbeSample{reachable:true,missing:false,http_status:Some(200),ttfb_ms:32,speed_kbps:4200.0,error:None}
+            } else {
+                crate::sources::ProbeSample{reachable:false,missing:false,http_status:None,ttfb_ms:3500,speed_kbps:0.0,error:Some("timeout".into())}
+            }
+        });
+        assert_eq!(order[0],Origin::NpmMirror,"高速低延迟镜像应排首位");
+        assert_eq!(order[1],Origin::NpmRegistry,"可用慢源次之");
+        assert_eq!(order[2],Origin::GithubRelease,"不可达源垫底备选");
+        assert!(metrics[0].weight>metrics[1].weight&&metrics[1].weight>metrics[2].weight);
     }
 }

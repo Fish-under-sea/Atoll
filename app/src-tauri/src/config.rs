@@ -127,6 +127,12 @@ const ENV_PROXY_TEST_MS: &str = "ATOLL_PROXY_TEST_MS";
 const DEFAULT_PROXY_TEST_MS: u64 = 10_000;
 const ENV_PLUGIN_DOWNLOAD_SECS: &str = "ATOLL_PLUGIN_DOWNLOAD_TIMEOUT_SECS";
 const DEFAULT_PLUGIN_DOWNLOAD_SECS: u64 = 30;
+const ENV_DOWNLOAD_STALL_SECS: &str = "ATOLL_DOWNLOAD_STALL_SECS";
+const DEFAULT_DOWNLOAD_STALL_SECS: u64 = 25;
+const ENV_DOWNLOAD_MAX_SECS: &str = "ATOLL_DOWNLOAD_MAX_SECS";
+const DEFAULT_DOWNLOAD_MAX_SECS: u64 = 900;
+const ENV_ENDPOINT_PROBE_MS: &str = "ATOLL_ENDPOINT_PROBE_MS";
+const DEFAULT_ENDPOINT_PROBE_MS: u64 = 3_500;
 const ENV_PLUGIN_ACTIVATE_SECS: &str = "ATOLL_PLUGIN_ACTIVATE_TIMEOUT_SECS";
 const DEFAULT_PLUGIN_ACTIVATE_SECS: u64 = 5;
 // 停用（plugin.deactivate）单独一份预算：它要收内核、探控制器、还系统代理，几件
@@ -269,7 +275,10 @@ pub const KEYS: &[Key] = &[
     Key { name: "timeout.proxy_connect_ms", env: ENV_PROXY_CONNECT_MS, default: "300", category: Category::Timeout, impact: "代理端口监听探测连接等待" },
     Key { name: "timeout.agy_sync_ms", env: ENV_AGY_SYNC_MS, default: "250", category: Category::Timeout, impact: "Antigravity PreInvocation 查询 Dock 同步摘要的短超时" },
     Key { name: "timeout.proxy_test_ms", env: ENV_PROXY_TEST_MS, default: "10000", category: Category::Timeout, impact: "设置页「测试代理」向 GitHub 发一次请求的预算" },
-    Key { name: "timeout.plugin_download_secs", env: ENV_PLUGIN_DOWNLOAD_SECS, default: "30", category: Category::Timeout, impact: "单次插件包/目录下载预算" },
+    Key { name: "timeout.plugin_download_secs", env: ENV_PLUGIN_DOWNLOAD_SECS, default: "30", category: Category::Timeout, impact: "插件小资源/目录下载及旧口兼容预算" },
+    Key { name: "timeout.download_stall_secs", env: ENV_DOWNLOAD_STALL_SECS, default: "25", category: Category::Timeout, impact: "安装包与插件包流式下载停滞超时（持续收字节不中断，仅静默停滞判超时）" },
+    Key { name: "timeout.download_max_secs", env: ENV_DOWNLOAD_MAX_SECS, default: "900", category: Category::Timeout, impact: "单次大文件下载硬上限（慢速稳定网络兜底时长）" },
+    Key { name: "timeout.endpoint_probe_ms", env: ENV_ENDPOINT_PROBE_MS, default: "3500", category: Category::Timeout, impact: "下载前各源并发测速/可达性与延迟探测单次上限" },
     Key { name: "timeout.plugin_activate_secs", env: ENV_PLUGIN_ACTIVATE_SECS, default: "5", category: Category::Timeout, impact: "插件激活 RPC 预算" },
     Key { name: "timeout.plugin_deactivate_secs", env: ENV_PLUGIN_DEACTIVATE_SECS, default: "30", category: Category::Timeout, impact: "插件停用预算（收内核、还系统代理都在里面，与激活分开）" },
     Key { name: "timeout.plugin_rpc_secs", env: ENV_PLUGIN_RPC_SECS, default: "15", category: Category::Timeout, impact: "插件通用 RPC 预算" },
@@ -437,6 +446,12 @@ pub fn proxy_connect_timeout() -> Duration { ms(ENV_PROXY_CONNECT_MS, DEFAULT_PR
 pub fn agy_sync_timeout() -> Duration { ms(ENV_AGY_SYNC_MS, DEFAULT_AGY_SYNC_MS) }
 pub fn proxy_test_timeout() -> Duration { ms(ENV_PROXY_TEST_MS, DEFAULT_PROXY_TEST_MS) }
 pub fn plugin_download_timeout() -> Duration { Duration::from_secs(num(ENV_PLUGIN_DOWNLOAD_SECS, DEFAULT_PLUGIN_DOWNLOAD_SECS)) }
+/// 流式下载停滞超时：只要字节还在流动就不打断，仅单次读停滞超过该值才判失败切换端点。
+pub fn download_stall_timeout() -> Duration { Duration::from_secs(num(ENV_DOWNLOAD_STALL_SECS, DEFAULT_DOWNLOAD_STALL_SECS)) }
+/// 单次完整大包下载的硬上限（与停滞超时配合：允许慢网速跑完大包，不卡死整天）。
+pub fn download_max_timeout() -> Duration { Duration::from_secs(num(ENV_DOWNLOAD_MAX_SECS, DEFAULT_DOWNLOAD_MAX_SECS)) }
+/// 下载前多源并发测速探测超时（可达性 + TTFB + Range 采样速度）。
+pub fn endpoint_probe_timeout() -> Duration { ms(ENV_ENDPOINT_PROBE_MS, DEFAULT_ENDPOINT_PROBE_MS) }
 pub fn plugin_activate_timeout() -> Duration { Duration::from_secs(num(ENV_PLUGIN_ACTIVATE_SECS, DEFAULT_PLUGIN_ACTIVATE_SECS)) }
 /// 一次正常停用的预算（秒）。与激活分开：停用要收内核、探控制器、还系统代理。
 pub fn plugin_deactivate_timeout() -> Duration { Duration::from_secs(num(ENV_PLUGIN_DEACTIVATE_SECS, DEFAULT_PLUGIN_DEACTIVATE_SECS)) }
@@ -885,6 +900,9 @@ mod tests {
                 "timeout.agy_sync_ms" => agy_sync_timeout().as_millis().to_string(),
                 "timeout.proxy_test_ms" => proxy_test_timeout().as_millis().to_string(),
                 "timeout.plugin_download_secs" => plugin_download_timeout().as_secs().to_string(),
+                "timeout.download_stall_secs" => download_stall_timeout().as_secs().to_string(),
+                "timeout.download_max_secs" => download_max_timeout().as_secs().to_string(),
+                "timeout.endpoint_probe_ms" => endpoint_probe_timeout().as_millis().to_string(),
                 "timeout.plugin_activate_secs" => plugin_activate_timeout().as_secs().to_string(),
         "timeout.plugin_deactivate_secs" => plugin_deactivate_timeout().as_secs().to_string(),
                 "timeout.plugin_rpc_secs" => plugin_rpc_timeout().as_secs().to_string(),

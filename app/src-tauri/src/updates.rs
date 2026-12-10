@@ -449,6 +449,18 @@ fn get_way(way: &crate::proxy::Way, url: &str, seconds: u64, accept: Option<&str
 // 与 get_way 相同，只是预算按 Duration（秒以下也保留），供总 deadline 的剩余量直传。
 fn get_way_budget(way: &crate::proxy::Way, url: &str, budget: Duration, accept: Option<&str>) -> Result<Answer, Option<String>> {
     let agent = way.agent_with(budget, |c| c.max_redirects(0)).ok_or_else(|| Some(format!("{}: not a proxy to go through", way.name())))?;
+    follow_redirects(&agent, way.name(), url, accept)
+}
+
+fn get_way_stream(way: &crate::proxy::Way, url: &str, max_total: Duration, accept: Option<&str>) -> Result<Answer, Option<String>> {
+    let stall = crate::config::download_stall_timeout();
+    let agent = way
+        .stream_agent_with(stall, Some(max_total), |c| c.max_redirects(0))
+        .ok_or_else(|| Some(format!("{}: not a proxy to go through", way.name())))?;
+    follow_redirects(&agent, way.name(), url, accept)
+}
+
+fn follow_redirects(agent: &ureq::Agent, way_name: String, url: &str, accept: Option<&str>) -> Result<Answer, Option<String>> {
     let mut at = url.to_string();
     let mut hosts = vec![crate::proxy::host_of(url).unwrap_or_default()];
     for _ in 0..=HOPS {
@@ -463,7 +475,7 @@ fn get_way_budget(way: &crate::proxy::Way, url: &str, budget: Duration, accept: 
             Ok(res) => res,
         };
         if !res.status().is_redirection() {
-            return Ok(Answer { res, way: way.name(), path, final_url:at });
+            return Ok(Answer { res, way: way_name, path, final_url: at });
         }
         let to = res.headers().get("location").and_then(|l| l.to_str().ok()).and_then(|l| redirected(&at, l));
         at = to.ok_or_else(|| Some(format!("{path}: a {} to nowhere it may go", res.status().as_u16())))?;
@@ -1168,22 +1180,82 @@ pub fn digest_of(text: &str, name: &str) -> Option<String> {
 // 拉起它并退出她。2.2.0 起只认 Setup（同一发行里的 Update 不看），失败时只在本
 // 函数的「逐处/逐镜像」循环里换源重试，不再退到另一个安装包。全程不打开浏览器：
 // 没有 settings_open_site，也没有 open_page。
+/// 并发探测更新资产的各发行处（GitHub / Gitee 及其 `sources::candidates` 镜像），
+/// 返回按实测权重降序重排后的列表。
+fn rank_update_endpoints<T, F>(
+    items: Vec<(Source, String, T)>,
+    preferred: Source,
+    probe: F,
+) -> Vec<(Source, String, T, Option<f64>)>
+where
+    F: Fn(&crate::sources::EndpointSpec) -> crate::sources::ProbeSample + Sync,
+{
+    if items.len() <= 1 && items.first().is_none_or(|(_, url, _)| crate::sources::candidates(url).len() <= 1) {
+        return items.into_iter().map(|(s, u, extra)| (s, u, extra, None)).collect();
+    }
+    let has_gitee = items.iter().any(|(s, _, _)| *s == Source::Gitee);
+    let mut specs = Vec::new();
+    for (idx, (source, url, _)) in items.iter().enumerate() {
+        let pref = if *source == preferred { 4.0 } else { 0.0 };
+        for (c_idx, pick) in crate::sources::candidates(url).into_iter().enumerate() {
+            if pick.label == "Gitee 附件" && *source != Source::Gitee && has_gitee {
+                continue;
+            }
+            specs.push(crate::sources::EndpointSpec {
+                label: idx.to_string(),
+                url: pick.url,
+                prefer_bonus: pref + (2.0 - c_idx as f64 * 0.5),
+            });
+        }
+    }
+    let ranked = crate::sources::rank_endpoints_with(&specs, probe);
+    let mut indexed: Vec<(usize, (Source, String, T), f64)> = items
+        .into_iter()
+        .enumerate()
+        .map(|(idx, item)| {
+            let best = ranked
+                .iter()
+                .filter(|m| m.label == idx.to_string())
+                .map(|m| m.weight)
+                .fold(f64::NEG_INFINITY, f64::max);
+            (idx, item, best)
+        })
+        .collect();
+    indexed.sort_by(|a, b| b.2.total_cmp(&a.2));
+    indexed.into_iter().map(|(_, (s, u, extra), w)| (s, u, extra, Some(w))).collect()
+}
+
 fn install_installer(sh: &Arc<Shared>, r: &Release) -> Result<(), Value> {
     if r.conflict {
         return Err(error("mismatch", r.version.clone()));
     }
-    // 每一处按「哪来的」配一对（不是只有页面）：下载中的进度要说真话——从哪里
-    // 下就报哪里（原来这里写死 GitHub，选 Gitee 的用户会看到错的一行）。
-    let places: Vec<(Source, String)> = r.ordered(gitee_first(sh)).iter().map(|f| (f.source, f.page.clone())).filter(|(_, p)| !p.is_empty()).collect();
     let name = installer_asset_name(&r.version);
+    // 先过滤出合法可下载端点，再并发测速+延迟权重排序，避免盲目从不可达或极慢源卡死。
+    let raw_places: Vec<(Source, String, ())> = r
+        .ordered(gitee_first(sh))
+        .into_iter()
+        .filter_map(|f| {
+            let (repo, _tag) = f.page.split_once("/releases/tag/")?;
+            let url = asset_url(repo, &r.version, &name);
+            Some((f.source, url, ()))
+        })
+        .collect();
+    let preferred = if gitee_first(sh) { Source::Gitee } else { Source::GitHub };
+    let ranked_places = rank_update_endpoints(raw_places, preferred, |spec| {
+        crate::sources::probe_endpoint_with_guard(&spec.url, crate::config::endpoint_probe_timeout(), &|_, next| {
+            crate::sources::secure_url(next).map(|_| ())
+        })
+    });
+    for (src, u, _, w) in &ranked_places {
+        if let Some(weight) = w {
+            sh.log(&format!("update: probe {} ({u}) -> weight={weight:.1}", src.name()));
+        }
+    }
     // 固定的 setup 暂存名：2.2.0 之前按包名区分 update/setup，现在只有 Setup；
     // `sweep_update_downloads` 仍按 `installer-v<版本>-` 前缀扫掉用过的安装器。
     let part = sh.dir.join(format!("installer-v{}-setup.exe", r.version));
     let mut failed = error("noExe", "");
-    for (source, page) in places {
-        let Some((repo, _tag)) = page.split_once("/releases/tag/") else { continue };
-        let repo = repo.to_string();
-        let url = asset_url(&repo, &r.version, &name);
+    for (source, url, _, _) in ranked_places {
         if !allowed(&url) {
             failed = error("elsewhere", url);
             continue;
@@ -1299,13 +1371,23 @@ fn install(sh: &Arc<Shared>, r: &Release) -> Result<(), Value> {
         return Err(error("mismatch", r.version.clone()));
     }
     let digest = r.digest.as_deref().ok_or_else(|| error("noDigest", ""))?;
-    let exes: Vec<(Source, &str, u64)> = r.ordered(gitee_first(sh)).into_iter().filter_map(|f| Some((f.source, f.exe.as_deref()?, f.size))).collect();
+    let raw_exes: Vec<(Source, String, u64)> = r
+        .ordered(gitee_first(sh))
+        .into_iter()
+        .filter_map(|f| Some((f.source, f.exe.clone()?, f.size)))
+        .collect();
+    let preferred = if gitee_first(sh) { Source::Gitee } else { Source::GitHub };
+    let ranked_exes = rank_update_endpoints(raw_exes, preferred, |spec| {
+        crate::sources::probe_endpoint_with_guard(&spec.url, crate::config::endpoint_probe_timeout(), &|_, next| {
+            crate::sources::secure_url(next).map(|_| ())
+        })
+    });
     let part = sh.dir.join(format!("update-v{}.exe.part", r.version));
-    // From the place preferred; the other should that fail.
+    // 按探测权重优先；权重最高处失败则自动切下一权重端点。
     let mut failed = error("noExe", "");
     let mut done = false;
-    for (source, url, size) in exes {
-        if !allowed(url) {
+    for (source, url, size, _) in ranked_exes {
+        if !allowed(&url) {
             failed = error("elsewhere", url);
             continue;
         }
@@ -1317,7 +1399,7 @@ fn install(sh: &Arc<Shared>, r: &Release) -> Result<(), Value> {
             s.total = size;
         }
         sh.push_settings();
-        let (got, how) = match download(sh, url, &part) {
+        let (got, how) = match download(sh, &url, &part) {
             Ok(got) => got,
             Err(e) => {
                 let _ = std::fs::remove_file(&part);
@@ -1517,20 +1599,61 @@ pub fn take_name_back(dir: &Path) {
 // should it fail before the download began (a connection that did not
 // come, as one straight through a VPN's TUN may not).
 fn download(sh: &Shared, url: &str, to: &Path) -> Result<(String, String), String> {
-    // 2.0.4 T-F：更新包下载也走统一择源层（原地址 + 镜像候选，见 sources::candidates），
-    // 候选 × 代理路共用一次总 deadline；镜像失败回原站；进度（STATE.got/total）、
-    // 临时路径（调用方给的 .part）、摘要（返回值交由调用方 verified）与应用/回滚都不变。
-    download_with(url, to, Duration::from_secs(600), |pick, way, left| {
+    let max_budget = crate::config::download_max_timeout().max(Duration::from_secs(600));
+    download_ranked(url, to, max_budget, |pick, way, left| {
         STATE.lock().unwrap().got = 0;
         download_way(sh, way, &pick.url, to, left)
     }, |line| sh.log(line), |pause| std::thread::sleep(pause), Instant::now)
+}
+
+/// 先对 `sources::candidates(url)` 并发测速排序（如果有镜像，如 gh_proxy / Gitee），
+/// 再沿权重排序执行下载；单一候选直接沿原序进 [`download_with`]，兼顾速度与历史测试契约。
+fn download_ranked<F, L, W, C>(url: &str, to: &Path, budget: Duration, mut fetch: F, mut log: L, mut wait: W, mut now: C) -> Result<(String, String), String>
+where
+    F: FnMut(&crate::sources::Pick, &crate::proxy::Way, Duration) -> Result<(String, String), (String, bool)>,
+    L: FnMut(&str),
+    W: FnMut(Duration),
+    C: FnMut() -> Instant,
+{
+    let cands = crate::sources::candidates(url);
+    if cands.len() <= 1 {
+        return download_with(url, to, budget, fetch, log, wait, now);
+    }
+    let specs: Vec<crate::sources::EndpointSpec> = cands
+        .iter()
+        .enumerate()
+        .map(|(i, p)| crate::sources::EndpointSpec {
+            label: p.label.to_string(),
+            url: p.url.clone(),
+            prefer_bonus: (cands.len().saturating_sub(i)) as f64 * 2.0,
+        })
+        .collect();
+    let ranked = crate::sources::rank_endpoints(&specs, crate::config::endpoint_probe_timeout());
+    let ordered: Vec<crate::sources::Pick> = ranked
+        .into_iter()
+        .filter(|m| !m.missing)
+        .filter_map(|m| cands.iter().find(|p| p.url == m.url).cloned())
+        .collect();
+    let picks = if ordered.is_empty() { cands } else { ordered };
+    download_picks_with(&picks, to, budget, &mut fetch, &mut log, &mut wait, &mut now)
+}
+
+fn download_with<F, L, W, C>(url: &str, to: &Path, budget: Duration, mut fetch: F, mut log: L, mut wait: W, mut now: C) -> Result<(String, String), String>
+where
+    F: FnMut(&crate::sources::Pick, &crate::proxy::Way, Duration) -> Result<(String, String), (String, bool)>,
+    L: FnMut(&str),
+    W: FnMut(Duration),
+    C: FnMut() -> Instant,
+{
+    let picks = crate::sources::candidates(url);
+    download_picks_with(&picks, to, budget, &mut fetch, &mut log, &mut wait, &mut now)
 }
 
 /// 候选 × 代理路 × 单总 deadline 的编排（注入 fetch/等待/时钟，测试不要求 Shared/真机网络）：
 /// 换候选或换代理路都把**剩余 Duration** 原样传下去（不重新放满秒）；单路退避也受同一条
 /// deadline 约束（最多等到剩余用完，睡后重算，耗尽即终止，绝不在过期后发请求）；任何失败清掉
 /// 调用方的半截文件；成功只返回摘要与来源，**不会**把未校验内容改名发布（摘要/发布在调用方）。
-fn download_with<F, L, W, C>(url: &str, to: &Path, budget: Duration, mut fetch: F, mut log: L, mut wait: W, mut now: C) -> Result<(String, String), String>
+fn download_picks_with<F, L, W, C>(picks: &[crate::sources::Pick], to: &Path, budget: Duration, mut fetch: F, mut log: L, mut wait: W, mut now: C) -> Result<(String, String), String>
 where
     F: FnMut(&crate::sources::Pick, &crate::proxy::Way, Duration) -> Result<(String, String), (String, bool)>,
     L: FnMut(&str),
@@ -1539,7 +1662,7 @@ where
 {
     let deadline = now() + budget;
     let mut failed: Vec<String> = Vec::new();
-    for pick in crate::sources::candidates(url) {
+    for pick in picks {
         let ways = crate::proxy::web_ways(&pick.url);
         let tries = if ways.len() == 1 { 2 } else { ways.len() };
         for i in 0..tries {
@@ -1581,7 +1704,7 @@ where
 
 // One way; Err: what went wrong, and whether the download had begun (an answer came).
 fn download_way(sh: &Shared, way: &crate::proxy::Way, url: &str, to: &Path, budget: Duration) -> Result<(String, String), (String, bool)> {
-    let mut a = match get_way_budget(way, url, budget, None) {
+    let mut a = match get_way_stream(way, url, budget, None) {
         Ok(a) => a,
         Err(None) => return Err((format!("{}: not there (404)", crate::proxy::host_of(url).unwrap_or_default()), false)),
         Err(Some(e)) => return Err((e, false)),
@@ -2799,5 +2922,22 @@ mod tests {
             assert!(!super::stage_is_restarting(stage), "{stage:?} 阶段仍在正常运行，不视为交接重启");
         }
         assert!(super::stage_is_restarting(Some("restart")));
+    }
+
+    #[test]
+    fn update_endpoints_are_ranked_by_reachability_and_speed() {
+        let items = vec![
+            (Source::GitHub, "https://github.com/Fish-under-sea/Atoll/releases/download/v3.0.0/Atoll-Setup-3.0.0.exe".to_string(), ()),
+            (Source::Gitee, "https://gitee.com/Fishundersea/Atoll/releases/download/v3.0.0/Atoll-Setup-3.0.0.exe".to_string(), ()),
+        ];
+        let ranked = super::rank_update_endpoints(items, Source::GitHub, |spec| {
+            if spec.url.contains("github.com") {
+                crate::sources::ProbeSample { reachable: true, missing: false, http_status: Some(200), ttfb_ms: 880, speed_kbps: 60.0, error: None }
+            } else {
+                crate::sources::ProbeSample { reachable: true, missing: false, http_status: Some(200), ttfb_ms: 28, speed_kbps: 5400.0, error: None }
+            }
+        });
+        assert_eq!(ranked[0].0, Source::Gitee, "即使偏好 GitHub，高带宽低延迟的 Gitee 也应凭权重胜出");
+        assert_eq!(ranked[1].0, Source::GitHub);
     }
 }

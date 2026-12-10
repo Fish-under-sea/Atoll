@@ -264,13 +264,28 @@ pub fn agent(proxy: Option<&Proxy>, timeout: Duration) -> ureq::Agent {
 pub fn through(p: &Proxy, connect: Duration, config: ureq::config::ConfigBuilder<ureq::typestate::AgentScope>) -> ureq::Agent {
     use ureq::unversioned::resolver::DefaultResolver;
     use ureq::unversioned::transport::{Connector, RustlsConnector};
-    let config = match ureq::Proxy::new(&format!("socks5h://{}", p.at())) {
+    let config = through_config(p, config);
+    let connector = ().chain(Through { proxy: p.clone(), timeout: connect }).chain(RustlsConnector::default());
+    ureq::Agent::with_parts(config, connector, DefaultResolver::default())
+}
+
+pub fn through_with_stall(p: &Proxy, connect: Duration, stall: Duration, config: ureq::config::ConfigBuilder<ureq::typestate::AgentScope>) -> ureq::Agent {
+    use ureq::unversioned::resolver::DefaultResolver;
+    use ureq::unversioned::transport::{Connector, RustlsConnector};
+    let config = through_config(p, config);
+    let connector = crate::proxy::StallConnector::new(
+        ().chain(Through { proxy: p.clone(), timeout: connect }).chain(RustlsConnector::default()),
+        stall,
+    );
+    ureq::Agent::with_parts(config, connector, DefaultResolver::default())
+}
+
+fn through_config(p: &Proxy, config: ureq::config::ConfigBuilder<ureq::typestate::AgentScope>) -> ureq::config::Config {
+    match ureq::Proxy::new(&format!("socks5h://{}", p.at())) {
         Ok(stand_in) => config.proxy(Some(stand_in)),
         Err(_) => config,
     }
-    .build();
-    let connector = ().chain(Through { proxy: p.clone(), timeout: connect }).chain(RustlsConnector::default());
-    ureq::Agent::with_parts(config, connector, DefaultResolver::default())
+    .build()
 }
 
 #[derive(Debug)]

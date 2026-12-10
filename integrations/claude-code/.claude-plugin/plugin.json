@@ -1,6 +1,6 @@
 {
   "name": "atoll",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Connects Claude Code to Atoll for session status and prompt replies.",
   "author": {
     "name": "Pengjie Zhou"

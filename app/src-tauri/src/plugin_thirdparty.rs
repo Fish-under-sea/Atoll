@@ -144,7 +144,58 @@ fn drain_log(log: &[String]) {
 // 错误返回的是「各源结局」的合并，不是只留最后一条。
 fn get(url: &str, limit: usize, log: &mut Vec<String>, progress: Option<&str>) -> Result<Vec<u8>, String> {
     let sources = NpmSources::from_config();
+    if progress.is_some() {
+        return get_ranked(&sources, url, limit, log, progress);
+    }
     get_via(&sources, url, limit, log, progress)
+}
+
+fn rank_npm_urls<F>(sources: &NpmSources, url: &str, probe: F) -> Vec<(String, String)>
+where
+    F: Fn(&crate::sources::EndpointSpec) -> crate::sources::ProbeSample + Sync,
+{
+    let raw: Vec<(String, String)> = sources
+        .order()
+        .into_iter()
+        .filter_map(|src| sources.rewrite(url, src).map(|u| (src.to_string(), u)))
+        .collect();
+    let specs: Vec<crate::sources::EndpointSpec> = raw
+        .iter()
+        .enumerate()
+        .map(|(i, (src, u))| crate::sources::EndpointSpec {
+            label: src.clone(),
+            url: u.clone(),
+            prefer_bonus: (raw.len().saturating_sub(i)) as f64 * 2.0,
+        })
+        .collect();
+    if specs.len() <= 1 {
+        return raw;
+    }
+    let ranked = crate::sources::rank_endpoints_with(&specs, probe);
+    ranked.into_iter().map(|m| (m.label, m.url)).collect()
+}
+
+fn get_ranked(sources: &NpmSources, url: &str, limit: usize, log: &mut Vec<String>, progress: Option<&str>) -> Result<Vec<u8>, String> {
+    let ordered = rank_npm_urls(sources, url, |spec| {
+        crate::sources::probe_endpoint_with_guard(&spec.url, crate::config::endpoint_probe_timeout(), &|_, next| {
+            crate::sources::secure_url(next).map(|_| ())
+        })
+    });
+    let mut failures: Vec<String> = Vec::new();
+    for (source, actual_url) in ordered {
+        let label = source_label(&source, &actual_url);
+        match get_one(&actual_url, limit, progress) {
+            Ok(bytes) => {
+                log.push(format!("{label} 读到 {} 字节", bytes.len()));
+                return Ok(bytes);
+            }
+            Err(error) => {
+                log.push(format!("{label} 失败：{error}"));
+                failures.push(format!("{label}：{error}"));
+            }
+        }
+    }
+    Err(failures.join("；"))
 }
 
 // get 的注入版（测试用）：源链由参数给出，不读 config。
@@ -191,8 +242,78 @@ where F: FnMut(&str, usize) -> Result<Vec<u8>, String> {
 // + 镜像，见 sources::candidates）与每候选的代理路统一在 sources 里展开；这里只
 // 保留既有分块进度与取消，错误仍按类别说人话（每候选原因由 sources 聚合）。
 fn get_one(url: &str, limit: usize, progress: Option<&str>) -> Result<Vec<u8>, String> {
+    if progress.is_some() || limit >= 1024 * 1024 {
+        return get_one_stream(url, limit, progress);
+    }
     crate::sources::fetch_bytes_with(url, crate::config::pet_timeout(), limit as u64, |candidate, limit| single_get(candidate, limit as usize, progress))
         .map_err(|fail| fail.reason())
+}
+
+fn get_one_stream(url: &str, limit: usize, progress: Option<&str>) -> Result<Vec<u8>, String> {
+    let cands = crate::sources::candidates(url);
+    let specs: Vec<crate::sources::EndpointSpec> = cands
+        .iter()
+        .enumerate()
+        .map(|(i, p)| crate::sources::EndpointSpec {
+            label: p.label.to_string(),
+            url: p.url.clone(),
+            prefer_bonus: (cands.len().saturating_sub(i)) as f64 * 2.0,
+        })
+        .collect();
+    let ranked = if specs.len() > 1 {
+        crate::sources::rank_endpoints(&specs, crate::config::endpoint_probe_timeout())
+    } else {
+        specs
+            .iter()
+            .map(|s| crate::sources::EndpointMetric {
+                label: s.label.clone(),
+                url: s.url.clone(),
+                reachable: true,
+                missing: false,
+                http_status: None,
+                ttfb_ms: 0,
+                speed_kbps: 0.0,
+                weight: s.prefer_bonus,
+                error: None,
+            })
+            .collect()
+    };
+    let stall = crate::config::download_stall_timeout();
+    let max_total = crate::config::download_max_timeout();
+    let mut errors: Vec<String> = Vec::new();
+    for metric in ranked {
+        if metric.missing {
+            errors.push(format!("{}：HTTP 404/410（不存在）", metric.label));
+            continue;
+        }
+        match crate::sources::stream_with_ways(
+            &metric.url,
+            stall,
+            max_total,
+            &|_, next| crate::sources::secure_url(next).map(|_| ()),
+            |_way, mut response| {
+                let total = response.headers().get("Content-Length").and_then(|value| value.to_str().ok()).and_then(|value| value.parse::<u64>().ok());
+                if let Some(id) = progress { crate::plugin_progress::know_total(id, total); }
+                let mut reader = response.body_mut().with_config().limit(limit as u64).reader();
+                crate::plugin_progress::read_chunked(progress, &mut reader, limit as u64).map_err(|e| {
+                    if e == "已取消" || e.contains("超过大小限制") {
+                        e
+                    } else {
+                        format!("响应读取失败或超过大小限制（{e}）")
+                    }
+                })
+            },
+        ) {
+            Ok(bytes) => return Ok(bytes),
+            Err((_kind, e)) => {
+                if e == "已取消" || e.contains("超过大小限制") {
+                    return Err(e);
+                }
+                errors.push(format!("{}：{e}", metric.label));
+            }
+        }
+    }
+    Err(if errors.is_empty() { "npm 无可用网络路径（代理配置均不可用）".to_string() } else { errors.join("；") })
 }
 
 // 单一候选的一次 GET：各 Way 依次试（web_ways），错误按类别报——
@@ -1251,5 +1372,22 @@ mod tests {
         assert_eq!(slug_report.hits[0].name, "atoll-plugin-rayburst");
         assert_eq!(slug_report.hits[0].version, "1.0.2");
         assert_eq!(slug_report.hidden, 0);
+    }
+
+    #[test]
+    fn thirdparty_endpoint_ranking_prefers_faster_mirror() {
+        let sources = NpmSources {
+            primary: "https://registry.npmjs.org".into(),
+            fallback: Some("https://registry.npmmirror.com".into()),
+        };
+        let ordered = rank_npm_urls(&sources, "https://registry.npmjs.org/atoll-plugin-demo/-/atoll-plugin-demo-1.0.0.tgz", |spec| {
+            if spec.url.contains("registry.npmjs.org") {
+                crate::sources::ProbeSample { reachable: true, missing: false, http_status: Some(200), ttfb_ms: 900, speed_kbps: 25.0, error: None }
+            } else {
+                crate::sources::ProbeSample { reachable: true, missing: false, http_status: Some(200), ttfb_ms: 35, speed_kbps: 2800.0, error: None }
+            }
+        });
+        assert_eq!(ordered[0].0, "https://registry.npmmirror.com");
+        assert_eq!(ordered[1].0, "https://registry.npmjs.org");
     }
 }

@@ -1,7 +1,7 @@
 [package]
 # 3.0.0 品牌重命名：包名 atoll，产出程序叫 Atoll.exe。
 name = "atoll"
-version = "3.0.0"
+version = "3.0.1"
 edition = "2021"
 license = "MIT"
 authors = ["Pengjie Zhou", "Fish-under-sea"]

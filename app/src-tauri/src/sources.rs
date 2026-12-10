@@ -29,9 +29,32 @@
 //!   到最终位置（captain 复核 §13.4）。
 //! - 错误聚合保留每个候选的 label 与原因，不只剩最后一条。
 
+use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+/// 待测速排序的候选端点描述。
+#[derive(Clone, Debug, PartialEq)]
+pub struct EndpointSpec {
+    pub label: String,
+    pub url: String,
+    pub prefer_bonus: f64,
+}
+
+/// 单个候选端点的测速/延迟/可达性探测结果与综合权重。
+#[derive(Clone, Debug, PartialEq)]
+pub struct EndpointMetric {
+    pub label: String,
+    pub url: String,
+    pub reachable: bool,
+    pub missing: bool,
+    pub http_status: Option<u16>,
+    pub ttfb_ms: u64,
+    pub speed_kbps: f64,
+    pub weight: f64,
+    pub error: Option<String>,
+}
 
 /// 一个候选地址：给人看的来源名，和真正要请求的地址。
 #[derive(Clone, Debug, PartialEq)]
@@ -391,7 +414,8 @@ fn get_once(url: &str, deadline: Instant, limit: u64) -> Result<Vec<u8>, (FailKi
     })
 }
 
-/// 一个候选地址的一次流式落地：`sink` 决定把正文写到哪里（测试据此不碰磁盘契约）。
+/// 一个候选地址的一次流式落地（保留给旧预算语义参考，实际主路径用 `get_to_file_stream`）。
+#[allow(dead_code)]
 fn get_to_file(url: &str, deadline: Instant, limit: u64, out: &Path, on_bytes: &mut dyn FnMut(u64, Option<u64>)) -> Result<u64, (FailKind, String)> {
     if secure_url(url).is_err() {
         return Err((FailKind::Url, "资源地址无效或不是 HTTPS".into()));
@@ -579,26 +603,363 @@ where
 
 /// 真实流式下载（大包：更新包、LHM、PawnIO）。`out` 必须是调用方的私有暂存路径。
 pub fn fetch_to_file(url: &str, budget: Duration, limit: u64, out: &Path) -> Result<Source, Fail> {
-    if let Some(parent) = out.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    walk_file(url, budget, limit, out, |pick, remaining, limit| {
-        get_to_file(&pick.url, Instant::now() + remaining, limit, out, &mut |_, _| {})
-    })
+    fetch_to_file_with_progress(url, budget, limit, out, |_, _| {})
 }
 
-/// 同上，但按已写字节回报进度（`get, total`；total 未知是 None）。LHM 的 zip 要在
-/// 设置页显示 MB 进度，又不许为它另写一套网络实现。
-pub fn fetch_to_file_with_progress<F>(url: &str, budget: Duration, limit: u64, out: &Path, mut on_bytes: F) -> Result<Source, Fail>
+/// 综合评估单个端点的下载权重：
+/// - `missing`（如 HTTP 404/410 制品不存在）记为极低权重 `-1000.0`，置底便于快速跳过；
+/// - 其它不可达（超时/TLS/5xx 等）记为 `-100.0 + prefer_bonus`，仅作兜底排序；
+/// - 可达端点按 **实测吞吐分（最高 60） + 首字节延迟分（最高 30） + 偏好加权** 计分。
+///   若端点仅响应 HEAD 或未携带可用样本字节（`speed_kbps <= 0`），吞吐分取保守基准 18 分，
+///   避免被误杀，同时让实测高带宽节点自然胜出。
+pub fn score_endpoint(reachable: bool, missing: bool, ttfb_ms: u64, speed_kbps: f64, prefer_bonus: f64) -> f64 {
+    if missing {
+        return -1000.0;
+    }
+    if !reachable {
+        return -100.0 + prefer_bonus.clamp(-20.0, 20.0);
+    }
+    let speed_score = if speed_kbps > 0.0 {
+        ((speed_kbps + 1.0).log2() * 5.0).clamp(0.0, 60.0)
+    } else {
+        18.0
+    };
+    let latency_score = 30.0 * (250.0 / (250.0 + ttfb_ms as f64));
+    speed_score + latency_score + prefer_bonus
+}
+
+#[derive(Clone, Debug)]
+pub struct ProbeSample {
+    pub reachable: bool,
+    pub missing: bool,
+    pub http_status: Option<u16>,
+    pub ttfb_ms: u64,
+    pub speed_kbps: f64,
+    pub error: Option<String>,
+}
+
+/// 并发执行可注入的探测逻辑并按 `weight` 降序排列（测试可不触真网）。
+pub fn rank_endpoints_with<F>(specs: &[EndpointSpec], probe: F) -> Vec<EndpointMetric>
+where
+    F: Fn(&EndpointSpec) -> ProbeSample + Sync,
+{
+    if specs.is_empty() {
+        return Vec::new();
+    }
+    // 保留原顺序中的去重（同一 URL 只测一次）。
+    let mut unique: Vec<EndpointSpec> = Vec::with_capacity(specs.len());
+    let mut seen: HashSet<String> = HashSet::new();
+    for spec in specs {
+        if seen.insert(spec.url.clone()) {
+            unique.push(spec.clone());
+        }
+    }
+    let probe_ref = &probe;
+    let mut metrics: Vec<EndpointMetric> = std::thread::scope(|scope| {
+        let handles: Vec<_> = unique
+            .iter()
+            .map(|spec| {
+                scope.spawn(move || {
+                    let s = probe_ref(spec);
+                    let weight = score_endpoint(s.reachable, s.missing, s.ttfb_ms, s.speed_kbps, spec.prefer_bonus);
+                    EndpointMetric {
+                        label: spec.label.clone(),
+                        url: spec.url.clone(),
+                        reachable: s.reachable,
+                        missing: s.missing,
+                        http_status: s.http_status,
+                        ttfb_ms: s.ttfb_ms,
+                        speed_kbps: s.speed_kbps,
+                        weight,
+                        error: s.error,
+                    }
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().expect("endpoint probe thread panicked")).collect()
+    });
+    metrics.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+    metrics
+}
+
+/// 并发探测多个候选端点的真实可达性、TTFB 延迟与前 64 KiB Range 采样吞吐，并按权重排序。
+pub fn rank_endpoints(specs: &[EndpointSpec], probe_timeout: Duration) -> Vec<EndpointMetric> {
+    rank_endpoints_with(specs, |spec| probe_endpoint_once(&spec.url, probe_timeout))
+}
+
+fn probe_endpoint_once(url: &str, timeout: Duration) -> ProbeSample {
+    probe_endpoint_with_guard(url, timeout, &|_, next| secure_url(next).map(|_| ()))
+}
+
+/// 同 [`probe_endpoint_once`]，但允许调用方注入跳转校验（如 `plugin_store` 的站内域名白名单）。
+pub fn probe_endpoint_with_guard(
+    url: &str,
+    timeout: Duration,
+    check_hop: &(dyn Fn(&tauri::Url, &str) -> Result<(), String> + Sync),
+) -> ProbeSample {
+    let Ok(start) = secure_url(url) else {
+        return ProbeSample { reachable: false, missing: false, http_status: None, ttfb_ms: timeout.as_millis() as u64, speed_kbps: 0.0, error: Some("资源地址无效或不是 HTTPS".into()) };
+    };
+    let mut last_err: Option<String> = None;
+    let mut last_status: Option<u16> = None;
+    let deadline = Instant::now() + timeout;
+
+    for way in crate::proxy::web_ways(url) {
+        let Some(remaining) = left(deadline) else { break };
+        let Some(agent) = way.probe_agent_with(remaining, |c| c.max_redirects(0).http_status_as_error(false)) else {
+            last_err = Some(format!("{}: 代理不可用", way.name()));
+            continue;
+        };
+        let mut at = start.clone();
+        let mut hops = 0usize;
+        let mut hop_failed = false;
+        let t0 = Instant::now();
+        let mut response_opt = None;
+        loop {
+            let res = agent
+                .get(at.as_str())
+                .header("user-agent", "Atoll")
+                .header("accept", "*/*")
+                .header("range", "bytes=0-65535")
+                .call();
+            match res {
+                Ok(resp) => {
+                    let status = resp.status().as_u16();
+                    if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                        if hops >= crate::config::plugin_redirect_hops() {
+                            last_err = Some(format!("跳转次数超过限制（{status}）"));
+                            hop_failed = true;
+                            break;
+                        }
+                        let Some(next) = resp.headers().get("location").and_then(|v| v.to_str().ok()).and_then(|l| redirected(at.as_str(), l)) else {
+                            last_err = Some(format!("跳转地址无效（{status}）"));
+                            hop_failed = true;
+                            break;
+                        };
+                        if let Err(e) = check_hop(&at, &next) {
+                            last_err = Some(e);
+                            hop_failed = true;
+                            break;
+                        }
+                        let Ok(parsed) = tauri::Url::parse(&next) else {
+                            last_err = Some("跳转地址解析失败".into());
+                            hop_failed = true;
+                            break;
+                        };
+                        at = parsed;
+                        hops += 1;
+                        continue;
+                    }
+                    response_opt = Some(resp);
+                    break;
+                }
+                Err(e) => {
+                    last_err = Some(format!("{}: {}", way.name(), net_words(&e)));
+                    hop_failed = true;
+                    break;
+                }
+            }
+        }
+        if hop_failed { continue; }
+        let Some(mut resp) = response_opt else { continue };
+        let status = resp.status().as_u16();
+        let ttfb_ms = t0.elapsed().as_millis().max(1) as u64;
+        last_status = Some(status);
+
+        if matches!(status, 404 | 410) {
+            return ProbeSample { reachable: false, missing: true, http_status: Some(status), ttfb_ms, speed_kbps: 0.0, error: Some(format!("HTTP {status}")) };
+        }
+        if matches!(status, 416 | 405 | 501) {
+            // 服务端拒绝 Range：退回到轻量 HEAD 确认可达。
+            if let Ok(head_resp) = agent.head(at.as_str()).header("user-agent", "Atoll").call() {
+                let h_status = head_resp.status().as_u16();
+                let h_ttfb = t0.elapsed().as_millis().max(1) as u64;
+                if matches!(h_status, 404 | 410) {
+                    return ProbeSample { reachable: false, missing: true, http_status: Some(h_status), ttfb_ms: h_ttfb, speed_kbps: 0.0, error: Some(format!("HTTP {h_status}")) };
+                }
+                let ok = (200..400).contains(&h_status);
+                return ProbeSample { reachable: ok, missing: false, http_status: Some(h_status), ttfb_ms: h_ttfb, speed_kbps: 0.0, error: if ok { None } else { Some(format!("HTTP {h_status}")) } };
+            }
+            continue;
+        }
+        if status == 200 || status == 206 {
+            // 采样最多 64 KiB 来评估瞬时下行速度，随即关闭连接不拖慢后续下载。
+            let sample_begin = Instant::now();
+            let mut reader = resp.body_mut().with_config().limit(65_536).reader();
+            let mut buf = [0u8; 16 * 1024];
+            let mut read_bytes = 0usize;
+            while read_bytes < 65_536 {
+                if left(deadline).is_none() { break; }
+                match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => read_bytes += n,
+                    Err(_) => break,
+                }
+            }
+            let body_secs = sample_begin.elapsed().as_secs_f64().max(0.005);
+            let speed_kbps = if read_bytes > 0 { (read_bytes as f64 / 1024.0) / body_secs } else { 0.0 };
+            return ProbeSample { reachable: true, missing: false, http_status: Some(status), ttfb_ms, speed_kbps, error: None };
+        }
+        last_err = Some(format!("HTTP {status}"));
+    }
+
+    ProbeSample {
+        reachable: false,
+        missing: false,
+        http_status: last_status,
+        ttfb_ms: timeout.as_millis() as u64,
+        speed_kbps: 0.0,
+        error: last_err.or_else(|| Some("端点不可达或探测超时".into())),
+    }
+}
+
+/// 公共流式 GET 骨架（停滞超时 `stall` + 硬上限 `max_total`，绝不用 30s 短 `timeout_global`
+/// 误杀慢速稳态传输）：走 `proxy::web_ways` + 手动安全跳转，把 200 正文交给 `take`。
+pub fn stream_with_ways<R>(
+    url: &str,
+    stall: Duration,
+    max_total: Duration,
+    check_hop: &dyn Fn(&tauri::Url, &str) -> Result<(), String>,
+    mut take: impl FnMut(&crate::proxy::Way, ureq::http::Response<ureq::Body>) -> Result<R, String>,
+) -> Result<R, (FailKind, String)> {
+    let start = secure_url(url).map_err(|e| (FailKind::Url, e))?;
+    let mut failures: Vec<String> = Vec::new();
+    let mut kind = FailKind::Url;
+    for way in crate::proxy::web_ways(url) {
+        let Some(agent) = way.stream_agent_with(stall, Some(max_total), |config| config.max_redirects(0).http_status_as_error(false)) else {
+            failures.push(format!("{}: 代理不可用", way.name()));
+            continue;
+        };
+        let mut at = start.clone();
+        let mut hops = 0usize;
+        loop {
+            let accept = if at.host_str() == Some("api.github.com") { "application/vnd.github.raw+json" } else { "*/*" };
+            let response = match agent.get(at.as_str()).header("user-agent", "Atoll").header("accept", accept).call() {
+                Ok(response) => response,
+                Err(error) => {
+                    let words = net_words(&error);
+                    kind = kind.worse(kind_of(&words));
+                    failures.push(format!("{}: {words}", way.name()));
+                    break;
+                }
+            };
+            let status = response.status().as_u16();
+            if (300..400).contains(&status) {
+                if hops >= crate::config::plugin_redirect_hops() {
+                    return Err((FailKind::Redirect, format!("跳转次数超过限制（{status}）")));
+                }
+                let Some(next) = response.headers().get("location").and_then(|v| v.to_str().ok()).and_then(|l| redirected(at.as_str(), l)) else {
+                    return Err((FailKind::Redirect, format!("跳转地址无效或不是 HTTPS（{status}）")));
+                };
+                if let Err(e) = check_hop(&at, &next) {
+                    return Err((FailKind::Redirect, e));
+                }
+                at = tauri::Url::parse(&next).map_err(|_| (FailKind::Redirect, "跳转地址无效".to_string()))?;
+                hops += 1;
+                continue;
+            }
+            if status == 404 || status == 410 {
+                return Err((FailKind::Http, format!("HTTP {status}")));
+            }
+            if status != 200 {
+                return Err((FailKind::Http, format!("HTTP {status}")));
+            }
+            return take(&way, response).map_err(|error| (kind_of(&error), error));
+        }
+    }
+    Err((kind, if failures.is_empty() { "没有可用的网络路径".into() } else { failures.join("；") }))
+}
+
+/// 流式落盘单个已选定 URL（使用 `download_stall_timeout` + `download_max_timeout`）。
+/// 返回 `(写入字节数, 代理路径名)`，失败会自动删半截临时文件。
+pub fn get_to_file_stream(
+    url: &str,
+    limit: u64,
+    out: &Path,
+    on_bytes: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<(u64, String), (FailKind, String)> {
+    let temp = temp_beside(out);
+    let stall = crate::config::download_stall_timeout();
+    let max_total = crate::config::download_max_timeout();
+    let written = stream_with_ways(
+        url,
+        stall,
+        max_total,
+        &|_, next| secure_url(next).map(|_| ()),
+        |way, mut response| {
+            let total = response.body().content_length();
+            on_bytes(0, total);
+            let mut reader = response.body_mut().with_config().limit(limit).reader();
+            let mut file = std::fs::File::create(&temp).map_err(|e| format!("写入失败：{e}"))?;
+            let mut got = 0u64;
+            let mut buf = vec![0u8; 64 * 1024];
+            loop {
+                let n = reader.read(&mut buf).map_err(|e| format!("下载中断：{e}"))?;
+                if n == 0 { break; }
+                got = got.saturating_add(n as u64);
+                if got > limit {
+                    return Err(format!("超过大小限制（{limit} 字节）"));
+                }
+                std::io::Write::write_all(&mut file, &buf[..n]).map_err(|e| format!("写入失败：{e}"))?;
+                on_bytes(got, total);
+            }
+            std::io::Write::flush(&mut file).map_err(|e| format!("写入失败：{e}"))?;
+            Ok((got, way.name().to_string()))
+        },
+    );
+    match written {
+        Ok((bytes, way_name)) => {
+            if let Err(error) = std::fs::rename(&temp, out) {
+                let _ = std::fs::remove_file(&temp);
+                return Err((FailKind::Io, format!("落盘失败：{error}")));
+            }
+            Ok((bytes, way_name))
+        }
+        Err(error) => {
+            let _ = std::fs::remove_file(&temp);
+            Err(error)
+        }
+    }
+}
+
+/// 真实流式下载大包：先对 [`candidates(url)`] 并发测速（可达性 + 延迟 + Range 速度）并按权重
+/// 排序，再按最高权重顺次用停滞超时流式下载（慢速不断流）。
+pub fn fetch_to_file_with_progress<F>(url: &str, _budget: Duration, limit: u64, out: &Path, mut on_bytes: F) -> Result<Source, Fail>
 where
     F: FnMut(u64, Option<u64>),
 {
     if let Some(parent) = out.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    walk_file(url, budget, limit, out, |pick, remaining, limit| {
-        get_to_file(&pick.url, Instant::now() + remaining, limit, out, &mut on_bytes)
-    })
+    let cands = candidates(url);
+    let specs: Vec<EndpointSpec> = cands
+        .iter()
+        .enumerate()
+        .map(|(i, p)| EndpointSpec {
+            label: p.label.to_string(),
+            url: p.url.clone(),
+            prefer_bonus: (cands.len().saturating_sub(i)) as f64 * 2.0,
+        })
+        .collect();
+    let ranked = rank_endpoints(&specs, crate::config::endpoint_probe_timeout());
+    let mut tried = Vec::new();
+    let mut kind = FailKind::Url;
+    for metric in ranked {
+        let label = cands.iter().find(|p| p.url == metric.url).map(|p| p.label).unwrap_or("下载源");
+        if metric.missing {
+            tried.push(Attempt { label, url: metric.url, error: "探活 HTTP 404/410（不存在）".into() });
+            kind = kind.worse(FailKind::Http);
+            continue;
+        }
+        match get_to_file_stream(&metric.url, limit, out, &mut on_bytes) {
+            Ok((bytes, _)) => return Ok(Source { label, url: metric.url, bytes }),
+            Err((error_kind, error)) => {
+                kind = kind.worse(error_kind);
+                tried.push(Attempt { label, url: metric.url, error });
+            }
+        }
+    }
+    Err(Fail { kind, timeout: false, tried })
 }
 
 /// 镜像类配置（`ATOLL_GITEE_REPO` / `ATOLL_GH_PROXY` / `ATOLL_MIRROR_PREFER` …）
@@ -1017,5 +1378,85 @@ mod tests {
                 assert_eq!(seen, vec![DOCK_ASSET.to_string(), DOCK_GITEE_ASSET.to_string()], "顺序：原地址 → Gitee 附件");
             });
         });
+    }
+
+    #[test]
+    fn endpoint_ranking_weights_speed_latency_and_reachability() {
+        let specs = vec![
+            EndpointSpec { label: "slow-primary".into(), url: "https://a.example/pkg.tgz".into(), prefer_bonus: 4.0 },
+            EndpointSpec { label: "missing-404".into(), url: "https://b.example/pkg.tgz".into(), prefer_bonus: 10.0 },
+            EndpointSpec { label: "fast-mirror".into(), url: "https://c.example/pkg.tgz".into(), prefer_bonus: 2.0 },
+        ];
+        let began = Instant::now();
+        let ranked = rank_endpoints_with(&specs, |spec| {
+            // 并发执行：每个端点睡 60ms，串行会 >=180ms，并发应在 ~100ms 内完成。
+            std::thread::sleep(Duration::from_millis(60));
+            if spec.label == "slow-primary" {
+                ProbeSample { reachable: true, missing: false, http_status: Some(200), ttfb_ms: 950, speed_kbps: 45.0, error: None }
+            } else if spec.label == "missing-404" {
+                ProbeSample { reachable: false, missing: true, http_status: Some(404), ttfb_ms: 40, speed_kbps: 0.0, error: Some("HTTP 404".into()) }
+            } else {
+                ProbeSample { reachable: true, missing: false, http_status: Some(200), ttfb_ms: 45, speed_kbps: 3200.0, error: None }
+            }
+        });
+        assert!(began.elapsed() < Duration::from_millis(165), "探测必须是并发的：{:?}", began.elapsed());
+        let order: Vec<&str> = ranked.iter().map(|m| m.label.as_str()).collect();
+        assert_eq!(order, vec!["fast-mirror", "slow-primary", "missing-404"]);
+        assert!(ranked[0].weight > ranked[1].weight && ranked[1].weight > 0.0);
+        assert!(ranked[2].weight <= -900.0);
+    }
+
+    #[test]
+    fn slow_steady_stream_outlives_stall_timeout_without_global_cutoff() {
+        use std::io::Write;
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut req_buf = [0u8; 512];
+            let _ = conn.read(&mut req_buf);
+            let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n");
+            let _ = conn.flush();
+            // 每次隔 120ms 发 2 字节，共 5 次 = ~600ms，故意超过 350ms 单次停滞窗口，
+            // 但单包间间隔 120ms < 350ms，验证不会像老的 timeout_global(350ms) 那样被截断！
+            for chunk in [b"ab", b"cd", b"ef", b"gh", b"ij"] {
+                std::thread::sleep(Duration::from_millis(120));
+                let _ = conn.write_all(chunk);
+                let _ = conn.flush();
+            }
+        });
+        let agent = crate::proxy::Way::Straight
+            .stream_agent_with(Duration::from_millis(350), Some(Duration::from_secs(10)), |c| c)
+            .unwrap();
+        let mut resp = agent.get(&format!("http://{addr}/slow.bin")).call().expect("request ok");
+        let body = resp.body_mut().read_to_vec().expect("slow steady stream should finish intact");
+        assert_eq!(body, b"abcdefghij");
+        let _ = handle.join();
+    }
+
+    #[test]
+    fn truly_stalled_stream_is_aborted_at_stall_timeout() {
+        use std::io::Write;
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut req_buf = [0u8; 512];
+            let _ = conn.read(&mut req_buf);
+            let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nabc");
+            let _ = conn.flush();
+            // 故意完全卡死 900ms > 300ms stall_timeout
+            std::thread::sleep(Duration::from_millis(900));
+        });
+        let began = Instant::now();
+        let agent = crate::proxy::Way::Straight
+            .stream_agent_with(Duration::from_millis(300), Some(Duration::from_secs(10)), |c| c)
+            .unwrap();
+        let mut resp = agent.get(&format!("http://{addr}/stalled.bin")).call().expect("headers ok");
+        let err = resp.body_mut().read_to_vec().expect_err("stalled stream must abort quickly");
+        assert!(began.elapsed() < Duration::from_millis(850), "应在停滞窗口内快速断开：{:?}, {err}", began.elapsed());
+        let _ = handle.join();
     }
 }

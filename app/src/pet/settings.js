@@ -799,14 +799,14 @@
     wallpaperZoom: 100,
     glass: {
       preset: 'balanced',
-      surfaceOp: 38,
+      surfaceOp: 32,
       surfaceBlur: 18,
-      cardOp: 22,
-      cardBlur: 12,
-      overlayOp: 45,
-      overlayBlur: 16,
-      controlOp: 28,
-      controlBlur: 8,
+      cardOp: 32,
+      cardBlur: 18,
+      overlayOp: 84,
+      overlayBlur: 22,
+      controlOp: 26,
+      controlBlur: 10,
     },
     headingColor: '',
     textColor: '',
@@ -814,11 +814,12 @@
   }
   const GLASS_PRESETS = {
     off: { surfaceOp: 100, surfaceBlur: 0, cardOp: 100, cardBlur: 0, overlayOp: 100, overlayBlur: 0, controlOp: 100, controlBlur: 0 },
-    light: { surfaceOp: 62, surfaceBlur: 10, cardOp: 46, cardBlur: 8, overlayOp: 68, overlayBlur: 12, controlOp: 52, controlBlur: 6 },
-    balanced: { surfaceOp: 38, surfaceBlur: 18, cardOp: 22, cardBlur: 12, overlayOp: 45, overlayBlur: 16, controlOp: 28, controlBlur: 8 },
-    clear: { surfaceOp: 18, surfaceBlur: 24, cardOp: 12, cardBlur: 16, overlayOp: 25, overlayBlur: 20, controlOp: 16, controlBlur: 10 },
+    light: { surfaceOp: 56, surfaceBlur: 12, cardOp: 56, cardBlur: 12, overlayOp: 86, overlayBlur: 20, controlOp: 48, controlBlur: 8 },
+    balanced: { surfaceOp: 32, surfaceBlur: 18, cardOp: 32, cardBlur: 18, overlayOp: 84, overlayBlur: 22, controlOp: 26, controlBlur: 10 },
+    clear: { surfaceOp: 0, surfaceBlur: 8, cardOp: 0, cardBlur: 8, overlayOp: 84, overlayBlur: 24, controlOp: 14, controlBlur: 6 },
   }
   let widgetsFoldOpen = false
+  let glassZonesOpen = false
   let cpState = null
   const colorPop = document.createElement('div')
   colorPop.className = 'cp-popover'
@@ -1190,17 +1191,33 @@
     if (gIn && document.activeElement !== gIn) gIn.value = String(g)
     if (bIn && document.activeElement !== bIn) bIn.value = String(b)
   }
+  function isClearGlassState(dl) {
+    const g = dl?.glass || DOCK_LOOK_DEFAULT.glass
+    const surfOp = Number(g.surfaceOp ?? 32)
+    const cardOp = Number(g.cardOp ?? surfOp)
+    return dl?.mode === 'glass' && (g.preset === 'clear' || Math.min(surfOp, cardOp) <= 15)
+  }
+  function defaultTypoPalette(dl) {
+    if (dl?.mode === 'light') {
+      return { headingColor: '#0f172a', textColor: '#1e293b', mutedColor: '#475569' }
+    }
+    if (isClearGlassState(dl)) {
+      return { headingColor: '#ffffff', textColor: '#f8fafc', mutedColor: '#cbd5e1' }
+    }
+    return { headingColor: '#ffffff', textColor: '#f5f5f7', mutedColor: '#a1a1a6' }
+  }
   function openColorPop(key, anchorEl) {
     if (!colorPop.hidden && cpState?.key === key) {
       closeColorPop()
       return
     }
     const dl = dockLookOf()
+    const defaults = defaultTypoPalette(dl)
     const fallbacks = {
       accent: String(snap?.winLook?.accent || '#0078d4').toLowerCase(),
-      headingColor: dl.mode === 'light' ? '#111113' : '#ffffff',
-      textColor: dl.mode === 'light' ? '#1b1b1f' : '#f5f5f7',
-      mutedColor: dl.mode === 'light' ? '#5d5d5d' : '#a1a1a6',
+      headingColor: defaults.headingColor,
+      textColor: defaults.textColor,
+      mutedColor: defaults.mutedColor,
     }
     const raw = key === 'accent'
       ? (dl.accentMode === 'custom' ? (dl.accent || fallbacks.accent) : fallbacks.accent)
@@ -1334,11 +1351,14 @@
       : (/^#[0-9a-f]{6}$/i.test(sysAccent) ? sysAccent : (light ? '#005fb8' : '#5e9bff'))
     const g = dl.glass || DOCK_LOOK_DEFAULT.glass
     const wp = resolveWallpaperFrame(dl, snap.dockPaperUrl || '')
+    const clearGlass = isClearGlassState(dl)
+    const defaults = defaultTypoPalette(dl)
     return {
       mode,
       baseMode: light ? 'light' : 'dark',
       accent,
       glassTinted,
+      clearGlass,
       glass: { enabled: mode === 'glass', ...g },
       wallpaper: {
         url: snap.dockPaperUrl || '',
@@ -1349,9 +1369,9 @@
         zoom: wp.zoom,
       },
       typography: {
-        headingColor: dl.headingColor || '',
-        textColor: dl.textColor || '',
-        mutedColor: dl.mutedColor || '',
+        headingColor: dl.headingColor || (clearGlass ? defaults.headingColor : ''),
+        textColor: dl.textColor || (clearGlass ? defaults.textColor : ''),
+        mutedColor: dl.mutedColor || (clearGlass ? defaults.mutedColor : ''),
       },
     }
   }
@@ -1377,13 +1397,22 @@
       ['wallpaperDim', dl.wallpaperDim ?? 58, '%'],
       ['glass.surfaceOp', g.surfaceOp, '%'],
       ['glass.surfaceBlur', g.surfaceBlur, 'px'],
-      ['glass.cardOp', g.cardOp, '%'],
-      ['glass.cardBlur', g.cardBlur, 'px'],
       ['glass.overlayOp', g.overlayOp, '%'],
       ['glass.overlayBlur', g.overlayBlur, 'px'],
       ['glass.controlOp', g.controlOp, '%'],
       ['glass.controlBlur', g.controlBlur, 'px'],
     ]
+    const zonesBox = body.querySelector('[data-glass-zones-box]')
+    const zonesBtn = body.querySelector('[data-glass-custom-fold]')
+    const showZones = g.preset === 'custom' || glassZonesOpen
+    if (zonesBox && zonesBox.hidden !== !showZones) {
+      zonesBox.hidden = !showZones
+      relayout()
+    }
+    if (zonesBtn) {
+      zonesBtn.classList.toggle('on', showZones)
+      zonesBtn.setAttribute('aria-expanded', String(showZones))
+    }
     for (const [key, val, unit] of sliders) {
       const inp = body.querySelector(`[data-dock-look="${key}"]`)
       if (inp && Number(inp.value) !== Number(val)) inp.value = String(val)
@@ -1411,11 +1440,7 @@
       if (dot) dot.style.background = curAccent
       if (hexEl) hexEl.textContent = accentCleared ? (lang === 'zh' ? '默认' : 'Default') : curAccent
     }
-    const typoFallbacks = {
-      headingColor: dl.mode === 'light' ? '#111113' : '#ffffff',
-      textColor: dl.mode === 'light' ? '#1b1b1f' : '#f5f5f7',
-      mutedColor: dl.mode === 'light' ? '#5d5d5d' : '#a1a1a6',
-    }
+    const typoFallbacks = defaultTypoPalette(dl)
     for (const k of ['headingColor', 'textColor', 'mutedColor']) {
       const item = body.querySelector(`[data-typo-item="${k}"]`)
       if (!item) continue
@@ -1503,7 +1528,8 @@
     if (key.startsWith('glass.')) {
       const gk = key.slice(6)
       const val = Math.max(0, Number(target.value) || 0)
-      const glass = { ...cur.glass, preset: 'custom', [gk]: val }
+      const linked = gk === 'surfaceOp' ? { cardOp: val } : gk === 'surfaceBlur' ? { cardBlur: val } : {}
+      const glass = { ...cur.glass, preset: 'custom', [gk]: val, ...linked }
       const rv = target.parentElement?.querySelector('.rv')
       if (rv) rv.textContent = `${val}${gk.endsWith('Blur') ? 'px' : '%'}`
       return dockLookSave({ ...cur, glass }, keep)
@@ -1526,15 +1552,19 @@
     const root = rootEl.style
     const light = info.mode === 'light'
     const glassOn = info.glass.enabled
+    const clearGlass = !!info.clearGlass
     document.body.classList.toggle('dock-light', light)
     document.body.classList.toggle('dock-glass', glassOn)
+    document.body.classList.toggle('dock-clear', clearGlass)
     if (light) document.body.classList.add('tb-light')
     else document.body.classList.remove('tb-light')
     document.body.dataset.dockMode = info.mode
     document.body.dataset.dockGlass = glassOn ? '1' : '0'
+    document.body.dataset.dockClear = clearGlass ? '1' : '0'
     if (rootEl.dataset) {
       rootEl.dataset.dockMode = info.mode
       rootEl.dataset.dockGlass = glassOn ? '1' : '0'
+      rootEl.dataset.dockClear = clearGlass ? '1' : '0'
     }
     layer.style.setProperty('--sys-accent', info.accent)
     root.setProperty('--sys-accent', info.accent)
@@ -1571,14 +1601,14 @@
       layer.style.removeProperty('--g5')
     }
     const g = info.glass
-    root.setProperty('--dock-glass-surface-op', String((g.surfaceOp ?? 38) / 100))
+    root.setProperty('--dock-glass-surface-op', String((g.surfaceOp ?? 32) / 100))
     root.setProperty('--dock-glass-surface-blur', `${g.surfaceBlur ?? 18}px`)
-    root.setProperty('--dock-glass-card-op', String((g.cardOp ?? 22) / 100))
-    root.setProperty('--dock-glass-card-blur', `${g.cardBlur ?? 12}px`)
-    root.setProperty('--dock-glass-overlay-op', String((g.overlayOp ?? 45) / 100))
-    root.setProperty('--dock-glass-overlay-blur', `${g.overlayBlur ?? 16}px`)
-    root.setProperty('--dock-glass-control-op', String((g.controlOp ?? 28) / 100))
-    root.setProperty('--dock-glass-control-blur', `${g.controlBlur ?? 8}px`)
+    root.setProperty('--dock-glass-card-op', String((g.cardOp ?? g.surfaceOp ?? 32) / 100))
+    root.setProperty('--dock-glass-card-blur', `${g.cardBlur ?? g.surfaceBlur ?? 18}px`)
+    root.setProperty('--dock-glass-overlay-op', String((g.overlayOp ?? 84) / 100))
+    root.setProperty('--dock-glass-overlay-blur', `${g.overlayBlur ?? 22}px`)
+    root.setProperty('--dock-glass-control-op', String((g.controlOp ?? 26) / 100))
+    root.setProperty('--dock-glass-control-blur', `${g.controlBlur ?? 10}px`)
     document.body.classList.toggle('dock-has-paper', !!info.wallpaper.url)
     if (info.wallpaper.url) {
       root.setProperty('--dock-wallpaper-url', `url("${info.wallpaper.url}")`)
@@ -1678,6 +1708,9 @@
       </div>`
     }
 
+    const showZones = g.preset === 'custom' || glassZonesOpen
+    const typoDefaults = defaultTypoPalette(dl)
+
     return `<div class="ilook-cards-stack">
         <div class="ilook-sec-card">
           <div class="ilook-paper-top">
@@ -1703,16 +1736,21 @@
               </div>
             </div>
           </div>
-          ${glassRegion('s.glass.surface', 's.glass.surfaceNote', 'glass.surfaceOp', g.surfaceOp, 'glass.surfaceBlur', g.surfaceBlur)}
-          ${glassRegion('s.glass.card', 's.glass.cardNote', 'glass.cardOp', g.cardOp, 'glass.cardBlur', g.cardBlur)}
-          ${glassRegion('s.glass.overlay', 's.glass.overlayNote', 'glass.overlayOp', g.overlayOp, 'glass.overlayBlur', g.overlayBlur)}
-          ${glassRegion('s.glass.control', 's.glass.controlNote', 'glass.controlOp', g.controlOp, 'glass.controlBlur', g.controlBlur)}
+          <div class="glass-custom-toggle-bar">
+            <span class="glass-reg-d">${esc(T('s.glass.customFoldNote'))}</span>
+            <button type="button" class="pbtn sm${showZones ? ' on' : ''}" data-glass-custom-fold aria-expanded="${showZones}">${esc(T('s.glass.customToggle'))}</button>
+          </div>
+          <div class="glass-zones-wrap" data-glass-zones-box${showZones ? '' : ' hidden'}>
+            ${glassRegion('s.glass.surface', 's.glass.surfaceNote', 'glass.surfaceOp', g.surfaceOp, 'glass.surfaceBlur', g.surfaceBlur)}
+            ${glassRegion('s.glass.overlay', 's.glass.overlayNote', 'glass.overlayOp', g.overlayOp, 'glass.overlayBlur', g.overlayBlur)}
+            ${glassRegion('s.glass.control', 's.glass.controlNote', 'glass.controlOp', g.controlOp, 'glass.controlBlur', g.controlBlur)}
+          </div>
         </div>
         <div class="ilook-sec-card">
           <div class="ilook-box-head"><span class="ilook-box-title">${esc(T('s.typo'))}</span><span class="ilook-box-note">${esc(T('s.typoNote'))}</span></div>
-          ${typoRow('headingColor', T('s.typo.heading'), dl.mode === 'light' ? '#111113' : '#ffffff')}
-          ${typoRow('textColor', T('s.typo.text'), dl.mode === 'light' ? '#1b1b1f' : '#f5f5f7')}
-          ${typoRow('mutedColor', T('s.typo.muted'), dl.mode === 'light' ? '#5d5d5d' : '#a1a1a6')}
+          ${typoRow('headingColor', T('s.typo.heading'), typoDefaults.headingColor)}
+          ${typoRow('textColor', T('s.typo.text'), typoDefaults.textColor)}
+          ${typoRow('mutedColor', T('s.typo.muted'), typoDefaults.mutedColor)}
         </div>
       </div>`
   }
@@ -5376,9 +5414,15 @@
     if (glassPreset) {
       const cur = dockLookOf()
       const p = glassPreset.dataset.glassPreset
+      if (p === 'custom') glassZonesOpen = true
       const vals = GLASS_PRESETS[p] || cur.glass
       const mode = p === 'off' && cur.mode === 'glass' ? 'dark' : p !== 'off' ? 'glass' : cur.mode
       return dockLookSave({ ...cur, mode, glass: { ...cur.glass, ...vals, preset: p } }, true)
+    }
+    if (at('[data-glass-custom-fold]')) {
+      glassZonesOpen = !glassZonesOpen
+      syncDockLookDOM()
+      return
     }
     const typoToggle = at('[data-typo-toggle]')
     if (typoToggle) {
