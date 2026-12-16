@@ -1125,7 +1125,8 @@ pub fn attach(label: &str) -> Result<Value, String> {
     if rec.ticket.is_empty() || rec.url.is_empty() {
         return Err("插件窗口页面尚未就绪".into());
     }
-    Ok(json!({"handle":rec.handle,"ticket":rec.ticket,"url":rec.url,"generation":rec.generation,"title":rec.title,"transparent":rec.transparent}))
+    let theme = app_handle().ok().map(|app| theme_snapshot(&crate::shared(app), None));
+    Ok(json!({"handle":rec.handle,"ticket":rec.ticket,"url":rec.url,"generation":rec.generation,"title":rec.title,"transparent":rec.transparent,"theme":theme}))
 }
 
 /// 容器页面报 ready：窗口这时才显示（页面 ready 之前一直隐藏）。
@@ -1134,7 +1135,11 @@ pub fn ready(label: &str) -> Result<Value, String> {
         let mut book = book();
         let rec = book.windows.values_mut().find(|rec| rec.label == label).ok_or("这个窗口没有对应的插件窗口")?;
         if rec.state == State::Ready {
-            return Ok(view(rec));
+            let mut out = view(rec);
+            if let Ok(app) = app_handle() {
+                out["theme"] = theme_snapshot(&crate::shared(app), None);
+            }
+            return Ok(out);
         }
         rec.state = State::Ready;
         rec.shown = !rec.hidden_by_dock;
@@ -1155,7 +1160,8 @@ pub fn ready(label: &str) -> Result<Value, String> {
     emit(&plugin, generation, Some(label), json!({"event":"ready","handle":handle}));
     let _ = notify_backend(&plugin, generation, json!({"event":"ready","handle":handle}));
     log(&format!("ready {} {}", short(&handle), label));
-    Ok(json!({"handle":handle}))
+    let theme = app_handle().ok().map(|app| theme_snapshot(&crate::shared(app), None));
+    Ok(json!({"handle":handle,"theme":theme}))
 }
 
 /// 容器页面的桥：插件页发来的 fish:call 全走这里。票据从登记表取，不信页面自报。
@@ -2290,6 +2296,206 @@ pub fn plugin_goo_done() -> Value {
     json!({"done": true})
 }
 
+fn valid_hex(value: &str) -> Option<String> {
+    let s = value.trim();
+    (s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())).then(|| s.to_ascii_lowercase())
+}
+
+fn sanitize_island_look_mode(v: &Value) -> Value {
+    let Some(obj) = v.as_object() else { return Value::Null };
+    let mut out = serde_json::Map::new();
+    if let Some(bg) = obj.get("bg").and_then(Value::as_str).and_then(valid_hex) { out.insert("bg".into(), json!(bg)); }
+    if let Some(op) = obj.get("op").and_then(Value::as_u64).filter(|n| *n <= 100) { out.insert("op".into(), json!(op)); }
+    if let Some(blur) = obj.get("blur").and_then(Value::as_u64).filter(|n| *n <= 60) { out.insert("blur".into(), json!(blur)); }
+    if let Some(edge) = obj.get("edge").and_then(Value::as_str).filter(|s| matches!(*s, "line" | "ring" | "none")) { out.insert("edge".into(), json!(edge)); }
+    if let Some(bare) = obj.get("bare").and_then(Value::as_bool) { out.insert("bare".into(), json!(bare)); }
+    Value::Object(out)
+}
+
+fn sanitize_island_looks(v: &Value) -> Value {
+    let Some(obj) = v.as_object() else { return Value::Null };
+    let mut out = serde_json::Map::new();
+    for mode in ["dark", "light"] {
+        if let Some(sub) = obj.get(mode) {
+            let clean = sanitize_island_look_mode(sub);
+            if !clean.is_null() { out.insert(mode.into(), clean); }
+        }
+    }
+    if out.is_empty() { Value::Null } else { Value::Object(out) }
+}
+
+/// 构造只读主题快照（与 `extension-page.js` / `settings.js#buildAppearancePayload` 同构）。
+/// 仅包含外观/配色/玻璃/胶囊视觉参数，不含任何宿主配置路径或凭据。
+pub fn build_theme_snapshot(
+    dock_look: &Value,
+    dock_paper_url: &str,
+    system_accent: Option<&str>,
+    island_look: &Value,
+    island_top_look: &Value,
+) -> Value {
+    let dock_mode = match dock_look.get("mode").and_then(Value::as_str) {
+        Some(m @ ("light" | "dark" | "glass")) => m,
+        _ => "dark",
+    };
+    let light = dock_mode == "light";
+    let scheme = if light { "light" } else { "dark" };
+    let accent_mode = match dock_look.get("accentMode").and_then(Value::as_str) {
+        Some(m @ ("system" | "custom")) => m,
+        _ => "system",
+    };
+    let custom_accent = dock_look.get("accent").and_then(Value::as_str).and_then(valid_hex);
+    let glass_tinted = accent_mode == "system" || custom_accent.is_some();
+    let fallback_accent = if light { "#005fb8" } else { "#5e9bff" };
+    let accent = if accent_mode == "custom" {
+        custom_accent.unwrap_or_else(|| fallback_accent.to_string())
+    } else {
+        system_accent.and_then(valid_hex).unwrap_or_else(|| fallback_accent.to_string())
+    };
+    let g = dock_look.get("glass");
+    let g_str = |k: &str, d: &str| g.and_then(|v| v.get(k)).and_then(Value::as_str).unwrap_or(d).to_string();
+    let g_num = |k: &str, d: u64, max: u64| g.and_then(|v| v.get(k)).and_then(Value::as_u64).unwrap_or(d).min(max);
+    let preset = g_str("preset", "balanced");
+    let surface_op = g_num("surfaceOp", 32, 100);
+    let surface_blur = g_num("surfaceBlur", 18, 32);
+    let card_op = g_num("cardOp", surface_op, 100);
+    let card_blur = g_num("cardBlur", surface_blur, 32);
+    let overlay_op = g_num("overlayOp", 84, 100);
+    let overlay_blur = g_num("overlayBlur", 22, 32);
+    let control_op = g_num("controlOp", 26, 100);
+    let control_blur = g_num("controlBlur", 10, 32);
+    let glass_enabled = dock_mode == "glass";
+    let clear_glass = glass_enabled && (preset == "clear" || surface_op.min(card_op) <= 15);
+    let pick_color = |key: &str, clear_default: &str| -> String {
+        dock_look.get(key).and_then(Value::as_str).and_then(valid_hex)
+            .unwrap_or_else(|| if clear_glass { clear_default.to_string() } else { String::new() })
+    };
+    let heading_color = pick_color("headingColor", "#ffffff");
+    let text_color = pick_color("textColor", "#f8fafc");
+    let muted_color = pick_color("mutedColor", "#cbd5e1");
+    let wp_dim = dock_look.get("wallpaperDim").and_then(Value::as_u64).unwrap_or(58).min(100);
+    let wp_fit = match dock_look.get("wallpaperFit").and_then(Value::as_str) {
+        Some("custom") => "custom",
+        _ => "auto",
+    };
+    let wp_x = dock_look.get("wallpaperPosX").and_then(Value::as_u64).unwrap_or(50).min(100);
+    let wp_y = dock_look.get("wallpaperPosY").and_then(Value::as_u64).unwrap_or(50).min(100);
+    let wp_zoom = dock_look.get("wallpaperZoom").and_then(Value::as_u64).unwrap_or(100).clamp(100, 250);
+    let mut colors = serde_json::Map::from_iter([
+        ("--dock-bg".into(), json!(if light { "#f3f3f3" } else { "#000" })),
+        ("--dock-card".into(), json!(if light { "#ffffff" } else { "#1c1c1e" })),
+        ("--dock-control".into(), json!(if light { "#f0f0f0" } else { "#2c2c2e" })),
+        ("--dock-line".into(), json!(if light { "#d9d9d9" } else { "#3a3a3c" })),
+        ("--dock-muted".into(), json!(if !muted_color.is_empty() { muted_color.as_str() } else if light { "#3a3a3c" } else { "#a1a1a6" })),
+        ("--dock-text".into(), json!(if !text_color.is_empty() { text_color.as_str() } else if light { "#1b1b1b" } else { "#f5f5f7" })),
+        ("--dock-accent".into(), json!(accent)),
+        ("--dock-glass-tint-surface".into(), json!(if glass_tinted { "14%" } else { "0%" })),
+        ("--dock-glass-tint-card".into(), json!(if glass_tinted { "10%" } else { "0%" })),
+        ("--dock-glass-tint-overlay".into(), json!(if glass_tinted { "12%" } else { "0%" })),
+        ("--dock-glass-tint-rim".into(), json!(if glass_tinted { "26%" } else { "0%" })),
+    ]);
+    if !heading_color.is_empty() {
+        colors.insert("--dock-heading".into(), json!(heading_color));
+    }
+    if glass_enabled {
+        colors.insert("--dock-glass-surface".into(), json!(format!("rgba(24, 26, 36, {:.2})", surface_op as f64 / 100.0)));
+        colors.insert("--dock-glass-card".into(), json!(format!("rgba(28, 30, 42, {:.2})", card_op as f64 / 100.0)));
+        colors.insert("--dock-glass-overlay".into(), json!(format!("rgba(24, 26, 36, {:.2})", overlay_op as f64 / 100.0)));
+        colors.insert("--dock-glass-control".into(), json!(format!("rgba(42, 46, 62, {:.2})", control_op as f64 / 100.0)));
+        colors.insert("--dock-glass-border".into(), json!("rgba(255, 255, 255, 0.16)"));
+    }
+    let appearance = json!({
+        "mode": dock_mode,
+        "baseMode": scheme,
+        "accent": accent,
+        "glassTinted": glass_tinted,
+        "clearGlass": clear_glass,
+        "glass": {
+            "enabled": glass_enabled,
+            "preset": preset,
+            "surfaceOp": surface_op,
+            "surfaceBlur": surface_blur,
+            "cardOp": card_op,
+            "cardBlur": card_blur,
+            "overlayOp": overlay_op,
+            "overlayBlur": overlay_blur,
+            "controlOp": control_op,
+            "controlBlur": control_blur,
+        },
+        "wallpaper": {
+            "url": dock_paper_url,
+            "dim": wp_dim,
+            "fit": wp_fit,
+            "posX": wp_x,
+            "posY": wp_y,
+            "zoom": wp_zoom,
+        },
+        "typography": {
+            "headingColor": heading_color,
+            "textColor": text_color,
+            "mutedColor": muted_color,
+        },
+        "islandLook": sanitize_island_looks(island_look),
+        "islandTopLook": sanitize_island_looks(island_top_look),
+    });
+    json!({
+        "mode": scheme,
+        "dockMode": dock_mode,
+        "colors": Value::Object(colors),
+        "appearance": appearance,
+    })
+}
+
+fn theme_snapshot(sh: &crate::Shared, override_dock_look: Option<&Value>) -> Value {
+    let saved = sh.setting("dockLook");
+    let dock_look = override_dock_look.unwrap_or(&saved);
+    let paper_url = crate::data::dock_paper_url(&sh.dir, dock_look);
+    let sys_accent = crate::theme::system_accent().or_else(|| crate::wallpaper::look().1.map(|a| a.base));
+    let island_look = sh.setting("islandLook");
+    let island_top_look = sh.setting("islandTopLook");
+    build_theme_snapshot(dock_look, paper_url.as_deref().unwrap_or(""), sys_accent.as_deref(), &island_look, &island_top_look)
+}
+
+pub fn broadcast_theme(sh: &crate::Shared) {
+    broadcast_theme_with(sh, None);
+}
+
+pub fn broadcast_theme_with(sh: &crate::Shared, override_dock_look: Option<&Value>) {
+    let labels: Vec<String> = {
+        let book = book();
+        book.windows.values().map(|rec| rec.label.clone()).collect()
+    };
+    if labels.is_empty() {
+        return;
+    }
+    let payload = theme_snapshot(sh, override_dock_look);
+    for label in labels {
+        let _ = sh.app.emit_to(&label, "plugin:theme-changed", payload.clone());
+    }
+}
+
+/// 仅限本机设置窗口（island）实时预览主题时广播到所有存活外部插件窗口（不落盘）。
+#[tauri::command]
+pub fn plugin_window_preview_theme(app: AppHandle, window: WebviewWindow, dock_look: Value) -> Result<Value, String> {
+    let url = window.url().map_err(|_| "无法确认设置窗口来源")?;
+    let local = match url.scheme() {
+        "http" => match url.host_str() {
+            Some("tauri.localhost") => url.port().is_none(),
+            Some("localhost" | "127.0.0.1") => cfg!(debug_assertions),
+            _ => false,
+        },
+        "tauri" => url.host_str() == Some("localhost"),
+        _ => false,
+    };
+    if window.label() != "island" || !local {
+        return Err("主题预览仅允许本机设置窗口调用".into());
+    }
+    if !crate::settings::is_dock_look(&dock_look) {
+        return Err("主题预览参数无效".into());
+    }
+    broadcast_theme_with(&crate::shared(&app), Some(&dock_look));
+    Ok(json!({"ok": true}))
+}
+
 // ---------------------------------------------------------------------------------------
 // 单元测试（纯逻辑：参数、配额、隔离、拖入路由不碰真实窗口）
 // ---------------------------------------------------------------------------------------
@@ -2909,5 +3115,52 @@ mod tests {
 
         drop(session);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn theme_snapshot_matches_sdk_appearance_and_sanitizes_fields() {
+        let glass = json!({
+            "mode": "glass",
+            "accentMode": "custom",
+            "accent": "#5E9BFF",
+            "wallpaper": "dock-wallpaper.jpg",
+            "wallpaperDim": 42,
+            "glass": {
+                "preset": "clear",
+                "surfaceOp": 0,
+                "surfaceBlur": 8,
+                "cardOp": 10,
+                "cardBlur": 12,
+                "overlayOp": 84,
+                "overlayBlur": 24,
+                "controlOp": 14,
+                "controlBlur": 6
+            }
+        });
+        let island_top = json!({
+            "dark": { "bg": "#111218", "op": 40, "blur": 12, "bare": true, "secretPath": "C:\\Users\\Fish\\.atoll" }
+        });
+        let snap = build_theme_snapshot(&glass, "asset://localhost/dock-wallpaper.jpg", None, &Value::Null, &island_top);
+        assert_eq!(snap["mode"], "dark");
+        assert_eq!(snap["dockMode"], "glass");
+        assert_eq!(snap["colors"]["--dock-accent"], "#5e9bff");
+        assert_eq!(snap["colors"]["--dock-glass-surface"], "rgba(24, 26, 36, 0.00)");
+        assert_eq!(snap["colors"]["--dock-glass-card"], "rgba(28, 30, 42, 0.10)");
+        assert_eq!(snap["colors"]["--dock-glass-overlay"], "rgba(24, 26, 36, 0.84)");
+        assert_eq!(snap["colors"]["--dock-glass-control"], "rgba(42, 46, 62, 0.14)");
+        assert_eq!(snap["colors"]["--dock-glass-border"], "rgba(255, 255, 255, 0.16)");
+        assert_eq!(snap["colors"]["--dock-text"], "#f8fafc");
+        assert_eq!(snap["appearance"]["glass"]["enabled"], true);
+        assert_eq!(snap["appearance"]["clearGlass"], true);
+        assert_eq!(snap["appearance"]["wallpaper"]["url"], "asset://localhost/dock-wallpaper.jpg");
+        assert_eq!(snap["appearance"]["islandTopLook"]["dark"]["bg"], "#111218");
+        assert!(snap["appearance"]["islandTopLook"]["dark"].get("secretPath").is_none(), "非视觉字段不得透传");
+
+        let light = build_theme_snapshot(&json!({"mode": "light"}), "", Some("#0078D4"), &Value::Null, &Value::Null);
+        assert_eq!(light["mode"], "light");
+        assert_eq!(light["dockMode"], "light");
+        assert_eq!(light["colors"]["--dock-bg"], "#f3f3f3");
+        assert_eq!(light["colors"]["--dock-accent"], "#0078d4");
+        assert_eq!(light["appearance"]["glass"]["enabled"], false);
     }
 }

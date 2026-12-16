@@ -782,6 +782,9 @@ pub async fn settings_win_look(app: AppHandle, light: Option<bool>, accent: Opti
             sh.log(&format!("settings: Windows' accent set {picked}: {came}"));
         }
     }
+    if light.is_some() || accent.is_some() {
+        crate::plugin_window::broadcast_theme(&sh);
+    }
     snapshot(&sh)
 }
 
@@ -838,7 +841,7 @@ fn is_hex_or_empty(v: &Value) -> bool {
     v.as_str().is_some_and(|s| s.is_empty() || (s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())))
 }
 
-fn is_dock_look(v: &Value) -> bool {
+pub(crate) fn is_dock_look(v: &Value) -> bool {
     let Some(m) = v.as_object() else { return false };
     m.iter().all(|(k, v)| match k.as_str() {
         "mode" => matches!(v.as_str(), Some("light" | "dark" | "glass")),

@@ -331,3 +331,92 @@ test('window.js 对齐 extension-page.js 的请求方法名、2 MiB 上限、并
   assert.ok(windowSrc.includes('PAYLOAD_TOO_LARGE') && windowSrc.includes('TOO_MANY_REQUESTS'), '超限或并发超限时显式回传 atoll:result 错误而非静默丢弃')
   assert.ok(windowSrc.includes('pending.size >= 16') && windowSrc.includes('pending.has(row.id)'), '限制并发数与重复请求 ID')
 })
+
+test('#102：window.js 在 atoll:ready 与 plugin:theme-changed 时向沙箱 iframe 转发 atoll:theme，并驱动 bridge.js theme API', async () => {
+  const initialTheme = {
+    mode: 'dark',
+    dockMode: 'glass',
+    colors: {
+      '--dock-bg': '#000',
+      '--dock-text': '#f8fafc',
+      '--dock-accent': '#5e9bff',
+      '--dock-glass-surface': 'rgba(24, 26, 36, 0.32)',
+      '--dock-glass-card': 'rgba(28, 30, 42, 0.32)',
+    },
+    appearance: {
+      mode: 'glass',
+      glass: { enabled: true, surfaceOp: 32, surfaceBlur: 18, cardOp: 32, cardBlur: 18, overlayOp: 84, overlayBlur: 22, controlOp: 26, controlBlur: 10 },
+    },
+  }
+  const updatedTheme = {
+    mode: 'light',
+    dockMode: 'light',
+    colors: { '--dock-bg': '#f3f3f3', '--dock-text': '#1b1b1b', '--dock-accent': '#005fb8' },
+    appearance: { mode: 'light', glass: { enabled: false } },
+  }
+  const tauriListeners = {}
+  const winListeners = {}
+  const postedToFrame = []
+  const frameWin = { postMessage(row) { postedToFrame.push(row) } }
+  const frameEl = { title: '', src: '', style: {}, contentWindow: frameWin }
+  const noteEl = { textContent: '' }
+  const rootClasses = new Set()
+  const docEl = { classList: { toggle(name, on) { if (on) rootClasses.add(name); else rootClasses.delete(name) } } }
+  const invokeCalls = []
+  const windowObj = {
+    __TAURI__: {
+      core: {
+        async invoke(cmd, args) {
+          invokeCalls.push({ cmd, args })
+          if (cmd === 'plugin_window_attach') {
+            return { handle: 'h-1', ticket: TICKET, url: `http://atoll-plugin.localhost/${TICKET}/page.html`, generation: 9, title: '子岛浮窗', transparent: true, theme: initialTheme }
+          }
+          if (cmd === 'plugin_window_ready') return { handle: 'h-1', theme: initialTheme }
+          return {}
+        },
+      },
+      event: {
+        listen(name, fn) { tauriListeners[name] = fn; return Promise.resolve(() => { delete tauriListeners[name] }) },
+      },
+    },
+    addEventListener(type, fn) { (winListeners[type] ||= []).push(fn) },
+  }
+  const documentObj = {
+    title: '',
+    documentElement: docEl,
+    getElementById(id) { return id === 'page' ? frameEl : id === 'note' ? noteEl : null },
+    addEventListener() {},
+  }
+  vm.runInNewContext(read('src', 'window', 'window.js'), {
+    window: windowObj, document: documentObj, Number, String, Set, Promise, JSON, console,
+  })
+  await until(() => invokeCalls.some(c => c.cmd === 'plugin_window_attach') && frameEl.src.includes(TICKET), 'attach 完成并装载 iframe')
+  assert.equal(frameEl.style.colorScheme, 'dark', 'attach 后同步 iframe color-scheme')
+  assert.ok(tauriListeners['plugin:theme-changed'], '已订阅 plugin:theme-changed')
+
+  // 接到 bridge.js，验证端到端 atoll:theme 接收。
+  const f = sdk()
+  const themeEvents = []
+  f.api.theme.onChange(t => themeEvents.push(t))
+  for (const fn of winListeners.message || []) {
+    await fn({ data: { type: 'atoll:ready', ticket: TICKET }, source: frameWin, origin: 'null' })
+  }
+  const firstThemeMsg = postedToFrame.find(m => m.type === 'atoll:theme')
+  assert.ok(firstThemeMsg, 'atoll:ready 后立即收到宿主转发的 atoll:theme')
+  assert.equal(firstThemeMsg.ticket, TICKET)
+  assert.equal(firstThemeMsg.dockMode, 'glass')
+  assert.equal(firstThemeMsg.colors['--dock-accent'], '#5e9bff')
+
+  f.fromParent(firstThemeMsg)
+  assert.equal(f.api.theme.current().dockMode, 'glass')
+  assert.equal(themeEvents.length, 1)
+
+  // 外观变更实时广播：plugin:theme-changed 触发并转发至 iframe。
+  tauriListeners['plugin:theme-changed']({ payload: updatedTheme })
+  const latestThemeMsg = postedToFrame.filter(m => m.type === 'atoll:theme').at(-1)
+  assert.equal(latestThemeMsg.dockMode, 'light')
+  assert.equal(frameEl.style.colorScheme, 'light')
+  f.fromParent(latestThemeMsg)
+  assert.equal(f.api.theme.current().dockMode, 'light')
+  assert.equal(themeEvents.length, 2)
+})

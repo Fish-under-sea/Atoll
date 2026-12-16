@@ -1492,6 +1492,19 @@
     return true
   }
 
+  let previewThemeFrame = 0
+  let previewThemePayload = null
+  function previewExternalTheme(next) {
+    previewThemePayload = next
+    if (previewThemeFrame) return
+    previewThemeFrame = requestAnimationFrame(() => {
+      previewThemeFrame = 0
+      const payload = previewThemePayload
+      previewThemePayload = null
+      if (payload) window.__TAURI__?.core?.invoke?.('plugin_window_preview_theme', { dockLook: payload }).catch(() => {})
+    })
+  }
+
   function dockLookSave(next, keep = true) {
     if (!snap?.settings) return
     snap.settings.dockLook = next
@@ -1509,8 +1522,9 @@
       } else {
         patch({ dockLook: next })
       }
-    } else if (!synced) {
-      draw()
+    } else {
+      previewExternalTheme(next)
+      if (!synced) draw()
     }
   }
   function dockLookInput(target, keep) {

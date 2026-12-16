@@ -810,6 +810,7 @@ impl Shared {
         let touches_top = ["settingsPin", "settingsTop"].iter().any(|k| patch.contains_key(*k));
         let touches_monitor = ["monitor", "monitorSource", "widgetsOff"].iter().any(|k| patch.contains_key(*k));
         let touches_stow = patch.contains_key("islandHideUnder");
+        let touches_theme = ["dockLook", "islandLook", "islandTopLook", "accentFollows"].iter().any(|k| patch.contains_key(*k));
         let touches_shortcuts = ["shortcutsEnabled", "shortcutApprove", "shortcutDeny", "shortcutIsland", "dnd"].iter().any(|k| patch.contains_key(*k));
         // A3：关掉「显示具体内容」时先把 /v1 的镜像关掉（publish 先脱敏），再落盘；
         // 打开时等设置落盘后再放开，避免「设置已开、事件仍按关处理」的空窗。
@@ -828,6 +829,9 @@ impl Shared {
         // A window under her island looked for at once (island.rs look_under).
         if touches_stow {
             fullscreen::ask();
+        }
+        if touches_theme {
+            plugin_window::broadcast_theme(self);
         }
         self.redraw();
         tray::refresh_menu(self);
@@ -2152,6 +2156,7 @@ fn main() {
             plugin_window::plugin_window_ready,
             plugin_window::plugin_window_call,
             plugin_window::plugin_window_close,
+            plugin_window::plugin_window_preview_theme,
             plugin_window::plugin_goo_done,
             settings::settings_set,
             settings::settings_open,

@@ -10,10 +10,30 @@
   const frame = document.getElementById('page')
   const note = document.getElementById('note')
   let ticket = ''
+  let title = '插件窗口'
+  let theme = null
   let ready = false
   let generation = 0
   const MAX_CALL_BYTES = 2 * 1024 * 1024
   const pending = new Set()
+
+  function applyTheme(next) {
+    if (!next || typeof next !== 'object') return
+    theme = next
+    if (frame && frame.style && (next.mode === 'light' || next.mode === 'dark')) {
+      frame.style.colorScheme = next.mode
+    }
+    if (!ready || !ticket) return
+    toPage({
+      type: 'atoll:theme',
+      ticket,
+      title,
+      mode: next.mode,
+      dockMode: next.dockMode,
+      colors: next.colors,
+      appearance: next.appearance,
+    })
+  }
 
   function validateCall(row) {
     if (!row || row.type !== 'atoll:call' || !Number.isSafeInteger(row.id) || row.id < 1) return '插件页面请求编号无效（错误码 INVALID_REQUEST）'
@@ -51,11 +71,18 @@
     }
     ticket = grant.ticket
     generation = grant.generation
+    title = grant.title || '插件窗口'
+    if (grant.theme && typeof grant.theme === 'object') {
+      theme = grant.theme
+      if (frame && frame.style && (theme.mode === 'light' || theme.mode === 'dark')) {
+        frame.style.colorScheme = theme.mode
+      }
+    }
     pending.clear()
-    document.title = grant.title || '插件窗口'
+    document.title = title
     // 透明浮窗：窗口自己透出桌面；带原生标题栏的普通窗口给一块中性底色。
     document.documentElement.classList.toggle('opaque', grant.transparent !== true)
-    frame.title = grant.title || '插件窗口'
+    frame.title = title
     frame.src = grant.url
   }
 
@@ -76,8 +103,10 @@
       if (ready) return
       ready = true
       say('')
+      if (theme) applyTheme(theme)
       try {
-        await invoke('plugin_window_ready')
+        const res = await invoke('plugin_window_ready')
+        if (res && res.theme && typeof res.theme === 'object') applyTheme(res.theme)
       } catch (error) {
         say(String((error && error.message) || error))
       }
@@ -120,6 +149,11 @@
         const payload = event && event.payload
         if (!payload || !ticket || payload.generation !== generation) return
         toPage({ type: 'atoll:window-event', ticket, ...payload })
+      })
+      window.__TAURI__.event.listen('plugin:theme-changed', event => {
+        const payload = event && event.payload
+        if (!payload || typeof payload !== 'object') return
+        applyTheme(payload)
       })
     }
   } catch {
