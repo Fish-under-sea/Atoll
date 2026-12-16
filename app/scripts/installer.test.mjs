@@ -477,6 +477,7 @@ test('两个包的「立即启动」都默认勾选，完成页文案区分安�
     }
     assert.match(setup, /!define MUI_FINISHPAGE_TITLE "已完成 \$\{PRODUCT\} 安装"/)
     assert.match(update, /!define MUI_FINISHPAGE_TITLE "已完成 \$\{PRODUCT\} 更新"/)
+    assert.match(setup, /\$\{GetOptions\} \$R0 "\/RELAUNCH" \$R1[\s\S]*Exec '"\$INSTDIR\\Atoll\.exe"'/)
   } finally { await rm(env.dir, { recursive: true, force: true }) }
 })
 

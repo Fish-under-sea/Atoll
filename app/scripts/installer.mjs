@@ -526,6 +526,15 @@ ${legacyKeyLines}
   WriteRegDWORD HKCU "\${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "\${UNINSTALL_KEY}" "NoRepair" 1
   WriteRegDWORD HKCU "\${UNINSTALL_KEY}" "EstimatedSize" ${kilobytes}
+
+  ; 应用内静默更新带 /RELAUNCH 参数时，提交与登记完成后自动拉起新版主程序；
+  ; 纯 /S 静默部署不带 /RELAUNCH 时保持静默退出。
+  \${GetParameters} $R0
+  ClearErrors
+  \${GetOptions} $R0 "/RELAUNCH" $R1
+  \${IfNot} \${Errors}
+    Exec '"$INSTDIR\\${fileName}"'
+  \${EndIf}
 SectionEnd
 
 ; 桌面快捷方式可选。安装包默认勾选；更新包默认不勾（老用户桌面通常已有，

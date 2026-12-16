@@ -1113,8 +1113,8 @@ pub fn view(sh: &Shared) -> Value {
             "page": r.page(first),
             "newer": newer(&r.version, current()),
             // 安装版也「能装」：装的是发行里的完整 Setup 安装器，不是把她自己换掉
-            // （install_installer）。2.2.0 起不再有 Update 增量包候选。
-            "canInstall": mode.installed || r.can_install(),
+            // （install_installer）。2.2.0 起不再有 Update 增量包候选；但若双端摘要冲突则禁止安装。
+            "canInstall": !r.conflict && (mode.installed || r.can_install()),
             "installer": mode.installed,
             "places": r.from.iter().map(|f| f.source.name()).collect::<Vec<_>>(),
             // 2.0.4 T-F（A05）：配了 Gitee 却只拿到一侧结果时，明确标「降级」，
@@ -1225,6 +1225,15 @@ where
     indexed.into_iter().map(|(_, (s, u, extra), w)| (s, u, extra, Some(w))).collect()
 }
 
+fn resolve_installer_digest(known: Option<&str>, fetched: Option<String>, name: &str, version: &str) -> Result<String, Value> {
+    match (known, fetched) {
+        (Some(k), Some(f)) if k != f => Err(error("mismatch", version.to_string())),
+        (_, Some(f)) => Ok(f),
+        (Some(k), None) => Ok(k.to_string()),
+        (None, None) => Err(error("noDigest", name.to_string())),
+    }
+}
+
 fn install_installer(sh: &Arc<Shared>, r: &Release) -> Result<(), Value> {
     if r.conflict {
         return Err(error("mismatch", r.version.clone()));
@@ -1260,10 +1269,11 @@ fn install_installer(sh: &Arc<Shared>, r: &Release) -> Result<(), Value> {
             failed = error("elsewhere", url);
             continue;
         }
-        let digest = match get_text(&format!("{url}.sha256"), 4096).ok().flatten().and_then(|t| digest_of(&t, &name)) {
-            Some(d) => d,
-            None => {
-                failed = error("noDigest", name.clone());
+        let fetched_digest = get_text(&format!("{url}.sha256"), 4096).ok().flatten().and_then(|t| digest_of(&t, &name));
+        let digest = match resolve_installer_digest(r.digest.as_deref(), fetched_digest, &name, &r.version) {
+            Ok(d) => d,
+            Err(e) => {
+                failed = e;
                 continue;
             }
         };
@@ -1295,16 +1305,19 @@ fn install_installer(sh: &Arc<Shared>, r: &Release) -> Result<(), Value> {
         stage(sh, "restart");
         run_installer(&part).map_err(|e| error("start", e))?;
         sh.log(&format!("update: installer {name} started; she quits for it"));
-        sh.quit(crate::data::Quit::ByChoice, "an update's handover");
+        sh.quit(crate::data::Quit::Wakeable, "an update's handover");
         return Ok(());
     }
     Err(failed)
 }
 
-// 拉起下载好的安装器（NSIS 的 /S 是静默；它自己会停下正在运行的副本，见
-// scripts/install-update.cjs 的「Stopping the running copy」），然后她退出。
+const INSTALLER_ARGS: [&str; 2] = ["/S", "/RELAUNCH"];
+
+// 拉起下载好的安装器（NSIS 的 /S 是静默、/RELAUNCH 在安装提交后自动重启新版；
+// 它自己会停下正在运行的副本，见 scripts/install-update.cjs 的「Stopping the running copy」），
+// 然后她退出。
 fn run_installer(exe: &Path) -> Result<(), String> {
-    if crate::detach::spawn(exe, &["/S"]) {
+    if crate::detach::spawn(exe, &INSTALLER_ARGS) {
         Ok(())
     } else {
         Err(format!("could not start {}", exe.display()))
@@ -1601,7 +1614,13 @@ pub fn take_name_back(dir: &Path) {
 fn download(sh: &Shared, url: &str, to: &Path) -> Result<(String, String), String> {
     let max_budget = crate::config::download_max_timeout().max(Duration::from_secs(600));
     download_ranked(url, to, max_budget, |pick, way, left| {
-        STATE.lock().unwrap().got = 0;
+        {
+            let mut s = STATE.lock().unwrap();
+            s.got = 0;
+            if pick.label == "Gitee 附件" {
+                s.from = Some(Source::Gitee);
+            }
+        }
         download_way(sh, way, &pick.url, to, left)
     }, |line| sh.log(line), |pause| std::thread::sleep(pause), Instant::now)
 }
@@ -2939,5 +2958,19 @@ mod tests {
         });
         assert_eq!(ranked[0].0, Source::Gitee, "即使偏好 GitHub，高带宽低延迟的 Gitee 也应凭权重胜出");
         assert_eq!(ranked[1].0, Source::GitHub);
+    }
+
+    #[test]
+    fn installer_update_reuses_known_digest_detects_mismatch_and_requests_relaunch() {
+        assert_eq!(super::INSTALLER_ARGS, ["/S", "/RELAUNCH"]);
+        let d1 = "ab".repeat(32);
+        let d2 = "cd".repeat(32);
+        assert_eq!(super::resolve_installer_digest(Some(&d1), None, "Atoll-Setup-3.0.2.exe", "3.0.2").unwrap(), d1);
+        assert_eq!(super::resolve_installer_digest(None, Some(d2.clone()), "Atoll-Setup-3.0.2.exe", "3.0.2").unwrap(), d2);
+        assert_eq!(super::resolve_installer_digest(Some(&d1), Some(d1.clone()), "Atoll-Setup-3.0.2.exe", "3.0.2").unwrap(), d1);
+        let conflict = super::resolve_installer_digest(Some(&d1), Some(d2), "Atoll-Setup-3.0.2.exe", "3.0.2").unwrap_err();
+        assert_eq!(conflict["code"], "mismatch");
+        let missing = super::resolve_installer_digest(None, None, "Atoll-Setup-3.0.2.exe", "3.0.2").unwrap_err();
+        assert_eq!(missing["code"], "noDigest");
     }
 }
