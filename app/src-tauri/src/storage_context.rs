@@ -40,6 +40,22 @@ fn map_legacy_namespace_dir(top: &str) -> Option<(&'static str, &'static str, &'
 }
 
 fn transform_migrated_entry(rel: &str, bytes: Vec<u8>) -> (String, Vec<u8>) {
+    if rel == "host/roster/mail-accounts.json" || rel == "host/config/identity-state.json" {
+        if let Ok(mut parsed) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+            let pair = if rel == "host/roster/mail-accounts.json" {
+                ("fish-dock/mail-accounts", "atoll/mail-accounts")
+            } else {
+                ("fish-dock/identity-state", "atoll/identity-state")
+            };
+            if parsed.get("format").and_then(|v| v.as_str()) == Some(pair.0) {
+                parsed["format"] = serde_json::Value::String(pair.1.to_string());
+                if let Ok(encoded) = serde_json::to_vec(&parsed) {
+                    return (rel.to_string(), encoded);
+                }
+            }
+        }
+        return (rel.to_string(), bytes);
+    }
     let mut parts = rel.splitn(2, '/');
     let top = parts.next().unwrap_or("");
     let rest = parts.next();

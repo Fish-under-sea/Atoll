@@ -31,10 +31,10 @@ fn counts(files: &BTreeMap<String, Vec<u8>>, full: bool) -> Result<(usize, Optio
     if let Some(eac) = document(files, "eac-user.json")? { if eac["token"].as_str().is_none_or(|s| s.is_empty() || s.len() > 1024 * 1024) { return Err("EAC 授权格式无效".into()); } }
     let mail_count = if full {
         let mail = document(files, "mail-accounts.json")?.ok_or("完整身份包缺少邮件账号快照")?;
-        if mail["format"] != "atoll/mail-accounts" || mail["version"] != 1 { return Err("邮件账号快照版本无效".into()); }
+        if !matches!(mail["format"].as_str(), Some("atoll/mail-accounts" | "fish-dock/mail-accounts")) || mail["version"] != 1 { return Err("邮件账号快照版本无效".into()); }
         let mail = crate::mail_identity::validate(&mail["accounts"])?;
         let secrets = document(files, "mail-secrets.json")?.ok_or("完整身份包缺少邮件凭据快照")?;
-        if secrets["format"] != "atoll/mail-secrets" || secrets["version"] != 1 { return Err("邮件凭据快照版本无效".into()); }
+        if !matches!(secrets["format"].as_str(), Some("atoll/mail-secrets" | "fish-dock/mail-secrets")) || secrets["version"] != 1 { return Err("邮件凭据快照版本无效".into()); }
         let entries = secrets["entries"].as_object().ok_or("邮件凭据映射格式无效")?;
         let ids: HashSet<&str> = mail.iter().map(|a| a["id"].as_str().unwrap()).collect();
         if entries.iter().any(|(id, secret)| !ids.contains(id.as_str()) || secret.as_str().is_none_or(|s| s.is_empty() || s.len() > 16384)) { return Err("邮件凭据包含无效或未关联的账号".into()); }
@@ -71,7 +71,7 @@ pub fn inspect(bytes: &[u8]) -> Result<Preview, String> {
     let files = unzip(bytes)?;
     let manifest = document(&files, "manifest.json")?.ok_or("备份缺少清单")?;
     let format = manifest["format"].as_str().ok_or("备份格式标识无效")?;
-    let full = match format { "atoll/identity-backup" => true, other if crate::legacy_ofm::is_legacy_format(other) => false, _ => return Err("不支持的身份备份格式".into()) };
+    let full = match format { "atoll/identity-backup" | "fish-dock/identity-backup" => true, other if crate::legacy_ofm::is_legacy_format(other) => false, _ => return Err("不支持的身份备份格式".into()) };
     if manifest["version"] != 1 || manifest["encrypted"] != false { return Err("不支持的身份备份版本或加密格式".into()); }
     if !files.contains_key("README.md") && !files.contains_key("README.txt") { return Err("备份缺少说明文件".into()); }
     if !full && files.values().map(Vec::len).sum::<usize>() > FILE_LIMIT { return Err("旧 OFM 包超过 16 MiB".into()); }
@@ -95,7 +95,7 @@ pub fn inspect_for(root: &Path, bytes: &[u8]) -> Result<Preview, String> {
         ["credentials", "roster", "keys", "config"].contains(&category) && (relative == "README.md" || namespace.file(category, relative).is_ok())
     })?;
     let meta = document(&files, "manifest.json")?.ok_or("备份缺少清单")?;
-    if meta["format"] == "atoll/plugin-backup" {
+    if matches!(meta["format"].as_str(), Some("atoll/plugin-backup" | "fish-dock/plugin-backup")) {
         let changes = crate::storage_archive::inspect(&namespace, bytes)?;
         let roster = document(&files, "roster/mail-accounts.json")?;
         let mail = roster.as_ref().map(|v| crate::mail_identity::validate(&v["accounts"])).transpose()?;

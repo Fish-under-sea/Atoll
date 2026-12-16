@@ -183,7 +183,7 @@ fn inspect_inner(namespace: &Namespace, bytes: &[u8], prune: bool) -> Result<Cha
         name == "manifest.json" || name == "README.md" || CATEGORIES.iter().any(|category| name == format!("{category}/README.md")) || data_path(namespace, name).is_ok()
     })?;
     let manifest: Manifest = serde_json::from_slice(files.get("manifest.json").ok_or("分类备份缺少清单")?).map_err(|_| "分类备份清单格式无效")?;
-    if manifest.format != "atoll/plugin-backup" || manifest.version != 1 || manifest.encrypted || &manifest.owner != namespace.identity() { return Err("归档插件身份、版本或数据 schema 不匹配；请使用对应版本适配器".into()); }
+    if !matches!(manifest.format.as_str(), "atoll/plugin-backup" | "fish-dock/plugin-backup") || manifest.version != 1 || manifest.encrypted || &manifest.owner != namespace.identity() { return Err("归档插件身份、版本或数据 schema 不匹配；请使用对应版本适配器".into()); }
     categories(&manifest.categories)?;
     if manifest.files.len() + 1 != files.len() || !files.contains_key("README.md") || manifest.categories.iter().any(|category| !files.contains_key(&format!("{category}/README.md"))) { return Err("归档文件与清单数量不匹配或缺少版本说明".into()); }
     let mut seen = HashSet::new();
@@ -222,12 +222,12 @@ fn inspect_inner(namespace: &Namespace, bytes: &[u8], prune: bool) -> Result<Cha
         };
         let accounts = if let Some(bytes) = roster {
             let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| "邮件账号快照 JSON 无效")?;
-            if value["format"] != "atoll/mail-accounts" || value["version"] != 1 { return Err("邮件账号快照格式无效".into()); }
+            if !matches!(value["format"].as_str(), Some("atoll/mail-accounts" | "fish-dock/mail-accounts")) || value["version"] != 1 { return Err("邮件账号快照格式无效".into()); }
             crate::mail_identity::validate(&value["accounts"])?
         } else { Vec::new() };
         if let Some(Some(bytes)) = changes.remove("credentials/mail-secrets.json") {
             let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| "邮件凭据快照 JSON 无效")?;
-            if value["format"] != "atoll/mail-secrets" || value["version"] != 1 { return Err("邮件凭据快照格式无效".into()); }
+            if !matches!(value["format"].as_str(), Some("atoll/mail-secrets" | "fish-dock/mail-secrets")) || value["version"] != 1 { return Err("邮件凭据快照格式无效".into()); }
             let entries = value["entries"].as_object().ok_or("邮件凭据映射无效")?;
             let secrets = entries.iter().map(|(id, value)| Ok((id.clone(), value.as_str().ok_or("邮件凭据应为字符串")?.to_owned()))).collect::<Result<BTreeMap<_, _>, String>>()?;
             if secrets.keys().any(|id| !accounts.iter().any(|a| a["id"].as_str() == Some(id))) { return Err("邮件凭据引用了未导入的账号".into()); }

@@ -26,7 +26,7 @@ fn load_unlocked(root: &Path) -> Result<Snapshot, String> {
     crate::identity_store::recover_unlocked(root)?;
     let bytes = crate::identity_store::read_optional(&crate::identity_store::path(root, "mail-accounts.json")?)?.ok_or("邮件身份尚未初始化")?;
     let saved: Value = serde_json::from_slice(&bytes).map_err(|_| "邮件账号文件格式无效")?;
-    if saved["format"] != "atoll/mail-accounts" || saved["version"] != 1 { return Err("邮件账号文件版本无效".into()); }
+    if !matches!(saved["format"].as_str(), Some("atoll/mail-accounts" | "fish-dock/mail-accounts")) || saved["version"] != 1 { return Err("邮件账号文件版本无效".into()); }
     let accounts = validate(&saved["accounts"])?;
     let secrets = crate::mail_secrets::snapshot(root)?;
     let missing = accounts.iter().filter_map(|a| {
@@ -110,6 +110,18 @@ mod tests {
         assert!(result.is_err());
         assert!(!root.join("mail-accounts.json").exists());
         assert!(!root.join("mail-secrets.dpapi").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn legacy_fish_dock_mail_accounts_format_loads_and_upgrades_on_save() {
+        let root = root();
+        fs::write(root.join("mail-accounts.json"), serde_json::to_vec(&json!({"format":"fish-dock/mail-accounts","version":1,"accounts":[account("fixture-a")],"missingCredentials":[]})).unwrap()).unwrap();
+        crate::mail_secrets::write(&root, "fixture-a", "synthetic-only").unwrap();
+        let loaded = load(&root).unwrap();
+        assert_eq!(loaded.accounts.len(), 1);
+        replace(&root, &loaded.accounts, None).unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(root.join("mail-accounts.json")).unwrap()).unwrap();
+        assert_eq!(saved["format"], "atoll/mail-accounts");
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -539,6 +539,16 @@ function transformDataFile(relPath, sourceBytes) {
     if (!changed) return { transformed: false };
     return { transformed: true, bytes: Buffer.from(JSON.stringify({ ...parsed, entries }, null, 2) + '\n', 'utf8') };
   }
+  if (relPath === 'host/roster/mail-accounts.json' || relPath === 'host/config/identity-state.json') {
+    let parsed;
+    try { parsed = JSON.parse(sourceBytes.toString('utf8')); } catch { return { transformed: false }; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { transformed: false };
+    const want = relPath === 'host/roster/mail-accounts.json'
+      ? ['fish-dock/mail-accounts', 'atoll/mail-accounts']
+      : ['fish-dock/identity-state', 'atoll/identity-state'];
+    if (parsed.format !== want[0]) return { transformed: false };
+    return { transformed: true, bytes: Buffer.from(JSON.stringify({ ...parsed, format: want[1] }, null, 2) + '\n', 'utf8') };
+  }
   return { transformed: false };
 }
 /// 统一数据根迁完后，修复用户主目录下各 Agent 配置目录里指向旧 `.fish-dock\.fishplugin-<key>\`
@@ -662,7 +672,7 @@ function migrateDataRoot(from, to, io = fs, options = {}) {
           const srcFile = path.join(from, ...f.path.split('/'));
           const dstFile = path.join(to, ...targetRel.split('/'));
           io.mkdirSync(path.dirname(dstFile), { recursive: true });
-          const needsTransformCheck = /^\.fishplugin-[^/]+\/storage\.json$/.test(f.path) || f.path === 'host/config/plugins.json' || f.path === 'host/config/installed-plugins.json';
+          const needsTransformCheck = /^\.fishplugin-[^/]+\/storage\.json$/.test(f.path) || f.path === 'host/config/plugins.json' || f.path === 'host/config/installed-plugins.json' || f.path === 'host/roster/mail-accounts.json' || f.path === 'host/config/identity-state.json';
           let converted = { transformed: false };
           if (needsTransformCheck) {
             const raw = io.readFileSync(srcFile);

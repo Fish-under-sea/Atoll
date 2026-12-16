@@ -9,7 +9,7 @@ pub const RETIRED_PLUGIN_ID: &str = "fish.ofm";
 /// 旧安装使用的数据命名空间（只识别，不改写、不自动迁移）。
 pub const RETIRED_NAMESPACES: &[&str] = &[".atoll-plugin-ourfreemodel"];
 /// 旧宿主/旧插件导出的身份备份格式（只识别，不当作当前宿主导入路径）。
-pub const RETIRED_BACKUP_FORMATS: &[&str] = &["atoll/ofm-backup"];
+pub const RETIRED_BACKUP_FORMATS: &[&str] = &["atoll/ofm-backup", "fish-dock/ofm-backup"];
 /// 安装资源里不得再出现的旧载荷前缀（与 `app/scripts/installer.mjs` 同值）。
 pub const RETIRED_RESOURCE_PREFIXES: &[&str] = &["ofm/", "dsh-our-free-model/", "our-free-model/"];
 /// 开发预览不再接受的目录名。

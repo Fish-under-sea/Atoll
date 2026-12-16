@@ -16,7 +16,7 @@ pub fn read_zip(path: &Path) -> Result<Vec<u8>, String> {
 pub fn is_config(bytes: &[u8]) -> Result<bool,String> {
     let files=crate::identity_archive::unzip_limits(bytes, |_|true, LIMIT, FILE_LIMIT, ENTRIES)?;
     let value:serde_json::Value=serde_json::from_slice(files.get("manifest.json").ok_or("备份缺少清单")?).map_err(|_|"备份清单格式无效")?;
-    Ok(value["format"]=="atoll/config-backup")
+    Ok(matches!(value["format"].as_str(), Some("atoll/config-backup" | "fish-dock/config-backup")))
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Preview { pub owners: Vec<Identity>, pub files: usize, pub bytes: usize, pub missing: usize }
@@ -141,7 +141,7 @@ pub fn export_with_report(root: &Path) -> Result<(Vec<u8>, usize), String> {
 fn parse(root: &Path, bytes: &[u8]) -> Result<(Manifest,BTreeMap<String,Vec<u8>>),String> {
     let files = crate::identity_archive::unzip_limits(bytes, |name| name == "README.md" || name == "manifest.json" || name.split_once('/').is_some_and(|(_,p)| crate::storage::category_file(root,"config",p).is_ok()), LIMIT, FILE_LIMIT, ENTRIES)?;
     let manifest: Manifest = serde_json::from_slice(files.get("manifest.json").ok_or("配置备份缺少清单")?).map_err(|_| "配置备份清单格式无效")?;
-    if manifest.format != "atoll/config-backup" || manifest.version != 1 || manifest.owners.is_empty() || manifest.owners.len()>101 || manifest.files.len()+1!=files.len() || !files.contains_key("README.md") { return Err("配置备份格式或数量无效".into()); }
+    if !matches!(manifest.format.as_str(), "atoll/config-backup" | "fish-dock/config-backup") || manifest.version != 1 || manifest.owners.is_empty() || manifest.owners.len()>101 || manifest.files.len()+1!=files.len() || !files.contains_key("README.md") { return Err("配置备份格式或数量无效".into()); }
     let mut seen=std::collections::HashSet::new();
     for owner in &manifest.owners {
         owner_path(root,owner)?;

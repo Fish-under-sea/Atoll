@@ -2884,9 +2884,10 @@
 /* 配置与备份块（2026-10-31 从插件页搬到通用页）：盒子几何与 .grp 一致（18px 圆角、
    无外边距），左右内衬与 .r 一致（14px），标题字号与行标题一致；块内按钮不再被抬到
    32px（站内 .pbtn 是 28px），输入框与 .in 同高（30px）同圆角（15px）。 */
-#island-settings .identity-panel { box-sizing: border-box; margin: 10px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--g1); }
+#island-settings .identity-panel { box-sizing: border-box; margin: 10px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--g1); overflow: hidden; }
 #island-settings .identity-panel h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
 #island-settings .identity-panel p { margin: 8px 0; overflow-wrap: anywhere; }
+#island-settings .identity-panel .note { padding: 0; }
 #island-settings .identity-label { display: block; margin: 12px 0 6px; }
 #island-settings .identity-directory { box-sizing: border-box; width: 100%; min-width: 0; height: 30px; padding: 0 12px; border: 1px solid var(--g3); border-radius: 15px; background: var(--g2); color: var(--fg); }
 #island-settings .identity-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

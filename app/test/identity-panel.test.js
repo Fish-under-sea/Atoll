@@ -94,3 +94,8 @@ test('保存使用编辑后的目录，提交只使用预览票据不接受任�
   assert.equal(commit?.args.ticket, 'private-ticket')
   assert.deepEqual(Object.keys(commit.args).sort(), ['confirm', 'ticket'])
 })
+test('配置与备份面板样式：note 不重复内缩，面板限制横向溢出', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../src/pet/settings.css'), 'utf8')
+  assert.match(css, /#island-settings \.identity-panel\s*\{[^}]*overflow:\s*hidden/)
+  assert.match(css, /#island-settings \.identity-panel \.note\s*\{\s*padding:\s*0;\s*\}/)
+})
