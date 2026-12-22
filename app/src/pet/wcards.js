@@ -276,7 +276,7 @@
   // A line through the points, w by h: its gradient fill under it and a dot
   // at its end (the spec's 1.6px line); lo and hi its scale (else its own
   // least and most).
-  function spark(points, w, h, color, { fill = true, dot = true, pad = 3, lo, hi } = {}) {
+  function spark(points, w, h, color, { fill = true, dot = true, pad = 3, lo, hi, islandCard = false } = {}) {
     const data = (points || []).filter(Number.isFinite)
     if (data.length < 2) return ''
     const min = Number.isFinite(lo) ? Math.min(lo, ...data) : Math.min(...data)
@@ -284,7 +284,8 @@
     const x = i => pad + (i * (w - pad * 2)) / (data.length - 1)
     const y = v => h - pad - ((v - min) / (max - min || 1)) * (h - pad * 2)
     const pts = data.map((v, i) => `${num(x(i))},${num(y(v))}`)
-    const id = `wg${++uid}`
+    // 主岛同一时刻只有一张展开卡片，复用其渐变标识。桌面和任务栏可并列绘制，仍各自分配。
+    const id = islandCard ? 'wg-island-card' : fill ? `wg${++uid}` : ''
     const last = data.length - 1
     const area = fill ? `<path d="M${pts[0]} L${pts.join(' L')} L${num(x(last))},${h} L${num(x(0))},${h} Z" fill="url(#${id})"/>` : ''
     const end = dot ? `<circle cx="${num(x(last))}" cy="${num(y(data[last]))}" r="2.6" fill="${color}"/>` : ''
@@ -414,7 +415,8 @@
     return out
   }
 
-  function rowHTML(w, size, ctx, { open = false, card = false } = {}) {
+  // 展开的读数单独更新。静态 HTML 调用方仍能拿到包含已转义读数的完整行。
+  function rowContent(w, size, ctx, { card = false } = {}, inlineValue = false) {
     const b = briefOf(w, ctx)
     const color = colorOf(w, ctx)
     const rw = rowWords(w, size, ctx)
@@ -432,8 +434,12 @@
     const second = b.private && !ctx.detailed ? priv(w, rw.second, ctx) : esc(rw.second)
     const words = size === 'M' && rw.second && kind !== 'mail' ? `<span class="wtwo"><span class="wl">${name}</span><span class="wsec">${second}</span></span>` : `<span class="wl">${name}</span>`
     const chev = card ? '<span class="wchev" aria-hidden="true">&#xE76C;</span>' : '<span class="wchev none"></span>'
-    return `${glyphHTML(w, 'wrg')}${words}${curve ? `<span class="wcurve">${curve}</span>` : ''}<span class="wv" style="color:${valueColor}">${esc(rw.value)}</span>${chev}`
+    const value = String(rw.value ?? '')
+    const html = `${glyphHTML(w, 'wrg')}${words}${curve ? `<span class="wcurve">${curve}</span>` : ''}<span class="wv" style="color:${valueColor}">${inlineValue ? esc(value) : ''}</span>${chev}`
+    return { html, value }
   }
+
+  const rowHTML = (w, size, ctx, options) => rowContent(w, size, ctx, options, true).html
 
   // --- A stack opened on the taskbar: a line each (the spec's §5) ---------------------
   // Its glyph in a block of its colour (15%), name, a sentence; its number
@@ -460,7 +466,7 @@
     const hours = rowsOf(w).filter(r => r.kind === 'hour').slice(0, 7)
     const days = rowsOf(w).filter(r => r.kind === 'day')
     const top = `<div class="crow"><span class="cbig">${esc(said.value)}</span><span class="cwords"><b>${esc([sky, city].filter(Boolean).join(' · '))}</b><span>${esc(d.extra || '')}</span></span></div>`
-    const curve = d.series ? `<div class="ccurve">${spark(d.series.points, ctx.width, 40, color, { pad: 6 })}</div>` : ''
+    const curve = d.series ? `<div class="ccurve">${spark(d.series.points, ctx.width, 40, color, { islandCard: ctx.islandCard, pad: 6 })}</div>` : ''
     const strip = hours.length
       ? `<div class="chours" style="grid-template-columns:repeat(${hours.length},1fr)">${hours.map(h => `<span>${esc(h.when)}<i style="color:${color}">&#x${SKY[h.icon] || 'E753'};</i><b>${esc(h.value)}</b></span>`).join('')}</div>`
       : ''
@@ -476,7 +482,7 @@
     const pct = r => parseFloat(r?.value) || 0
     const about = cpu ? [cpu.name && cpu.unit ? t(ctx, 'card.cores', { cores: cpu.name, threads: cpu.unit }) : '', cpu.text || ''].filter(Boolean).join(' · ') : ''
     const top = `<div class="crow"><span class="cbig">${cpu ? esc(String(cpu.value).replace('%', '')) : '—'}<small>%</small></span><span class="cwords"><b>CPU</b><span>${esc(about)}</span></span></div>`
-    const curve = d.series ? `<div class="ccurve">${spark(d.series.points, ctx.width, 40, color, { pad: 4, lo: 0, hi: 100 })}</div>` : ''
+    const curve = d.series ? `<div class="ccurve">${spark(d.series.points, ctx.width, 40, color, { islandCard: ctx.islandCard, pad: 4, lo: 0, hi: 100 })}</div>` : ''
     const line = (kind, name) => {
       const r = row(kind)
       if (!r) return `<div class="cline off"><span class="cn">${esc(name)}</span>${nodata(ctx)}</div>`
@@ -501,7 +507,7 @@
     const name = [row.code, Widgets.words(ctx.lang, w, true).label].filter((x, i, a) => x && a.indexOf(x) === i).join(' · ')
     const chip = b.unit ? `<span class="cchip" style="--c:${trend}">${esc(b.unit)}</span>` : ''
     const top = `<div class="crow"><span class="cwords"><b>${esc(name)}</b><span class="cbig sm">${esc(b.big)}</span></span><span class="cright">${chip}${row.value ? `<span>${esc(t(ctx, 'card.volume', { n: row.value }))}</span>` : ''}</span></div>`
-    const curve = d.series ? `<div class="ccurve">${spark(d.series.points, ctx.width, 56, trend, { pad: 4 })}</div>` : `<div class="ccurve">${nodata(ctx)}</div>`
+    const curve = d.series ? `<div class="ccurve">${spark(d.series.points, ctx.width, 56, trend, { islandCard: ctx.islandCard, pad: 4 })}</div>` : `<div class="ccurve">${nodata(ctx)}</div>`
     const range = d.series && Number.isFinite(d.series.hi) && Number.isFinite(d.series.lo) ? t(ctx, 'card.highLow', { hi: d.series.hi, lo: d.series.lo }) : ''
     const tabs = `<div class="crow"><span class="ctabs"><span class="on">${esc(t(ctx, 'card.day'))}</span><span class="off" title="${esc(t(ctx, 'card.onlyDay'))}">${esc(t(ctx, 'card.week'))}</span><span class="off" title="${esc(t(ctx, 'card.onlyDay'))}">${esc(t(ctx, 'card.month'))}</span><span class="off" title="${esc(t(ctx, 'card.onlyDay'))}">${esc(t(ctx, 'card.year'))}</span></span><span class="cter">${esc(range)}</span></div>`
     const others = all.filter(x => x !== w && x.plugin && x.plugin === w.plugin).slice(0, 4)
@@ -583,7 +589,7 @@
     const d = Widgets.detailOf(w)
     const color = colorOf(w, ctx)
     const top = `<div class="crow"><span class="cbig sm">${esc(said.value)}</span><span class="cwords"><b>${priv(w, render(ctx.lang, w.label), ctx)}</b><span>${esc(d.extra || '')}</span></span></div>`
-    const curve = d.series ? `<div class="ccurve">${spark(d.series.points, ctx.width, 40, color, { lo: d.series.lo, hi: d.series.hi })}</div>` : ''
+    const curve = d.series ? `<div class="ccurve">${spark(d.series.points, ctx.width, 40, color, { islandCard: ctx.islandCard, lo: d.series.lo, hi: d.series.hi })}</div>` : ''
     const rows = rowsOf(w)
       .slice(0, 6)
       .map(r => `<div class="cline st"><span class="cn">${priv(w, r.name || r.from || r.code || r.when || '', ctx)}</span><span class="cd">${priv(w, r.subject || r.text || '', ctx)}</span><span class="cv">${esc(r.value || r.price || '')}</span></div>`)
@@ -637,7 +643,7 @@
     return `${d.getMonth() + 1}/${d.getDate()}`
   }
 
-  const api = { KINDS, kindOf, colorOf, trendOf, glyphOf, glyphHTML, memberGlyph, titleOf, briefOf, todayReading, spark, ring, bars, hourSlots, hourBars, faceHTML, emptyFaceHTML, rowHTML, stackRowHTML, hasCard, cardHTML, cycleAgents, swipeAnimClass, upFor, whenOf, esc }
+  const api = { KINDS, kindOf, colorOf, trendOf, glyphOf, glyphHTML, memberGlyph, titleOf, briefOf, todayReading, spark, ring, bars, hourSlots, hourBars, faceHTML, emptyFaceHTML, rowContent, rowHTML, stackRowHTML, hasCard, cardHTML, cycleAgents, swipeAnimClass, upFor, whenOf, esc }
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api

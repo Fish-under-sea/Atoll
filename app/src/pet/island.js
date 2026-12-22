@@ -356,9 +356,7 @@
   // (watchPresses). Opening, her window is raised over any window come over
   // it (openedUp, island.rs raise, upstream #55).
   const openUp = { island: false, pops: false }
-  // The open island's lines scrolled this far (fillExpanded), and a card
-  // just unfolded in them, to be brought into sight.
-  let linesTop = 0
+  // 主动打开卡片时，把它滚进可见区域。
   let cardFresh = false
   // Her being pulled out: { x0, y0, started, broken, at, carrying }. Once
   // the drop pinches off she is carrying: her window has her, this page only
@@ -710,83 +708,74 @@
     update()
   }
 
+  const expandedView = ExpandedView.mount(expanded, { el, stillHer, fillHer })
+
   function widgetRow(widget, isShown, ctx) {
     const card = WCards.hasCard(widget)
     const open = card && cardFor === widget.id
     const size = rowSize(widget)
-    const row = el('span', `wrow wr-${size}${isShown ? ' on' : ''}${open ? ' open' : ''}${card ? ' carded' : ''}`)
-    row.dataset.widget = widget.id
-    // The today card swiped a moment ago: its whole row slides to the new agent.
-    const swiped = ['today', 'tokens'].includes(WCards.kindOf(widget)) ? WCards.swipeAnimClass() : ''
-    if (swiped) row.classList.add(...swiped.split(' '))
-    row.innerHTML = WCards.rowHTML(widget, size, ctx, { open, card })
-    fillHer(row, 14)
-    if (WCards.kindOf(widget) === 'today' && ctx.busy.length) {
+    const kind = WCards.kindOf(widget)
+    const swipe = ['today', 'tokens'].includes(kind) ? WCards.swipeAnimClass() : ''
+    const row = {
+      id: widget.id,
+      className: `wrow wr-${size}${isShown ? ' on' : ''}${open ? ' open' : ''}${card ? ' carded' : ''}${swipe ? ' ' + swipe : ''}`,
+      ...WCards.rowContent(widget, size, ctx, { card }),
+    }
+    if (kind === 'today' && ctx.busy.length) {
       const agent = WCards.todayReading(widget, ctx).agent
       if (agent && ctx.busy.some(s => s.agent === agent)) {
-        const value = row.querySelector('.wv')
-        liveLines.push(put => {
-          const reading = WCards.todayReading(widget, { ...ctx, now: Date.now() })
-          put(value, reading.value)
-          if (open) put(expanded.querySelector('[data-worked]'), reading.time || '—')
-        })
+        row.read = () => WCards.todayReading(widget, { ...ctx, now: Date.now() })
       }
     }
-    if (!open) return row
-    const unfolded = el('span', 'icard')
-    unfolded.dataset.card = widget.id
-    unfolded.style.setProperty('--c', WCards.colorOf(widget, ctx))
-    unfolded.innerHTML = WCards.cardHTML(widget, ctx, allWidgets)
-    fillHer(unfolded, 22)
-    const into = Date.now() - cardSince
-    if (into < CARD_MS) unfolded.style.animationDelay = `-${into}ms`
-    else unfolded.classList.add('still')
-    const pair = document.createDocumentFragment()
-    pair.append(row, unfolded)
-    return pair
+    if (open) {
+      row.color = WCards.colorOf(widget, ctx)
+      row.card = WCards.cardHTML(widget, { ...ctx, islandCard: true }, allWidgets)
+      const into = Date.now() - cardSince
+      if (into < CARD_MS) row.delay = into
+    }
+    return row
   }
 
-  // Whose it is (the session's name) with the clock, where it is, how the
-  // turn ended in Claude's words, the to-do list's progress, and a line for
-  // each other session. A hello (or something to fix) takes the name's place.
-  function fillExpanded() {
-    const detailed = isDetailed()
+  function primarySession(detailed) {
     const name = Status.nameOf(now, detailed)
     const title = (isNudging() && nudge.text) || (detailed && name) || t(lang, `mood.${now.mood}`)
-    const subtitle = () => (detailed
-      ? [Status.status(lang, now), name !== now.project ? now.project : '']
-      : [now.project, say(lang, now.detail)]).filter(p => p && p !== title).join(' · ')
-    const others = Status.othersOf(now.list, now)
-
-    const head = el('span', 'head')
-    const clockText = el('span', 'clock', time())
-    clockText.style.color = hue()[now.mood]
-    head.append(el('span', 'title', title), clockText)
-    // The session shown, all of it one place to click.
-    const me = el('span', 'me')
-    canJump(me, now)
-    me.append(head)
-    // Not the title again (resting, with no name: both would say so).
-    const subText = subtitle()
-    const sub = el('span', 'sub', subText)
-    if (subText) me.append(sub)
-    if (detailed && Status.isEnding(now) && now.reply) me.append(el('span', 'reply', now.reply))
-    // How far down the to-do list, and the item it is on.
-    if (detailed && now.todo?.total) {
-      const progress = el('span', 'progress')
-      const bar = el('span', 'bar')
-      const fill = el('i')
-      fill.style.cssText = `width:${Math.round((100 * now.todo.done) / now.todo.total)}%;background:${hue()[now.mood]}`
-      bar.append(fill)
-      progress.append(bar)
-      if (now.todo.active) progress.append(el('span', 'item', now.todo.active))
-      me.append(progress)
+    return {
+      jump: now.jump && now.id,
+      title,
+      color: hue()[now.mood],
+      time: time(),
+      clock: running(now) && time,
+      step: detailed && now.mood === 'working' && now.stepSince,
+      subtitle: () => (detailed
+        ? [Status.status(lang, now), name !== now.project ? now.project : '']
+        : [now.project, say(lang, now.detail)]).filter(p => p && p !== title).join(' · '),
+      reply: detailed && Status.isEnding(now) && now.reply || '',
+      todo: detailed && now.todo?.total && {
+        width: Math.round((100 * now.todo.done) / now.todo.total) + '%',
+        active: now.todo.active,
+      },
     }
-    const lines = el('span', 'lines')
-    if (isHinting() && !isNudging()) {
-      // Not connected: what it is for, and a row to go and connect. The
-      // tools by name only in its tip and the welcome card: three of them
-      // cut the line short in the open island, its meaning with them.
+  }
+
+  // 小工具提醒独占展开区，未连接提示保留其他会话和小工具。
+  function fillExpanded() {
+    const detailed = isDetailed()
+    const notice = isNudging() && nudge.widget
+    const hint = isHinting() && !isNudging()
+    const header = []
+    let footer
+    if (notice) {
+      const { label, value: bare, detail } = Widgets.words(lang, notice, detailed)
+      const value = [bare, detail].filter(Boolean).join(' · ')
+      const words = notice.private && !detailed ? '' : notice.words
+      const card = el('span', 'me')
+      const top = el('span', 'head')
+      top.insertAdjacentHTML('afterbegin', Widgets.iconHTML(notice, lang))
+      top.firstChild.style.color = ink(notice.color) || hue().idle
+      top.append(el('span', 'title', words || label || value))
+      card.append(top, el('span', 'sub', words ? [label, value].filter(Boolean).join(' · ') : label ? value : ''))
+      header.push(card)
+    } else if (hint) {
       const card = el('span', 'me')
       const top = el('span', 'head')
       top.append(el('span', 'title', t(lang, 'hint.title')))
@@ -794,93 +783,37 @@
       const go = el('span', 'hintgo')
       go.dataset.connect = '1'
       go.append(el('span', '', t(lang, 'hint.go')), el('span', '', '›'))
-      lines.append(card, go)
-    } else {
-      lines.append(me)
-      if (running(now)) liveLines.push(put => put(clockText, time()))
-      if (detailed && now.mood === 'working' && now.stepSince) {
-        liveLines.push(put => {
-          const text = subtitle()
-          if (text && !sub.parentNode) head.after(sub)
-          put(sub, text)
-        })
-      }
+      header.push(card, go)
+      footer = el('span', 'hintoff', t(lang, 'hint.off'))
+      footer.dataset.hintOff = '1'
     }
-    if (others.length) {
-      const list = el('span', 'others')
-      for (const x of others.slice(0, OTHERS_SHOWN)) {
-        const row = el('span', 'other')
-        canJump(row, x)
-        const dot = el('i', 'dot')
-        dot.style.background = hue()[x.mood] || hue().idle
-        const what = detailed ? Status.status(lang, x, { withClock: false }) : t(lang, `island.${x.mood}`)
-        const when = el('span', 'when', Status.time(x))
-        if (running(x)) liveLines.push(put => put(when, Status.time(x)))
-        when.style.color = hue()[x.mood] || hue().idle
-        row.append(dot, el('span', 'who', Status.nameOf(x, detailed)), el('span', 'what', what), when)
-        list.append(row)
-      }
-      if (others.length > OTHERS_SHOWN) list.append(el('span', 'other rest', t(lang, 'status.moreSessions', { n: others.length - OTHERS_SHOWN })))
-      lines.append(list)
-    }
-    // The widgets, the one shown lit: under the sessions too, a session at
-    // work not all the island says (2026-10-10). Her capsule's members in
-    // their order (deskgrid.js placement); those on the taskbar or the
-    // desktop are there, not here again (one widget, one place).
-    if (listedNow.length && !(isNudging() && nudge.widget)) {
-      const list = el('span', 'wlist')
-      const shown = shownWidget()
-      const ctx = isleCtx()
-      for (const w of listedNow) list.append(widgetRow(w, w === shown, ctx))
-      lines.append(list)
-    }
-    // A widget that asked to open the island: what it says, over all else.
-    if (isNudging() && nudge.widget) {
-      const w = nudge.widget
-      const { label, value: bare, detail } = Widgets.words(lang, w, isDetailed())
-      // Its detail after the value, as in its line (the weather's range).
-      const value = [bare, detail].filter(Boolean).join(' · ')
-      // A private one's words stay off screen too, while the specifics do.
-      const words = w.private && !isDetailed() ? '' : w.words
-      const card = el('span', 'me')
-      const top = el('span', 'head')
-      top.insertAdjacentHTML('afterbegin', Widgets.iconHTML(w, lang))
-      top.firstChild.style.color = ink(w.color) || hue().idle
-      top.append(el('span', 'title', words || label || value))
-      card.append(top, el('span', 'sub', words ? [label, value].filter(Boolean).join(' · ') : label ? value : ''))
-      lines.replaceChildren(card)
-      liveLines.length = 0
-    }
-    // Not connected: at its foot, "don't remind me".
-    if (isHinting() && !isNudging()) {
-      const off = el('span', 'hintoff', t(lang, 'hint.off'))
-      off.dataset.hintOff = '1'
-      lines.append(off)
-    }
-    // 任务栏按可用高度限制列表（#55），重新生成行时保留滚动位置。
+    const others = notice ? [] : Status.othersOf(now.list, now)
+    const shown = shownWidget()
+    const ctx = !notice && listedNow.length && isleCtx()
     const most = openMaxH()
-    const old = expanded.querySelector(':scope > .lines')
-    if (old && view === 'expanded') linesTop = old.scrollTop
-    lines.style.maxHeight = Number.isFinite(most) ? `${Math.max(60, Math.floor(most - EXPANDED_PAD_Y))}px` : ''
-    expanded.replaceChildren(...(isHome() ? [] : [stillHer(48)]), lines)
-    // A card unfolded: the island at its widest, the card as wide as its
-    // lines; a widget's menu open in it: as tall as the menu needs.
-    expanded.classList.toggle('has-card', !!expanded.querySelector('.icard'))
-    expanded.style.minHeight = menuRoom ? `${Math.min(menuRoom, most)}px` : ''
-    expanded.classList.toggle('scrolls', lines.scrollHeight > lines.clientHeight + 1)
-    if (linesTop) lines.scrollTop = linesTop
-    // A card just unfolded below what is in sight: scrolled up into it, once
-    // laid out (its height untransformed: it unfolds from its top, scaled).
+    expandedView.draw({
+      photo: isHome() ? null : JSON.stringify([spriteUrl, now.mood, inkLight]),
+      sprite: spriteUrl,
+      header, footer,
+      jumpHint: t(lang, 'jump.hint'),
+      main: !notice && !hint && primarySession(detailed),
+      others: others.slice(0, OTHERS_SHOWN).map(x => ({
+        id: x.id,
+        jump: x.jump && x.id,
+        color: hue()[x.mood] || hue().idle,
+        who: Status.nameOf(x, detailed),
+        what: detailed ? Status.status(lang, x, { withClock: false }) : t(lang, `island.${x.mood}`),
+        time: Status.time(x),
+        clock: running(x) && (() => Status.time(x)),
+      })),
+      more: others.length > OTHERS_SHOWN && t(lang, 'status.moreSessions', { n: others.length - OTHERS_SHOWN }),
+      widgets: ctx ? listedNow.map(w => widgetRow(w, w === shown, ctx)) : [],
+      maxHeight: Number.isFinite(most) ? `${Math.max(60, Math.floor(most - EXPANDED_PAD_Y))}px` : '',
+      minHeight: menuRoom ? `${Math.min(menuRoom, most)}px` : '',
+    }, liveLines)
     if (cardFresh) {
       cardFresh = false
-      requestAnimationFrame(() => {
-        const now = expanded.querySelector(':scope > .lines')
-        const card = now?.querySelector('.icard')
-        if (!card || now.scrollHeight <= now.clientHeight + 1) return
-        const below = card.getBoundingClientRect().top + card.offsetHeight + 4 - now.getBoundingClientRect().bottom
-        if (below > 1) now.scrollTop += below
-        linesTop = now.scrollTop
-      })
+      expandedView.revealCard()
     }
   }
 
@@ -911,13 +844,6 @@
         update()
       }, sec * 1000)
     }
-  }
-
-  // A session with a window to go to: clicking it there goes there.
-  function canJump(node, session) {
-    if (!session.jump || !session.id) return
-    node.dataset.jump = session.id
-    node.title = t(lang, 'jump.hint')
   }
 
   // To a session's window; when it has none any more, the island says so.
@@ -5015,7 +4941,6 @@
     // Closed: a card unfolded in it folded again, its widget's menu gone.
     if (view !== 'expanded' && was === 'expanded') {
       cardFor = null
-      linesTop = 0
       if (menuFor?.where === 'isle') {
         menuFor = null
         wmenu.hidden = true
@@ -5071,17 +4996,8 @@
     if (spriteUrl) sheetImage(herSheet, spriteUrl)
     fillCompact()
     liveLines.length = 0
-    // 关闭时保留淡出所需的旧行，完成后释放。关闭详情立即清空，避免旧文件名留在隐藏节点。
     if (view === 'expanded') fillExpanded()
-    else if (expanded.firstChild) {
-      if (!isDetailed() || stillMotion()) expanded.replaceChildren()
-      else if (was === 'expanded') {
-        const old = expanded.firstChild
-        setTimeout(() => {
-          if (view !== 'expanded' && expanded.firstChild === old) expanded.replaceChildren()
-        }, 180)
-      }
-    }
+    else expandedView.hide(!isDetailed() || stillMotion())
     fillBar()
 
     const want = sizeOf(view)

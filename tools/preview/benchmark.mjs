@@ -1,5 +1,5 @@
 // 真实页面同步处理消息的开销，含预览桥复制与每次强制布局。不要把它解释成桌面帧率。
-import { withPreview } from './chromium.mjs'
+import { eventually, withPreview } from './chromium.mjs'
 
 function exercise(channel, count) {
   const data = Fake.payload()
@@ -30,10 +30,11 @@ await withPreview(async ({ evaluate, call }) => {
   const metrics = async () => Object.fromEntries((await call('Performance.getMetrics')).metrics.map(({ name, value }) => [name, value]))
   const count = 50
   const results = []
-  for (const scene of ['scene-island-home', 'scene-taskbar-full', 'scene-taskbar-monitor']) {
+  for (const scene of ['scene-island-home', 'scene-taskbar-full', 'scene-taskbar-monitor', 'scene-island-expanded']) {
+    const expanded = scene === 'scene-island-expanded'
     await evaluate(`(() => {
       const visible = ${scene === 'scene-taskbar-monitor'}
-      const patch = Scenes.worldFor(Scenes.byId(visible ? 'scene-taskbar-full' : '${scene}'), Fixtures)
+      const patch = Scenes.worldFor(Scenes.byId(visible ? 'scene-taskbar-full' : '${expanded ? 'scene-island-home' : scene}'), Fixtures)
       if (visible) {
         const layout = patch.taskbarLayout
         patch.taskbarLayout = { ...layout, right: ['monitor', ...layout.right.filter(e => e.type !== 'stack')] }
@@ -43,6 +44,10 @@ await withPreview(async ({ evaluate, call }) => {
       Fake.push()
       return document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))))
     })()`)
+    if (expanded) {
+      await evaluate("Preview.hover('#island')")
+      await eventually(() => evaluate("document.querySelector('#island[data-view=expanded] .wlist')?.offsetHeight"))
+    }
     for (const channel of ['pet:update', 'pet:widgets']) {
       const measure = n => evaluate(`(${exercise})('${channel}', ${n})`)
       await measure(10)

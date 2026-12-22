@@ -77,7 +77,7 @@ test('Edit 批准卡有正文/diff、高度非 0 且不被岛裁掉（回归：�
   }
   const pet = path.join(root, 'app/src/pet')
   const read = async f => readFile(path.join(pet, f), 'utf8')
-  const scripts = ['hovers.js', 'indicators.js', 'surfaces.js', 'bridge.js', 'i18n.js', 'sprite.js', 'status.js', 'widgets.js', 'deskgrid.js', 'capsule.js', 'capsule-view.js', 'placing.js', 'wcards.js', 'agents.js', 'mica.js', 'presses.js', 'aim.js', 'flow.js', 'anchor.js', 'appearance.js', 'pet.js', 'island.js', 'panel.js']
+  const scripts = ['hovers.js', 'indicators.js', 'surfaces.js', 'bridge.js', 'i18n.js', 'sprite.js', 'status.js', 'widgets.js', 'deskgrid.js', 'capsule.js', 'capsule-view.js', 'expanded-view.js', 'placing.js', 'wcards.js', 'agents.js', 'mica.js', 'presses.js', 'aim.js', 'flow.js', 'anchor.js', 'appearance.js', 'pet.js', 'island.js', 'panel.js']
   const files = {}
   for (const s of scripts) files[s] = s === 'i18n.js' ? await readFile(path.join(root, 'app/src/shared/i18n.js')) : await read(s)
   for (const css of ['style.css', 'settings.css', 'extensions.css', 'picker.css']) files[css] = await read(css)

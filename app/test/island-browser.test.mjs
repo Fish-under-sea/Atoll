@@ -499,3 +499,62 @@ test('#103 多档缩放与左中右锚点下，胶囊移动量始终等于上报
     }
   })
 })
+
+test('展开区按会话与小工具复用节点，保留打开的卡片，撤销跳转和关闭详情立即生效', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      const patch = Scenes.worldFor(Scenes.byId('scene-island-home'), Fixtures)
+      const other = Fixtures.session('waiting', { id: 's2', agent: 'codex', project: 'lib', name: '次会话' })
+      Fake.set({ ...patch, home: 'island', sessions: [Fixtures.session('working'), other], reducedMotion: true })
+      Fake.push()
+      window.openList = document.getElementById('island-expanded')
+    })()`)
+    await evaluate("Preview.hover('#island')")
+    await eventually(() => evaluate("openList.querySelector('[data-widget=weather]')?.offsetHeight"))
+    await evaluate("Preview.click('#island-expanded [data-widget=weather]')")
+    await eventually(() => evaluate("openList.querySelector('[data-card=weather]')?.offsetHeight"))
+    const result = await evaluate(`(() => {
+      const data = Fake.payload()
+      const keep = ['.lines', '.me', '.me .sub', '.other', '.progress', '.wlist', '[data-widget=monitor]',
+        '[data-widget=monitor] .wv', '[data-widget=monitor] .wcurve svg',
+        '[data-widget=weather]', '[data-card=weather]', '[data-card=weather] .cbig'].map(s => openList.querySelector(s))
+      const paths = () => [...openList.querySelectorAll('[data-jump]')].map(n => n.dataset.jump)
+      const jumps = paths()
+      const obs = new MutationObserver(() => {})
+      obs.observe(openList, { childList: true, subtree: true })
+      data.step.vars.file = 'pending-file.js'
+      data.todo.done = 4
+      data.jump = false
+      data.list[1].jump = false
+      Fake.emit('pet:update', data)
+      const monitor = data.widgets.find(w => w.id === 'monitor')
+      monitor.value.parts[0].text = '63%'
+      Fake.emit('pet:widgets', { widgets: data.widgets })
+      const changes = obs.takeRecords().length
+      obs.disconnect()
+      const updated = {
+        jumps, removed: paths(), changes,
+        held: keep.every(n => n?.isConnected),
+        sub: openList.querySelector('.me .sub').textContent,
+        width: openList.querySelector('.progress .bar i').style.width,
+        read: openList.querySelector('[data-widget=monitor] .wv').textContent,
+      }
+      data.config.details = false
+      data.list = [data.list[0]]
+      data.others = 0
+      data.widgets = data.widgets.filter(w => w.id !== 'weather')
+      Fake.emit('pet:update', data)
+      return { ...updated, leaked: openList.textContent.includes('pending-file.js'),
+        stale: !!openList.querySelector('.other, .progress, [data-widget=weather], .icard') }
+    })()`)
+    assert.deepEqual(result.jumps, ['s1', 's2'])
+    assert.deepEqual(result.removed, [])
+    assert.equal(result.changes, 0)
+    assert.equal(result.held, true)
+    assert.match(result.sub, /pending-file\.js/)
+    assert.equal(result.width, '57%')
+    assert.equal(result.read, '63%')
+    assert.equal(result.leaked, false)
+    assert.equal(result.stale, false)
+  })
+})

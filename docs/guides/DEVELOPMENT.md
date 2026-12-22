@@ -16,6 +16,7 @@ src/                      页面，Tauri 直接把整个文件夹打进 exe（ta
     island.js             灵动岛：几种形状、她在岛里、把她拉出来和放回去
     anchor.js             左中右定位与 OLED 物理像素路径
     capsule-view.js       收起的胶囊，复用会话和读数节点，按需测量剩余空间
+    expanded-view.js      展开区的会话行、小工具、卡片与滚动位置，原位更新读数
     appearance.js         主岛与设置共用的外观、壁纸尺寸、分层模糊和主题变量
     settings.js           长在岛里的设置（五个页签：通用、Agent、外观、插件、邮件）
     panel.js              确认面板：在岛里，或在设置的横幅里
