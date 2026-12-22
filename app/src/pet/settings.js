@@ -4065,7 +4065,8 @@
     const action = Agents.actionOf(snap, id, known())
     const open = agentOpen === id
     const small = [a.aka, r.version].filter(Boolean).map(text => `<span class="ver">${esc(text)}</span>`).join('')
-    const line = agentLine(id, state)
+    const managed = Agents.managedOf(snap, id)
+    const line = [agentLine(id, state), managed && T('ag.managed', { n: managed })].filter(Boolean).join(' · ')
     // A button only where the person has something to do (agents.js
     // actionOf); else a faint › saying the row opens.
     let end = `<span class="fi chev${open ? ' open' : ''}">\uE76C</span>`

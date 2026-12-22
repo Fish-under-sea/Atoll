@@ -426,6 +426,10 @@
 
   // How many sessions of one are in sight now (state.rs: agent, none for Claude Code's).
   const sessionsOf = (snap, id) => (snap.sessions || []).filter(s => (s.agent || 'claude') === id).length
+  const managedOf = (snap, id) => {
+    const count = snap.approvalClaims?.[id]
+    return Number.isSafeInteger(count) && count > 0 ? count : 0
+  }
 
   // Words of its own for how it stands now (wording: DSH's bridge), or none.
   const wordingOf = (snap, id) => byId(id)?.wording?.(read(snap, id) || {}) || null
@@ -441,7 +445,7 @@
   // Its line's words while written and waiting for its first event (set, step).
   const setLineOf = (snap, id) => byId(id)?.setLine?.(read(snap, id) || {}) || `ag.st.set.${id}`
 
-  const api = { CAPS, CAP_GLYPH, TABLE, MOOD, WANTS, byId, noteOf, whatOf, setLineOf, wordOf, read, isIn, stateOf, actionOf, here, elsewhere, toConnect, capsOf, summary, mailAgents, sessionsOf }
+  const api = { CAPS, CAP_GLYPH, TABLE, MOOD, WANTS, byId, noteOf, whatOf, setLineOf, wordOf, read, isIn, stateOf, actionOf, here, elsewhere, toConnect, capsOf, summary, mailAgents, sessionsOf, managedOf }
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api

@@ -385,4 +385,10 @@ test('sessions in sight, by agent', () => {
   assert.equal(Agents.sessionsOf(snap, 'claude'), 1)
   assert.equal(Agents.sessionsOf(snap, 'codex'), 2)
   assert.equal(Agents.sessionsOf(snap, 'omp'), 0)
+  assert.equal(Agents.managedOf(snap, 'codex'), 0)
+  snap.approvalClaims = { codex: 1, pi: 2, claude: -1 }
+  assert.equal(Agents.managedOf(snap, 'codex'), 1)
+  assert.equal(Agents.managedOf(snap, 'pi'), 2)
+  assert.equal(Agents.managedOf(snap, 'claude'), 0)
+  assert.equal(Agents.sessionsOf(snap, 'codex'), 2)
 })

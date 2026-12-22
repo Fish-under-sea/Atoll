@@ -181,6 +181,7 @@ pub fn snapshot(sh: &Shared) -> Value {
         // The agents' versions where a file of theirs says (connection.rs
         // versions; Codex's is its block's): the Agent page shows them.
         "agentVersions": connection::versions(),
+        "approvalClaims": crate::app_asks::managed_counts(),
         // How many displays there are: her taskbar on all of them is offered
         // only with more than one (Look, taskbarDisplays).
         "displayCount": sh.screens().areas.len(),

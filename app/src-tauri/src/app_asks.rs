@@ -280,22 +280,29 @@ pub fn native_reply(event: &Value) -> Option<Value> {
     store().claims.handed_to_owner(event, now_ms())
 }
 
+pub fn managed_counts() -> Value {
+    store().claims.counts(now_ms())
+}
+
 pub fn synchronize(sh: &Shared, body: &Value) -> Result<Value, (u16, &'static str)> {
     let now = now_ms();
-    let (result, changed) = {
+    let (result, changed, counts_changed) = {
         // 与推送面板保持锁顺序一致。原生请求先到时也能在本次登记中交还。
         let mut native = sh.asks.lock().unwrap();
         let mut apps = store();
         if sh.setting("appAsks") == false {
             return Err((403, "app approvals disabled"));
         }
+        let before = apps.claims.counts(now);
         let result = apps.claims.replace(body, now)?;
         let expired = apps.expire(now);
         let handed = native.hand_over(&apps.claims, now);
-        (result, expired + handed)
+        (result, expired + handed, before != apps.claims.counts(now))
     };
     if changed > 0 {
         sh.push_asks();
+    } else if counts_changed {
+        sh.push_settings();
     }
     Ok(result)
 }
@@ -358,8 +365,9 @@ pub fn dismiss(id: u64) -> bool {
     store().dismiss(id)
 }
 
-pub fn expire(now: u64) -> usize {
-    store().expire(now)
+pub fn expire(now: u64) -> (usize, bool) {
+    let mut apps = store();
+    (apps.expire(now), apps.claims.expire(now))
 }
 
 pub fn clear(reason: &str) -> usize {

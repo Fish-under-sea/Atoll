@@ -2584,8 +2584,12 @@ fn main() {
                         for id in &gone {
                             ticker.log(&format!("prompt {id} handed to the terminal: its time is up"));
                         }
-                        if app_asks::expire(now) > 0 || mail::codes::expire(now) || !gone.is_empty() {
+                        let (expired, counts_changed) = app_asks::expire(now);
+                        let mail_expired = mail::codes::expire(now);
+                        if expired > 0 || mail_expired || !gone.is_empty() {
                             ticker.push_asks();
+                        } else if counts_changed {
+                            ticker.push_settings();
                         }
                     }
                     // The desktop's widgets' counts, each minute (desk.rs minute).

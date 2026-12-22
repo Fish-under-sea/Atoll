@@ -129,6 +129,30 @@ impl Claims {
         Self(Vec::new())
     }
 
+    pub fn counts(&self, now: u64) -> Value {
+        let mut counts = HashMap::new();
+        for lease in self.0.iter().filter(|l| l.live(now)) {
+            for session in lease.sessions.keys() {
+                *counts.entry(&session.agent).or_insert(0usize) += 1;
+            }
+        }
+        json!(counts)
+    }
+
+    pub fn expire(&mut self, now: u64) -> bool {
+        let mut changed = false;
+        for lease in &mut self.0 {
+            if !lease.sessions.is_empty() && !lease.live(now) {
+                lease.sessions.clear();
+                changed = true;
+            }
+        }
+        self.0.retain(|l| {
+            l.until.saturating_add(TTL_MS) > now && l.until <= now.saturating_add(TTL_MS)
+        });
+        changed
+    }
+
     pub fn accepts(&self, binding: Option<&Binding>, now: u64) -> bool {
         let Some(b) = binding else { return true };
         self.0.iter().any(|l| {
@@ -195,8 +219,7 @@ impl Claims {
             return Err((400, "bad registration"));
         }
         // 撤销后的修订号短暂保留，迟到的心跳不能恢复已撤销的托管。
-        self.0
-            .retain(|l| l.until.saturating_add(TTL_MS) > now && l.until <= now + TTL_MS);
+        self.expire(now);
         let previous = self.0.iter().find(|l| l.owner == owner);
         if previous.is_some_and(|l| l.revision >= revision) {
             return Err((409, "stale revision"));
@@ -284,6 +307,29 @@ mod tests {
         assert!(state.replace(&update(2, json!([])), 200).is_ok());
         assert_eq!(state.replace(&start, 201).unwrap_err().0, 409);
         assert!(state.replace(&contender, 201).is_ok());
+    }
+
+    #[test]
+    fn the_ui_sees_only_active_totals_and_expires_once() {
+        let mut state = Claims::new();
+        state
+            .replace(
+                &update(
+                    1,
+                    json!([
+                        session("pi", "p"),
+                        session("codex", "c1"),
+                        session("codex", "c2")
+                    ]),
+                ),
+                10,
+            )
+            .unwrap();
+        assert_eq!(state.counts(11), json!({"pi":1,"codex":2}));
+        assert_eq!(state.counts(30_010), json!({}));
+        assert!(state.expire(30_010));
+        assert!(!state.expire(30_011));
+        assert!(state.replace(&update(1, json!([])), 30_012).is_err());
     }
 
     #[test]
