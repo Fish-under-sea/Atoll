@@ -52,6 +52,7 @@ fn agent_of(url: &str) -> Option<&'static str> {
         "agent=agy" => Some("agy"),
         "agent=opencode" => Some("opencode"),
         "agent=omp" => Some("omp"),
+        "agent=pi" => Some("pi"),
         "agent=zcode" => Some("zcode"),
         "agent=dsh" => Some("dsh"),
         "agent=reasonix" => Some("reasonix"),
@@ -179,12 +180,20 @@ pub fn serve(sh: Arc<Shared>, server: Server) {
 
 fn reply(req: Request, code: u16, body: Value) {
     let header = Header::from_bytes("content-type", "application/json").expect("a valid header");
-    let _ = req.respond(Response::from_string(body.to_string()).with_status_code(code).with_header(header));
+    let no_store = Header::from_bytes("cache-control", "no-store").expect("a valid header");
+    let _ = req.respond(Response::from_string(body.to_string()).with_status_code(code).with_header(header).with_header(no_store));
 }
 
 fn read_json(req: &mut Request) -> Option<Value> {
+    read_limited_json(req, MAX_BODY)
+}
+
+fn read_limited_json(req: &mut Request, limit: u64) -> Option<Value> {
     let mut bytes = Vec::new();
-    req.as_reader().take(MAX_BODY).read_to_end(&mut bytes).ok()?;
+    req.as_reader().take(limit + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > limit {
+        return None;
+    }
     serde_json::from_slice(&bytes).ok()
 }
 
@@ -265,6 +274,7 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                 Some("agy") => &sh.agy_seen,
                 Some("opencode") => &sh.opencode_seen,
                 Some("omp") => &sh.omp_seen,
+                Some("pi") => &sh.pi_seen,
                 Some("zcode") => &sh.zcode_seen,
                 Some("reasonix") => &sh.reasonix_seen,
                 Some("dsh") => &sh.dsh_seen,
@@ -275,6 +285,10 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                 seen.store(now_ms(), std::sync::atomic::Ordering::SeqCst);
             }
             let is_codex = agent == Some("codex");
+            if agent == Some("pi") && event["hook_event_name"] == "PermissionRequest"
+                && sh.setting("piToolApprovals") != true {
+                return reply(req, 200, json!({}));
+            }
             // A prompt held for the person's answer on her (below): known
             // before its message, which for DSH's says where it is answered.
             // Out of sight (her taskbar on another display counts: main.rs
@@ -285,6 +299,11 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
             // plugin cannot take an answer to.
             let agy_cid = event["conversationId"].as_str().unwrap_or("").to_string();
             let is_agy_q = events_agy::is_question(&event);
+            if matches!(event["hook_event_name"].as_str(), Some("PermissionRequest" | "PreToolUse")) {
+                if let Some(out) = crate::app_asks::native_reply(&event) {
+                    return reply(req, 200, out);
+                }
+            }
             if agent == Some("agy") && event["hook_event_name"] == "PreToolUse" {
                 if !is_agy_q {
                     let agy_session_turbo = !agy_cid.is_empty()
@@ -328,7 +347,7 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                     }
                 }
                 Some("opencode") => events_opencode::to_message(&event),
-                Some("omp") => events_omp::to_message(&event),
+                Some("omp" | "pi") => events_omp::to_message(&event),
                 Some("zcode") => events_zcode::to_message(&event),
                 Some("reasonix") => events_reasonix::to_message(&event),
                 Some("dsh") => events_dsh::to_message(&event, &crate::connection::dsh_home()),
@@ -368,8 +387,19 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                 sh.log("a Codex request to approve left to Codex (Approve for me)");
             }
             if holds {
+                let pi_proof = (agent == Some("pi")).then(|| events_omp::approval_challenge(&event)).flatten()
+                    .map(|challenge| (sh.agent_api.clone(), challenge));
                 let respond: Responder = Box::new(move |out: Option<Value>| match out {
-                    Some(out) => reply(req, 200, if out.is_object() { out } else { json!({}) }),
+                    Some(mut out) => {
+                        if let Some((api, challenge)) = pi_proof {
+                            if out["hookSpecificOutput"]["decision"]["behavior"] == "allow" {
+                                if let Ok(proof) = api.proof(&challenge) {
+                                    out["proof"] = json!(proof);
+                                }
+                            }
+                        }
+                        reply(req, 200, if out.is_object() { out } else { json!({}) })
+                    }
                     None => drop(req),
                 });
                 let mut wait = sh.setting("promptWaitSec").as_u64().unwrap_or(290) * 1000;
@@ -384,7 +414,15 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                     Some("agy") => events_agy::for_ask(&event),
                     _ => event,
                 };
-                let added = sh.asks.lock().unwrap().add(event, respond, now_ms(), wait);
+                let added = {
+                    // 托管登记可能在事件解析期间完成。与登记按同一顺序加锁，入队前再核对一次。
+                    let mut pending = sh.asks.lock().unwrap();
+                    if let Some(out) = crate::app_asks::native_reply(&event) {
+                        drop(pending);
+                        return respond(Some(out));
+                    }
+                    pending.add(event, respond, now_ms(), wait)
+                };
                 match added {
                     Ok(id) => {
                         sh.log(&format!("prompt {id} waits on the person"));
@@ -403,6 +441,8 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
             }
             let extra = if agent == Some("agy") && event["hook_event_name"] == "PreInvocation" {
                 sh.take_agy_sync_inject(&agy_cid)
+            } else if agent == Some("pi") && matches!(event["hook_event_name"].as_str(), Some("SessionStart" | "UserPromptSubmit")) {
+                Some(json!({"piToolApprovals": sh.setting("piToolApprovals") == true}))
             } else {
                 None
             };
@@ -510,9 +550,8 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
         // DEC-7：外部程序经本机 loopback 请求一次人工审批（上游 v0.4.3 #149 的等价实现）。
         // 默认关闭（ATOLL_ASK=1 或设置 askApi=true 才开）；复用 /v1 的 Host/Origin/
         // Bearer 校验；每请求弹一次原生确认，超时按拒绝；拒绝与超时可区分；记审计日志。
-        ("POST", "/ask") => {
-            let setting = sh.setting("askApi").as_bool();
-            if !crate::askapi::enabled_from(std::env::var("ATOLL_ASK").ok().as_deref(), setting) {
+        ("POST", "/ask" | "/v1/approval-claims") => {
+            if !crate::app_asks::api_enabled(sh) {
                 return reply(req, 404, json!({ "error": "ask api not enabled" }));
             }
             let port = sh.port;
@@ -521,32 +560,34 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                 sh.log(&format!("ask: refused ({why})"));
                 return reply(req, code, json!({ "error": why }));
             }
-            let Some(body) = read_json(&mut req) else { return reply(req, 400, json!({ "error": "bad json" })) };
+            let Some(body) = read_limited_json(&mut req, 64 * 1024) else { return reply(req, 400, json!({ "error": "bad json" })) };
+            if path == "/v1/approval-claims" {
+                return match crate::app_asks::synchronize(sh, &body) {
+                    Ok(result) => reply(req, 200, result),
+                    Err((code, reason)) => reply(req, code, json!({ "error": reason })),
+                };
+            }
+            if body.get("cancel") == Some(&Value::Bool(true)) {
+                if !body["id"].as_str().is_some_and(crate::askapi::valid_request_id) {
+                    return reply(req, 400, json!({ "error": "bad id" }));
+                }
+                return crate::app_asks::take(sh, crate::app_asks::asked_of(&body), Box::new(move |code, result| reply(req, code, result)));
+            }
             let ask = match crate::askapi::parse(&body) {
                 Ok(a) => a,
                 Err(why) => return reply(req, 400, json!({ "error": why })),
             };
-            // 每请求弹一次原生确认（asks 队列，与 hook 审批同一条路）。请求本身在等待期间
-            // 由工作线程持有，答完（或超时）回写；同一 request_id 不重复弹由前端去重。
-            let event = crate::askapi::event_for(&ask);
-            let wait = ask.wait_ms;
-            let audit = ask.clone();
+            let request = crate::app_asks::asked_for(&ask, body.get("claim"));
             let data_dir = sh.dir.clone();
-            let respond: Responder = Box::new(move |out: Option<Value>| {
-                let decision = crate::askapi::classify(out.as_ref());
-                // 审计：谁、为何、结论（不记 token）。
-                crate::crash::guard_said(&data_dir, &crate::askapi::audit_line(&audit, decision));
-                let status = if decision == crate::askapi::Decision::Allow { 200 } else { 403 };
-                reply(req, status, json!({ "decision": decision.as_str() }));
-            });
-            match sh.asks.lock().unwrap().add(event, respond, now_ms(), wait) {
-                Ok(id) => {
-                    sh.log(&format!("ask {id}: {} waits on the person (\"{}\")", ask.caller, ask.purpose));
-                    sh.push_asks();
+            crate::app_asks::take(sh, request, Box::new(move |code, result| {
+                if code != 200 {
+                    return reply(req, code, result);
                 }
-                // 队列满：当作拒绝（明确、可区分），不静默悬挂。
-                Err(respond) => respond(Some(json!({ "action": "deny" }))),
-            }
+                let decision = crate::askapi::classify(Some(&result));
+                crate::crash::guard_said(&data_dir, &crate::askapi::audit_line(&ask, decision));
+                let status = if decision == crate::askapi::Decision::Allow { 200 } else { 403 };
+                reply(req, status, json!({ "id": ask.request_id, "decision": decision.as_str() }));
+            }));
         }
         _ => reply(req, 404, json!({ "error": "not found" })),
     }
@@ -580,6 +621,8 @@ mod tests {
         assert_eq!(agent_of("/hook?from=wakuwaku&agent=agy"), Some("agy"));
         assert_eq!(agent_of("/hook?from=wakuwaku&agent=opencode"), Some("opencode"));
         assert_eq!(agent_of("/hook?from=wakuwaku&agent=omp"), Some("omp"));
+        assert_eq!(agent_of("/hook?from=atoll&agent=pi"), Some("pi"));
+        assert_eq!(agent_of("/hook?agent=pilot"), None);
         assert_eq!(agent_of("/hook?from=wakuwaku&agent=zcode"), Some("zcode"));
         assert_eq!(agent_of("/hook?from=wakuwaku&agent=dsh"), Some("dsh"));
         assert_eq!(agent_of("/hook?from=wakuwaku&agent=reasonix"), Some("reasonix"));

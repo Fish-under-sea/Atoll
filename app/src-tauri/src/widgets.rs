@@ -549,6 +549,7 @@ pub(crate) fn brand(agent: &str) -> Option<&'static str> {
         "agy" => "Gemini",
         "opencode" => "OpenCode",
         "omp" => "omp",
+        "pi" => "Pi",
         "zcode" => "ZCode",
         "reasonix" => "Reasonix",
         _ => return None,

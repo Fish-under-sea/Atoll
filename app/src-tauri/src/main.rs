@@ -42,6 +42,7 @@
 
 mod agent_hub;
 mod app_asks;
+mod approval_claims;
 mod appbar;
 // DEC-7：外部程序审批 POST /ask（仅 loopback、默认关闭、每请求确认、超时拒绝、审计）。
 mod askapi;
@@ -236,6 +237,7 @@ pub struct Shared {
     // And OpenCode's, from her plugin in it.
     pub opencode_seen: std::sync::atomic::AtomicU64,
     pub omp_seen: std::sync::atomic::AtomicU64,
+    pub pi_seen: std::sync::atomic::AtomicU64,
     // And ZCode's.
     pub zcode_seen: std::sync::atomic::AtomicU64,
     // And DeepSeek Harness's.
@@ -1186,9 +1188,7 @@ async fn pet_answer(app: AppHandle, id: u64, choice: Value) -> bool {
         let action = choice["action"].as_str().unwrap_or("?");
         let ok = app_asks::answer(id, action);
         sh.log(&format!("app ask {id}: {action} -> {ok}"));
-        if ok {
-            sh.push_asks();
-        }
+        sh.push_asks();
         return ok;
     }
     if mail::codes::holds(id) {
@@ -2171,6 +2171,7 @@ fn main() {
             settings::settings_agy_hooks,
             settings::settings_opencode,
             settings::settings_omp_hooks,
+            settings::settings_pi_hooks,
             settings::settings_zcode_hooks,
             settings::settings_dsh_hooks,
             settings::settings_reasonix_hooks,
@@ -2328,6 +2329,7 @@ fn main() {
                 agy_seen: std::sync::atomic::AtomicU64::new(0),
                 opencode_seen: std::sync::atomic::AtomicU64::new(0),
                 omp_seen: std::sync::atomic::AtomicU64::new(0),
+                pi_seen: std::sync::atomic::AtomicU64::new(0),
                 zcode_seen: std::sync::atomic::AtomicU64::new(0),
                 dsh_seen: std::sync::atomic::AtomicU64::new(0),
                 reasonix_seen: std::sync::atomic::AtomicU64::new(0),
@@ -2582,8 +2584,12 @@ fn main() {
                         for id in &gone {
                             ticker.log(&format!("prompt {id} handed to the terminal: its time is up"));
                         }
-                        if app_asks::expire(now) > 0 || mail::codes::expire(now) || !gone.is_empty() {
+                        let (expired, counts_changed) = app_asks::expire(now);
+                        let mail_expired = mail::codes::expire(now);
+                        if expired > 0 || mail_expired || !gone.is_empty() {
                             ticker.push_asks();
+                        } else if counts_changed {
+                            ticker.push_settings();
                         }
                     }
                     // The desktop's widgets' counts, each minute (desk.rs minute).

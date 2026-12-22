@@ -190,6 +190,8 @@ fn defaults() -> Map<String, Value> {
         "mailCodes": true,
         // Other programs' approvals on her prompt panel (app_asks.rs).
         "appAsks": true,
+        "askApi": false,
+        "piToolApprovals": false,
         // Dock's own appearance (light / dark / glass, accent, wallpaper, liquid glass, typography).
         "dockLook": {
             "mode": "dark",
@@ -255,7 +257,7 @@ fn defaults() -> Map<String, Value> {
     map
 }
 
-fn configuration_file(dir: &Path) -> PathBuf {
+pub(crate) fn configuration_file(dir: &Path) -> PathBuf {
     if crate::storage_context::current().is_some_and(|context| context.host.path() == dir) { dir.join("config/config.json") } else { dir.join("config.json") }
 }
 pub fn load(dir: &Path) -> Map<String, Value> {

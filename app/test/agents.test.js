@@ -40,7 +40,7 @@ test('each agent in the table is whole, and its words are there in both language
   const bridge = read('src/pet/bridge.js')
   const sites = read('src-tauri/src/settings.rs')
   const keys = new Set()
-  assert.equal(Agents.TABLE.length, 8)
+  assert.equal(Agents.TABLE.length, 9)
   for (const a of Agents.TABLE) {
     assert.match(a.id, /^[a-z]+$/)
     assert.ok(a.name, a.id)
@@ -103,16 +103,27 @@ test('what she can do is what the code does', () => {
   const counted = new Set([...fields.matchAll(/\n\s+(\w+): /g)].map(m => m[1]))
   const withTokens = Agents.TABLE.filter(a => ['ag.cap.stats.tokens', 'ag.cap.stats.agy', 'ag.cap.stats.dsh', 'ag.cap.stats.reasonix'].includes(a.caps.stats[1])).map(a => a.id)
   assert.deepEqual(withTokens, Agents.TABLE.filter(a => counted.has(a.id)).map(a => a.id))
-  assert.deepEqual(withTokens, ['claude', 'codex', 'agy', 'opencode', 'omp', 'zcode', 'dsh', 'reasonix'])
+  assert.deepEqual(withTokens, ['claude', 'codex', 'agy', 'opencode', 'pi', 'omp', 'zcode', 'dsh', 'reasonix'])
+})
+
+test('原生 Pi 与 omp 独立检测、单独连接并显示各自会话', () => {
+  const onlyPi = snapshot({ claudeHere: false, ...absent, pi: { hooks: 'missing' } })
+  assert.deepEqual(Agents.here(onlyPi), ['pi'])
+  assert.deepEqual(Agents.toConnect(onlyPi), ['pi'])
+  const both = snapshot({ pi: { hooks: 'ok', seen: true }, omp: { hooks: 'missing' } })
+  assert.equal(Agents.stateOf(both, 'pi'), 'on')
+  assert.equal(Agents.stateOf(both, 'omp'), 'none')
+  assert.equal(Agents.byId('pi').call, 'piHooks')
+  assert.equal(Agents.byId('pi').caps.approve[0], 'part')
 })
 
 test('found here or not', () => {
   const snap = snapshot()
   assert.deepEqual(Agents.here(snap), ['claude', 'codex', 'agy', 'opencode', 'omp', 'zcode', 'dsh', 'reasonix'])
-  assert.deepEqual(Agents.elsewhere(snap), [])
+  assert.deepEqual(Agents.elsewhere(snap), ['pi'])
   const none = snapshot({ claudeHere: false, ...absent })
   assert.deepEqual(Agents.here(none), [])
-  assert.deepEqual(Agents.elsewhere(none), ['claude', 'codex', 'agy', 'opencode', 'omp', 'zcode', 'dsh', 'reasonix'])
+  assert.deepEqual(Agents.elsewhere(none), ['claude', 'codex', 'agy', 'opencode', 'pi', 'omp', 'zcode', 'dsh', 'reasonix'])
   // Claude Code's folder gone, its plugin still on: here.
   assert.deepEqual(Agents.here(snapshot({ claudeHere: false, connection: 'plugin', ...absent })), ['claude'])
   // Only OpenCode and ZCode.
@@ -374,4 +385,10 @@ test('sessions in sight, by agent', () => {
   assert.equal(Agents.sessionsOf(snap, 'claude'), 1)
   assert.equal(Agents.sessionsOf(snap, 'codex'), 2)
   assert.equal(Agents.sessionsOf(snap, 'omp'), 0)
+  assert.equal(Agents.managedOf(snap, 'codex'), 0)
+  snap.approvalClaims = { codex: 1, pi: 2, claude: -1 }
+  assert.equal(Agents.managedOf(snap, 'codex'), 1)
+  assert.equal(Agents.managedOf(snap, 'pi'), 2)
+  assert.equal(Agents.managedOf(snap, 'claude'), 0)
+  assert.equal(Agents.sessionsOf(snap, 'codex'), 2)
 })

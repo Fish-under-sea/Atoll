@@ -316,7 +316,7 @@ fn is_agy(e: &Value) -> bool {
 // Prompts that wait side by side, each open till answered or closed by its
 // own id: OpenCode's, DSH's, and Antigravity's (they issue parallel tool calls).
 fn is_side_by_side(e: &Value) -> bool {
-    is_opencode(e) || is_dsh(e) || is_agy(e)
+    is_opencode(e) || is_dsh(e) || is_agy(e) || s(e, "agent") == "pi"
 }
 
 // DSH's answer to one question, as it takes it back: the labels picked, or
@@ -516,7 +516,7 @@ impl<R: FnOnce(Option<Value>)> Asks<R> {
     // ask for calls side by side, each open till answered).
     pub fn add(&mut self, event: Value, respond: R, now: u64, wait_ms: u64) -> Result<u64, R> {
         let Some(view) = view_of(&event) else { return Err(respond) };
-        while let Some(i) = self.list.iter().position(|a| !is_side_by_side(&event) && a.view["session"] == view["session"] && a.view["agent"] == view["agent"]) {
+        while let Some(i) = self.list.iter().position(|a| !is_side_by_side(&event) && a.view["from"] == view["from"] && a.view["session"] == view["session"] && a.view["agent"] == view["agent"]) {
             self.finish(i, Some(json!({})));
         }
         let id = self.next_id;
@@ -551,6 +551,18 @@ impl<R: FnOnce(Option<Value>)> Asks<R> {
 
     pub fn view_by_id(&self, id: u64) -> Option<Value> {
         self.list.iter().find(|a| a.id == id).map(|a| a.view.clone())
+    }
+
+    pub fn hand_over(&mut self, claims: &crate::approval_claims::Claims, now: u64) -> usize {
+        let before = self.list.len();
+        for i in (0..before).rev() {
+            if self.list[i].view["kind"] == "permission" {
+                if let Some(reply) = claims.handed_to_owner(&self.list[i].event, now) {
+                    self.hand_back(i, Some(reply));
+                }
+            }
+        }
+        before - self.list.len()
     }
 
     pub fn dismiss_with(&mut self, id: u64, reply: Option<Value>) -> bool {
@@ -589,7 +601,7 @@ impl<R: FnOnce(Option<Value>)> Asks<R> {
         let name = s(e, "hook_event_name");
         let mut settled = Vec::new();
         while let Some(i) = self.list.iter().position(|a| {
-            a.view["session"] == session && {
+            a.view["session"] == session && s(&a.view, "from") == s(e, "agent") && {
                 let is_done = name == "PostToolUse" || name == "PostToolUseFailure";
                 let is_same_call = is_done
                     && s(e, "agent_id") == s(&a.view, "agent")
@@ -703,6 +715,36 @@ mod tests {
         let deny = reply_for(&permission(), &json!({ "action": "deny" }), "zh").unwrap();
         assert_eq!(deny["hookSpecificOutput"]["decision"]["behavior"], "deny");
         assert!(reply_for(&permission(), &json!({ "action": "answer", "answers": [] }), "en").is_none());
+    }
+
+    #[test]
+    fn native_asks_from_different_agents_do_not_replace_one_another() {
+        let mut queue: Asks<Box<dyn FnOnce(Option<Value>)>> = Asks::default();
+        let mut codex = permission();
+        codex["agent"] = json!("codex");
+        queue.add(codex, Box::new(|_| {}), 0, 2000).ok().unwrap();
+        queue.add(permission(), Box::new(|_| {}), 0, 2000).ok().unwrap();
+        assert_eq!(queue.views().as_array().unwrap().len(), 2);
+        assert_eq!(queue.seen(&json!({"session_id":"s", "agent":"codex", "hook_event_name":"Stop"})).len(), 1);
+        assert_eq!(queue.views()[0]["from"], "");
+    }
+
+    #[test]
+    fn a_late_registration_withdraws_only_the_managed_tool() {
+        use sha2::{Digest, Sha256};
+        let mut queue: Asks<Box<dyn FnOnce(Option<Value>)>> = Asks::default();
+        let mut managed = permission();
+        managed["agent"] = json!("codex");
+        queue.add(managed, Box::new(|response| assert_eq!(response, Some(json!({})))), 0, 2000).ok().unwrap();
+        queue.add(permission(), Box::new(|_| panic!("独立会话应保持等待")), 0, 2000).ok().unwrap();
+        let mut claims = crate::approval_claims::Claims::new();
+        claims.replace(&json!({
+            "owner":"0123456789abcdef","revision":1,
+            "sessions":[{"agent":"codex","sessionKey":format!("{:x}", Sha256::digest("s"))}]
+        }), 1).unwrap();
+        assert_eq!(queue.hand_over(&claims, 2), 1);
+        assert_eq!(queue.hand_over(&claims, 3), 0);
+        assert_eq!(queue.views()[0]["from"], "");
     }
 
     #[test]

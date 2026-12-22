@@ -4,6 +4,7 @@
 // reaches her, in what order; nothing waited on, nothing thrown; the plan
 // review answered from her.
 const assert = require('node:assert/strict')
+const { createHmac } = require('node:crypto')
 const fs = require('node:fs')
 const http = require('node:http')
 const os = require('node:os')
@@ -20,10 +21,11 @@ function render(port, exe = '', data = '') {
 }
 
 // A fresh copy of the module (its shared state gone) on a pretend omp.
-async function load(port, exe, data) {
+async function load(port, exe, data, agent = 'omp', tokenFile = '', configFile = '') {
   delete globalThis.__atollOmp1
+  delete globalThis.__atollPi1
   const file = path.join(os.tmpdir(), `atoll-omp-test-${process.pid}-${++loads}.mjs`)
-  fs.writeFileSync(file, render(port, exe, data))
+  fs.writeFileSync(file, render(port, exe, data).replace('"__ATOLL_AGENT__"', JSON.stringify(agent)).replace('"__ATOLL_TOKEN_PATH__"', JSON.stringify(tokenFile)).replace('"__ATOLL_PI_CONFIG_PATH__"', JSON.stringify(configFile)))
   try {
     const mod = await import(pathToFileURL(file).href)
     const handlers = {}
@@ -36,14 +38,25 @@ async function load(port, exe, data) {
 
 // Her port: each event kept; answer(event) says what comes back (an object,
 // or null to drop the connection).
-async function her(answer = () => ({})) {
+const piToken = 'ae'.repeat(32)
+async function her(answer = () => ({}), mode = 'valid') {
   const calls = []
+  const proved = new WeakSet()
   const server = http.createServer((req, res) => {
+    if (req.method === 'GET') {
+      const nonce = new URL(req.url, 'http://127.0.0.1').searchParams.get('nonce')
+      if (!nonce || mode === 'offline') return req.socket.destroy()
+      const proof = createHmac('sha256', mode === 'bad-proof' ? 'invalid' : piToken).update(nonce).digest('hex')
+      proved.add(req.socket)
+      if (mode === 'close') res.setHeader('Connection', 'close')
+      res.end(JSON.stringify({ app:'atoll', nonce, proof }))
+      return
+    }
     let text = ''
     req.on('data', d => (text += d))
     req.on('end', async () => {
       const body = JSON.parse(text)
-      calls.push({ url: req.url, body })
+      calls.push({ url: req.url, body, proved: proved.has(req.socket) })
       const out = await answer(body)
       if (out === null) return req.socket.destroy()
       res.writeHead(200, { 'content-type': 'application/json' })
@@ -70,6 +83,146 @@ const settle = async (n = 10) => {
   for (let i = 0; i < n; i++) await new Promise(done => setTimeout(done, 10))
 }
 const names = calls => calls.map(c => c.body.hook_event_name)
+
+
+function piFiles(t, enabled) {
+  const token = path.join(os.tmpdir(), 'atoll-pi-auth-' + process.pid + '-' + (++loads))
+  const config = token + '-prefs.json'
+  fs.writeFileSync(token, piToken)
+  fs.writeFileSync(config, JSON.stringify({ piToolApprovals: enabled, other: 'private-config-value' }))
+  t.after(() => {
+    fs.rmSync(token, { force: true })
+    fs.rmSync(config, { force: true })
+  })
+  return [token, config]
+}
+
+test('Pi 在同一条已验证连接上发送事件，错误证明和换连接均不发送正文', async t => {
+  for (const mode of ['bad-proof', 'close', 'valid']) {
+    const port = await her(() => ({ piToolApprovals: false }), mode)
+    t.after(port.close)
+    const on = await load(port.port, '', '', 'pi', ...piFiles(t, true))
+    const c = ctx()
+    on.session_start({}, c)
+    on.before_agent_start({ prompt: 'private-prompt' }, c)
+    const decision = await on.tool_call({ toolName: 'bash', input: { command: 'echo check' } }, c)
+    await on.session_shutdown({}, c)
+    if (mode === 'valid') {
+      assert.equal(decision, undefined)
+      assert.deepEqual(names(port.calls), ['SessionStart', 'UserPromptSubmit', 'SessionEnd'])
+      assert.ok(port.calls.every(call => call.proved))
+    } else {
+      assert.deepEqual(port.calls, [])
+      assert.equal(decision?.block, true)
+    }
+    assert.ok(!JSON.stringify(port.calls).includes('private-config-value'))
+  }
+})
+
+test('Pi 启动时断线仍尊重本机的工具审批开关', async t => {
+  const port = await her(() => null, 'offline')
+  t.after(port.close)
+  for (const enabled of [true, false]) {
+    const on = await load(port.port, '', '', 'pi', ...piFiles(t, enabled))
+    const c = ctx()
+    let confirmations = 0
+    c.hasUI = true
+    c.ui = { confirm: async () => { confirmations++; return false } }
+    on.session_start({}, c)
+    const decision = await on.tool_call({ toolName: 'bash', input: { command: 'echo check' } }, c)
+    await on.session_shutdown({}, c)
+    assert.equal(confirmations, enabled ? 1 : 0)
+    assert.equal(decision?.block, enabled || undefined)
+  }
+})
+
+test('Pi 的工具事件和失败消息不会带出凭据、命令输出或写入正文', async t => {
+  const port = await her(() => ({ piToolApprovals: true }))
+  t.after(port.close)
+  const on = await load(port.port, '', '', 'pi', ...piFiles(t, true))
+  const c = ctx()
+  on.session_start({}, c)
+  const command = 'example --token=private-demo'
+  on.before_agent_start({ prompt: 'Authorization: Bearer private-demo' }, c)
+  assert.equal((await on.tool_call({ toolName: 'bash', input: { command } }, c))?.block, true)
+  on.tool_execution_start({ toolName: 'bash', toolCallId: 'x', args: { command } }, c)
+  on.tool_execution_end({ toolName: 'bash', toolCallId: 'x', isError: true, result: { content: [{type: 'text',text: 'private-stdout'}] } }, c)
+  on.agent_end({messages:[{role:'assistant',content:[{type:'text',text:'token=private-demo'}]}]}, c)
+  await on.session_shutdown({}, c)
+  assert.ok(names(port.calls).includes('PostToolUseFailure'))
+  assert.ok(!names(port.calls).includes('PermissionRequest'))
+  assert.doesNotMatch(JSON.stringify(port.calls), /private-demo|private-stdout/)
+})
+
+test('原生 Pi 走独立通道，脱敏会话路径，工具拒绝可阻断，托管后由 Prismux 处理', async t => {
+  const port = await her(e => e.hook_event_name === 'PermissionRequest'
+    ? e.tool_use_id === 'owned' ? { delegated: true } : { hookSpecificOutput: { decision: { behavior: 'deny' } } }
+    : { piToolApprovals: true })
+  t.after(port.close)
+  const on = await load(port.port, '', '', 'pi', ...piFiles(t, false))
+  assert.equal(typeof on.tool_call, 'function')
+  assert.equal(on.plan_review_requested, undefined)
+  const context = ctx({ id: 'pi-1' })
+  let confirms = 0
+  context.hasUI = true
+  context.ui = { confirm: async () => { confirms++; return true } }
+  context.sessionManager.getSessionFile = () => 'C:\\private\\pi-session.jsonl'
+  await on.session_start({ reason: 'resume' }, context)
+  const call = { toolCallId: 'native', toolName: 'bash', input: { command: 'npm test' } }
+  assert.equal((await on.tool_call(call, context)).block, true)
+  assert.equal(await on.tool_call({ ...call, toolCallId: 'owned' }, context), undefined)
+  assert.equal(confirms, 1, '交回时由当前宿主确认，不能默认放行')
+  await on.session_shutdown({}, context)
+  assert.deepEqual(names(port.calls), ['SessionStart', 'PermissionRequest', 'PermissionRequest', 'SessionEnd'])
+  for (const { url, body } of port.calls) {
+    assert.match(url, /agent=pi$/)
+    assert.equal(body.session_id, 'pi-1')
+    assert.match(body.session_key, /^[a-f0-9]{64}$/)
+    assert.ok(!JSON.stringify(body).includes('pi-session.jsonl'))
+  }
+})
+
+test('Pi 只接受当前操作的签名，换目标、断开或伪造允许均不可放行', async t => {
+  const tokenFile = path.join(os.tmpdir(), `atoll-pi-token-${process.pid}-${++loads}`)
+  const token = 'ae'.repeat(32)
+  fs.writeFileSync(tokenFile, token)
+  t.after(() => fs.rmSync(tokenFile, { force: true }))
+  let proof
+  const port = await her(e => {
+    if (e.hook_event_name !== 'PermissionRequest') return { piToolApprovals: true }
+    if (e.tool_use_id === 'drop') return null
+    if (!proof) {
+      const fields = [e.pi_nonce, e.session_id, e.tool_use_id, e.tool_name, e.tool_input.file_path]
+      proof = createHmac('sha256', token).update('pi-approval:' + JSON.stringify(fields)).digest('hex')
+    }
+    return { proof, hookSpecificOutput: { decision: { behavior: 'allow' } } }
+  })
+  t.after(port.close)
+  const on = await load(port.port, '', '', 'pi', tokenFile)
+  const context = ctx()
+  on.session_start({}, context)
+  const write = { toolName: 'write', input: { path: 'file.txt', content: 'private-content' } }
+  assert.equal(await on.tool_call({ ...write, toolCallId: 'first' }, context), undefined)
+  assert.equal((await on.tool_call({ ...write, toolCallId: 'replay' }, context)).block, true)
+  assert.equal((await on.tool_call({ ...write, toolCallId: 'drop' }, context)).block, true)
+  assert.ok(!JSON.stringify(port.calls).includes('private-content'))
+  assert.ok(!JSON.stringify(port.calls).includes(token))
+})
+
+test('Pi 默认只报告状态，重载与重新打开不会混入旧会话', async t => {
+  const port = await her()
+  t.after(port.close)
+  const on = await load(port.port, '', '', 'pi', ...piFiles(t, false))
+  const first = ctx()
+  on.session_start({}, first)
+  assert.equal(await on.tool_call({ toolName: 'bash', input: { command: 'npm test' } }, first), undefined)
+  on.agent_end({ willRetry: true }, first)
+  await on.session_shutdown({ reason: 'reload' }, first)
+  on.session_start({ reason: 'resume' }, ctx({ id: 's2' }))
+  await on.session_shutdown({ reason: 'quit' }, ctx({ id: 's2' }))
+  assert.deepEqual(names(port.calls), ['SessionStart', 'SessionEnd', 'SessionStart', 'SessionEnd'])
+  assert.deepEqual(port.calls.map(c => c.body.session_id), ['s1', 's1', 's2', 's2'])
+})
 
 test('a turn in omp reaches her as Claude Code events, in order, waited on by nothing', async () => {
   const port = await her()

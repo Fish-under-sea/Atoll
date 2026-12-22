@@ -68,7 +68,8 @@ pub struct Tokens {
     dsh: Count,
     // oh-my-pi's: each assistant message and internal model_usage call in its
     // session files, counted once per file and id (#48 P2-②).
-    omp_ids: HashMap<PathBuf, HashSet<String>>,
+    pi_message_ids: HashMap<PathBuf, HashSet<String>>,
+    pi: Count,
     omp: Count,
     // Reasonix 2.x's daily stats file (already split by local date).
     reasonix: Count,
@@ -82,12 +83,17 @@ pub struct AgentDirs {
     pub claude: PathBuf,
     pub codex: PathBuf,
     pub agy: Vec<PathBuf>,
+    pub pi: Option<PathBuf>,
     pub omp: Vec<PathBuf>,
     pub reasonix: PathBuf,
 }
 impl AgentDirs {
     pub fn discover() -> Self {
-        Self { claude: claude_dir(), codex: codex_dir(), agy: agy_dirs(), omp: omp_dirs(), reasonix: reasonix_dir() }
+        let omp = omp_dirs();
+        let pi = crate::connection::pi_agent_dir().join("sessions");
+        // 自定义目录可能由两个 CLI 共用。没有 Pi 扩展时沿用原有 omp 归属。
+        let pi = (!omp.contains(&pi) || crate::connection::pi_file().is_file()).then_some(pi);
+        Self { claude: claude_dir(), codex: codex_dir(), agy: agy_dirs(), pi, omp, reasonix: reasonix_dir() }
     }
 }
 
@@ -175,10 +181,16 @@ impl Tokens {
             agy_written_since(brain, day_start, &mut files);
         }
         let agy_count = files.len();
+        if let Some(sessions) = &dirs.pi {
+            written_since(sessions, day_start, 3, &mut files);
+        }
+        let pi_count = files.len();
         // oh-my-pi's sessions: <agent dir>/sessions/<project>/<file>.jsonl and
         // one level of subtask files below a session directory.
         for sessions in &dirs.omp {
-            written_since(sessions, day_start, 3, &mut files);
+            if Some(sessions) != dirs.pi.as_ref() {
+                written_since(sessions, day_start, 3, &mut files);
+            }
         }
         let omp_count = files.len();
         // Reasonix 2.x keeps one stats file a day, already split by local date.
@@ -197,7 +209,7 @@ impl Tokens {
                 } else if i < agy_count {
                     self.agy_line(&path, line);
                 } else if i < omp_count {
-                    self.omp_line(&path, line);
+                    self.pi_line(&path, line, i < pi_count);
                 } else {
                     self.reasonix_line(line);
                 }
@@ -276,7 +288,7 @@ impl Tokens {
     // "assistant", message.usage) or an internal model_usage call (type
     // "model_usage", usage), with input, output, cacheRead, cacheWrite and
     // totalTokens (their sum); counted once per file and id (omp 18.12.6).
-    fn omp_line(&mut self, path: &Path, line: &str) {
+    fn pi_line(&mut self, path: &Path, line: &str, native: bool) {
         if !line.contains("\"usage\"") {
             return;
         }
@@ -288,13 +300,14 @@ impl Tokens {
             _ => return,
         };
         let id = e["id"].as_str().or_else(|| e["message"]["id"].as_str()).unwrap_or("");
-        if at < self.day_start || !usage.is_object() || id.is_empty() || !self.omp_ids.entry(path.to_path_buf()).or_default().insert(id.to_string()) {
+        if at < self.day_start || !usage.is_object() || id.is_empty() || !self.pi_message_ids.entry(path.to_path_buf()).or_default().insert(id.to_string()) {
             return;
         }
         let n = |k: &str| usage[k].as_u64().unwrap_or(0);
         let output = n("output");
-        self.omp.total += n("input") + n("cacheRead") + n("cacheWrite") + output;
-        self.omp.output += output;
+        let count = if native { &mut self.pi } else { &mut self.omp };
+        count.total += n("input") + n("cacheRead") + n("cacheWrite") + output;
+        count.output += output;
     }
 
     // Reasonix 2.x's daily stats: one line a model call, {total, prompt,
@@ -322,8 +335,10 @@ impl Tokens {
                 sum.output += today.output.saturating_sub(s.before.output);
             }
         }
-        sum.total += self.zcode.total + self.opencode.total + self.dsh.total + self.omp.total + self.reasonix.total;
-        sum.output += self.zcode.output + self.opencode.output + self.dsh.output + self.omp.output + self.reasonix.output;
+        for count in [self.zcode, self.opencode, self.dsh, self.pi, self.omp, self.reasonix] {
+            sum.total += count.total;
+            sum.output += count.output;
+        }
         sum
     }
 
@@ -338,7 +353,7 @@ impl Tokens {
                 codex.output += today.output.saturating_sub(s.before.output);
             }
         }
-        let mut all = vec![("claude", self.claude), ("codex", codex), ("agy", self.agy), ("zcode", self.zcode), ("opencode", self.opencode), ("dsh", self.dsh), ("omp", self.omp), ("reasonix", self.reasonix)];
+        let mut all = vec![("claude", self.claude), ("codex", codex), ("agy", self.agy), ("zcode", self.zcode), ("opencode", self.opencode), ("dsh", self.dsh), ("pi", self.pi), ("omp", self.omp), ("reasonix", self.reasonix)];
         all.retain(|(_, c)| c.total > 0 || c.output > 0);
         all.sort_by(|a, b| b.1.total.cmp(&a.1.total).then(a.0.cmp(b.0)));
         all
@@ -588,7 +603,7 @@ mod tests {
         }
 
         let mut t = Tokens::default();
-        let dirs = AgentDirs { claude: dir.join("claude"), codex: dir.join("codex"), agy: brains.to_vec(), omp: vec![], reasonix: dir.join("none") };
+        let dirs = AgentDirs { claude: dir.join("claude"), codex: dir.join("codex"), agy: brains.to_vec(), pi: None, omp: vec![], reasonix: dir.join("none") };
         t.update(&dirs, day, "2026-10-09");
         assert_eq!(t.count(), Count { total: 132 + 500 + 1320, output: 20 + 30 + 20 });
         // More is written: only the new lines are read; a half-written one waits.
@@ -613,6 +628,29 @@ mod tests {
     // 主会话里 assistant 消息（含同一 8 位 id 重复写）与 model_usage 内部调用各算一次；
     // 下一层子任务文件同名 id 按「文件 + id」各算一次；Reasonix 的 turn 标记不算，
     // 半行等补齐再算，换天清零、不重复计数；没目录不报错。
+    #[test]
+    fn pi_usage_counts_repeated_messages_once_and_keeps_omp_separate() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("atoll-pi-usage-{}-{}", std::process::id(), crate::now_ms()));
+        let pi = root.join("pi/sessions");
+        let omp = root.join("omp/sessions");
+        let day = parse_time("2026-12-01T00:00:00.000Z").unwrap();
+        let entry = r#"{"type":"message","id":"dc2ed744","timestamp":"2026-12-01T01:00:00.000Z","message":{"role":"assistant","usage":{"input":20,"cacheRead":4,"cacheWrite":3,"output":6,"totalTokens":33}}}"#;
+        for dir in [&pi, &omp] {
+            fs::create_dir_all(dir.join("project")).unwrap();
+            fs::write(dir.join("project/session.jsonl"), format!("{entry}\n{entry}\n")).unwrap();
+        }
+        let missing = root.join("missing");
+        let dirs = AgentDirs { claude: missing.clone(), codex: missing.clone(), agy: vec![], pi: Some(pi.clone()), omp: vec![omp, pi], reasonix: missing };
+        let mut t = Tokens::default();
+        for _ in 0..2 {
+            t.update(&dirs, day, "2026-12-01");
+            assert_eq!(t.count(), Count { total: 66, output: 12 });
+            assert_eq!(t.by_agent(), vec![("omp", Count { total: 33, output: 6 }), ("pi", Count { total: 33, output: 6 })]);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn omp_and_reasonix_tokens_are_counted_once_with_subtasks_and_turns() {
         let dir = std::env::temp_dir().join(format!("wakuwaku-tokens-omp-rx-{}", std::process::id()));
@@ -661,7 +699,7 @@ mod tests {
         ];
         std::fs::write(&rx_today, rx_lines.join("\n") + "\n").unwrap();
 
-        let dirs = AgentDirs { claude: dir.join("none"), codex: dir.join("none"), agy: vec![], omp: vec![omp_sessions], reasonix: rx_stats };
+        let dirs = AgentDirs { claude: dir.join("none"), codex: dir.join("none"), agy: vec![], pi: None, omp: vec![omp_sessions], reasonix: rx_stats };
         let mut t = Tokens::default();
         t.update(&dirs, day, "2026-10-09");
         // omp: 1530 + 1840 + 430 = 3800（输出 50 + 40 + 30 = 120）；reasonix: 1650（输出 250）
@@ -691,7 +729,7 @@ mod tests {
         assert_eq!(t.count(), Count::default());
 
         // 没装/没记录：目录不存在不是错误。
-        let missing = AgentDirs { claude: dir.join("gone"), codex: dir.join("gone"), agy: vec![], omp: vec![dir.join("gone")], reasonix: dir.join("gone") };
+        let missing = AgentDirs { claude: dir.join("gone"), codex: dir.join("gone"), agy: vec![], pi: None, omp: vec![dir.join("gone")], reasonix: dir.join("gone") };
         let mut empty = Tokens::default();
         empty.update(&missing, day, "2026-10-09");
         empty.update(&missing, day, "2026-10-09");
