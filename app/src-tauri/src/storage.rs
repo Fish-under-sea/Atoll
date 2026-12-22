@@ -70,6 +70,7 @@ pub fn namespace(root: &Path, plugin_id: &str, directory: &str, source: Source) 
             "atoll.feishu" => ".atoll-plugin-feishu".to_owned(),
             "atoll.clash" => ".atoll-plugin-clash".to_owned(),
             "atoll.magpie" => ".atoll-plugin-magpie".to_owned(),
+            "atoll.miniskydive" => ".atoll-plugin-miniskydive".to_owned(),
             _ => return Err(format!("{plugin_id} 未在官方存储目录映射中登记")),
         },
         Source::ThirdParty => {

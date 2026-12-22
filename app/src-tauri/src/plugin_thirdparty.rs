@@ -1048,7 +1048,7 @@ mod tests {
         let mut log = Vec::new();
         let report = search_via(&sources, "atoll-plugin", &mut log, |_, _| Ok(search.clone())).unwrap();
         assert_eq!(report.hits.iter().map(|hit| hit.name.as_str()).collect::<Vec<_>>(), ["atoll-plugin-filemgr"], "{:?}", report.hits);
-        assert_eq!(report.official, 3, "三个官方包都要被认出来并单独计数");
+        assert_eq!(report.official, 3, "检索样本里的三个官方包都要被认出来并单独计数");
         assert_eq!(report.hidden, 1, "只有真正命名不合规的 lodash 进 hidden");
         assert_eq!(report.filtered, 1);
 

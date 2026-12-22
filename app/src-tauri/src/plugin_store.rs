@@ -16,10 +16,10 @@ pub const MAX_DOWNLOAD:u64=crate::plugin_package::TOTAL_LIMIT as u64;
 // 地址/超时默认值与 env 覆盖都在 crate::config 的 url.* / timeout.* 键里。
 pub const NPM_PACKAGE_PREFIX:&str="@fish-under-sea/atoll-plugin-";
 // ── 官方身份白名单（唯一一份字面量）──────────────────────────────────────
-// 目录里允许出现的身份就是这三个：插件仓目前维护的三个官方插件。目录校验读它，
+// 目录里允许出现的身份就是这四个：插件仓目前维护的四个官方插件。目录校验读它，
 // 第三方页的「排除官方」也读它（#72）——两处各抄一份数组就等于把「官方」定义了
 // 两次，迟早有一天不一致。
-pub const OFFICIAL_IDS:[&str;3]=["atoll.feishu","atoll.clash","atoll.magpie"];
+pub const OFFICIAL_IDS:[&str;4]=["atoll.feishu","atoll.clash","atoll.magpie","atoll.miniskydive"];
 /// 一条下载来源的记录：哪条路成了、每条路花了多久、失败的那条为什么失败。
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
