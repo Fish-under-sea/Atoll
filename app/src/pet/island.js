@@ -92,8 +92,8 @@
   // the pointer has to rest on it before it opens (so passing by does not).
   const NUDGE_MS = 3600
   const NUDGE_READ_MS = 6500
-  const HOVER_OPEN_MS = 140
-  const HOVER_CLOSE_MS = 260
+  const HOVER = { open: 140, close: 260 }
+  const DESKTOP_HOVER = { open: 75, close: 145 }
   // Matches the springs in style.css: the window waits this long to shrink.
   const SPRING_MS = 560
   const MIN_W = 112
@@ -760,7 +760,8 @@
 
   // 右端的固定读数可能比整个展开区更宽。展开后若移走指针下的区域，
   // 浏览器会在指针静止时反复派发离开和进入事件。只让顶栏主岛保留原宽。
-  const openFloor = () => home() === 'island' && !screenTop ? compactWidth : 0
+  const desktopIsland = () => home() === 'island' && !screenTop
+  const openFloor = () => desktopIsland() ? compactWidth : 0
 
   // 小工具提醒独占展开区，未连接提示保留其他会话和小工具。
   function fillExpanded() {
@@ -5015,6 +5016,10 @@
     fillBar()
 
     const want = sizeOf(view)
+    if (view === 'expanded' && home() === 'island' && body.classList.contains('dock-has-paper')) {
+      island.style.setProperty('--paper-width', want.width + 'px')
+      island.style.setProperty('--paper-height', want.height + 'px')
+    }
     if (view === 'settings' && isSide()) placeSideSettings(want.height)
     // Reaching for her keeps the room to reach in; the picker and the
     // capsule's panel in the island's home want theirs (picker.js).
@@ -6020,6 +6025,8 @@
 
   // --- The pointer ----------------------------------------------------------------
 
+  const hoverDelay = () => desktopIsland() && (view === 'compact' || view === 'expanded') ? DESKTOP_HOVER : HOVER
+
   // Her leave (or a layer of hers outside her tree saying so): what happens a
   // beat after the pointer is off her.
   function hoverLeft() {
@@ -6038,7 +6045,7 @@
       if (screenTop?.notch && isSetting() && !typing) window.Settings?.close('left')
       if (peek) setPeek(false)
       else update()
-    }, HOVER_CLOSE_MS)
+    }, hoverDelay().close)
   }
 
   // Her enter (or a layer of hers outside her tree saying so): open by itself
@@ -6052,7 +6059,7 @@
       if (dismissed) return
       isHover = true
       update()
-    }, HOVER_OPEN_MS)
+    }, hoverDelay().open)
   }
 
   for (const target of [island]) {

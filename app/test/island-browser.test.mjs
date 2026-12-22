@@ -726,3 +726,58 @@ test('常驻读数和工作会话共用胶囊玻璃，单独调整卡片透明�
     assert.doesNotMatch(await evaluate('material().base'), /rgba\(|\//)
   })
 })
+
+test('桌面开合时壁纸只按展开终点取景，收回时不逐帧模糊整个视窗', options, async () => {
+  await withPreview(async page => {
+    const { evaluate } = page
+    await compactGlass(page)
+    await evaluate(`(() => {
+      window.moves = []
+      pill.addEventListener('transitionrun', e => {
+        if (e.target !== pill || e.propertyName !== 'height') return
+        const p = getComputedStyle(pill, '::before')
+        moves.push({ view: pill.dataset.view, picture: [parseFloat(p.width), parseFloat(p.height)],
+          target: [parseFloat(pill.style.width), parseFloat(pill.style.height)],
+          filter: getComputedStyle(pill).backdropFilter,
+          seconds: parseFloat(getComputedStyle(pill).transitionDuration.split(',')[0]) })
+      })
+      Preview.hover('#island')
+    })()`)
+    await eventually(() => evaluate("moves.length && pill.dataset.view === 'expanded' && resting()"))
+    await evaluate("pill.dispatchEvent(new MouseEvent('mouseleave'))")
+    await eventually(() => evaluate("moves.length >= 2 && pill.dataset.view === 'compact' && resting()"))
+    const [open, close] = await evaluate('moves')
+    assert.equal(open.view, 'expanded')
+    assert.deepEqual(open.picture, open.target)
+    assert.equal(close.view, 'compact')
+    assert.equal(close.filter, 'none')
+    assert.ok(open.seconds > 0 && open.seconds <= 0.25)
+    assert.ok(close.seconds > 0 && close.seconds <= 0.25)
+    assert.ok(await evaluate("document.body.classList.contains('plated')"))
+  })
+})
+
+test('系统关闭动效后主岛和头像直接到位，背板与胶囊同帧对齐', options, async () => {
+  await withPreview(async page => {
+    const { call, evaluate } = page
+    await compactGlass(page)
+    await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await evaluate(`(() => {
+      Fake.set({ reducedMotion: true })
+      window.changes = []
+      pill.addEventListener('transitionrun', e => changes.push(e.target.id + ':' + e.propertyName))
+      glassPage()
+      Preview.hover('#island')
+    })()`)
+    await eventually(() => evaluate("pill.dataset.view === 'expanded' && box().height === parseFloat(pill.style.height)"))
+    await evaluate("pill.dispatchEvent(new MouseEvent('mouseleave'))")
+    await eventually(() => evaluate("pill.dataset.view === 'compact' && box().height === 36"))
+    const result = await evaluate(`(() => {
+      const p = Fake.called('island_plate').at(-1).args.rect
+      return { changes: changes.filter(s => /^(island|island-her|island-compact|island-expanded):/.test(s)),
+        offset: p.y + p.height / 2 - (box().y + 18) }
+    })()`)
+    assert.deepEqual(result.changes, [])
+    assert.ok(Math.abs(result.offset) < 0.1)
+  })
+})
