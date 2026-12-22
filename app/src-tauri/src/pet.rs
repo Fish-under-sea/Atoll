@@ -473,7 +473,7 @@ pub fn any_down() -> Option<bool> {
 // One look at the mouse (cursor in physical px): the window's mode, the
 // page's pointer, her eyes, a drag. Returns ms until the next look.
 pub fn poll(sh: &Arc<Shared>, cursor: (i32, i32)) -> u64 {
-    let is_idle = sh.pet.lock().unwrap().mood(now_ms()) == "idle";
+    let is_idle = sh.pet.lock().unwrap().mood() == "idle";
     let look = sh.flag("look");
     let scale = scale(sh);
     let down = primary_down();

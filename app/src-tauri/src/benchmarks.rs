@@ -4,7 +4,7 @@ use crate::{
     state::{Hold, Pet},
     widgets::Widgets,
 };
-use serde_json::{json, Value};
+use serde_json::json;
 use std::{hint::black_box, time::Instant};
 
 fn measure<T>(name: &str, count: u32, mut run: impl FnMut() -> T) {
@@ -42,19 +42,9 @@ fn render_hot_paths() {
         order.push(id);
     }
     order.reverse();
-    measure("指针读取心情", 10_000, || black_box(&pet).mood(100));
-    measure("会话快照", 200, || {
-        (pet.get(100, true), pet.second(), pet.list(true))
-    });
+    measure("指针读取心情", 10_000, || black_box(&pet).mood());
+    measure("会话快照", 200, || pet.page(100, true));
     measure("小工具快照", 200, || {
-        let all = widgets.view(100, &[], &order, &plugins::owner_of);
-        Value::Array(
-            all.as_array()
-                .unwrap()
-                .iter()
-                .filter(|w| !w["value"].is_null())
-                .cloned()
-                .collect(),
-        )
+        widgets.said(100, &[], &order, &plugins::owner_of)
     });
 }

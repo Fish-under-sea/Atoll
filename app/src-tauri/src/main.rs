@@ -508,10 +508,7 @@ impl Shared {
     // Everything the pages draw from.
     pub fn payload(&self) -> Value {
         let details = self.details();
-        let (mut now, second, list) = {
-            let pet = self.pet.lock().unwrap();
-            (pet.get(now_ms(), details), pet.second(), pet.list(details))
-        };
+        let mut now = self.pet.lock().unwrap().page(now_ms(), details);
         let settings = self.settings.lock().unwrap().clone();
         let id = settings.get("pet").and_then(Value::as_str).unwrap_or("");
         let found = data::pets(&self.dir);
@@ -525,10 +522,6 @@ impl Shared {
         now["lang"] = json!(self.lang());
         now["sprite"] = sprite.map_or(Value::Null, |p| json!(data::asset_url(&p.sheet)));
         now["spriteVersion"] = json!(sprite.map_or(2, |p| p.version));
-        // The next session that wants something, for the island's second bubble.
-        now["second"] = json!(second);
-        // Every session, the one shown first: the open island lists the others.
-        now["list"] = list;
         // The island risen only for the settings, and whether they are open:
         // then the island holds any prompt.
         now["islandTemp"] = json!(temp);
@@ -721,7 +714,8 @@ impl Shared {
 
     // The widgets with something to say, each saying whether it is on.
     fn widgets_said(&self) -> Value {
-        Value::Array(self.widgets_view().as_array().into_iter().flatten().filter(|w| !w["value"].is_null()).cloned().collect())
+        let (off, order) = (self.list_setting("widgetsOff"), self.list_setting("widgetOrder"));
+        self.widgets.lock().unwrap().said(now_ms(), &off, &order, &plugins::owner_of)
     }
 
     // Every widget, in the person's order, on or off.
