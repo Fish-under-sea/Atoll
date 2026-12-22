@@ -240,7 +240,7 @@ fn look_read() -> (bool, Value) {
 // not to one whose display's desktop nobody sees (a window maximized or full
 // screen over it: the design session, 2026-10-16), which is told them once
 // it is seen again (catch_up).
-pub fn push_widgets(sh: &Shared) {
+pub fn push_widgets(sh: &Shared, available: Option<&Value>) {
     let desks: Vec<(String, Mon)> = DESKS.lock().unwrap().iter().filter(|d| d.ready).map(|d| (d.label.clone(), d.mon)).collect();
     if desks.is_empty() {
         return;
@@ -256,8 +256,9 @@ pub fn push_widgets(sh: &Shared) {
         }
         if seen {
             count(&SENT);
-            let w = widgets.get_or_insert_with(|| json!({ "widgets": sh.widgets_said() }));
-            emit(sh, &label, "desk:widgets", w.clone());
+            // 桌面单独唤醒时才需要另取一次，且所有可见屏幕共用。
+            let rows = available.unwrap_or_else(|| widgets.get_or_insert_with(|| sh.widgets_said()));
+            emit(sh, &label, "desk:widgets", crate::pages::WidgetUpdate { widgets: rows });
         }
     }
     if waits {
@@ -273,7 +274,7 @@ pub fn catch_up(sh: &Shared) {
     *SEEN.lock().unwrap() = None;
     let stale: Vec<Mon> = DESKS.lock().unwrap().iter().filter(|d| d.ready && d.stale).map(|d| d.mon).collect();
     if stale.iter().any(|&mon| seen_now(sh, mon)) {
-        push_widgets(sh);
+        push_widgets(sh, None);
         crate::wake_monitor();
     }
 }
@@ -642,7 +643,7 @@ fn count(c: &AtomicU64) {
     c.fetch_add(1, Ordering::Relaxed);
 }
 
-fn emit(sh: &Shared, label: &str, event: &str, payload: Value) {
+fn emit(sh: &Shared, label: &str, event: &str, payload: impl serde::Serialize + Clone) {
     count(&EMITS);
     let _ = sh.app.emit_to(label, event, payload);
 }
@@ -710,7 +711,7 @@ pub async fn desk_ready(app: tauri::AppHandle, window: WebviewWindow) {
         d.key.clone()
     });
     refresh(&sh);
-    push_widgets(&sh);
+    push_widgets(&sh, None);
     // Made for a widget dragged over it: where it is, or its drop.
     if let Some(key) = key {
         drag_catch_up(&sh, window.label(), &key);

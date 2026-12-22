@@ -7,6 +7,7 @@
 // source tree, else atoll-data beside the .exe (portable).
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Map, Value};
 
@@ -411,7 +412,15 @@ pub fn pet_dirs(dir: &Path) -> Vec<PathBuf> {
 // or taken away changes its folder's time), or she puts one in herself
 // (forget_pets). Asked for on every redraw: the folders were read through
 // each time.
-static PETS: std::sync::Mutex<Option<(u64, Vec<Option<std::time::SystemTime>>, Vec<PetInfo>)>> = std::sync::Mutex::new(None);
+type PetRoots = Vec<(PathBuf, Option<std::time::SystemTime>)>;
+
+struct PetCache {
+    version: u64,
+    roots: PetRoots,
+    rows: Arc<[PetInfo]>,
+}
+
+static PETS: Mutex<Option<PetCache>> = Mutex::new(None);
 static PETS_PUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 // A pet put in by her (fetch.rs put_pet): what was found is looked for anew.
@@ -435,30 +444,35 @@ pub fn dock_paper_url(dir: &Path, dock_look: &Value) -> Option<String> {
         return None;
     }
     let path = dir.join("config").join(name);
-    if !path.is_file() {
-        return None;
-    }
-    let stamp = fs::metadata(&path)
-        .and_then(|m| m.modified())
-        .ok()
+    let metadata = fs::metadata(&path).ok()?;
+    if !metadata.is_file() { return None; }
+    let stamp = metadata.modified().ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_millis())
         .unwrap_or(0);
     Some(format!("{}?v={stamp}", asset_url(&path)))
 }
 
-pub fn pets(dir: &Path) -> Vec<PetInfo> {
-    let put = PETS_PUT.load(std::sync::atomic::Ordering::SeqCst);
-    let stamps: Vec<Option<std::time::SystemTime>> = pet_dirs(dir).iter().map(|root| fs::metadata(root).and_then(|m| m.modified()).ok()).collect();
+pub fn pets(dir: &Path) -> Arc<[PetInfo]> {
+    let version = PETS_PUT.load(std::sync::atomic::Ordering::SeqCst);
+    let roots = pet_dirs(dir).into_iter().map(|root| {
+        let modified = fs::metadata(&root).and_then(|m| m.modified()).ok();
+        (root, modified)
+    }).collect();
     let mut kept = PETS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((was, at, found)) = kept.as_ref() {
-        if *was == put && *at == stamps {
-            return found.clone();
+    cached_pets(&mut kept, version, roots, || scan_pets(dir))
+}
+
+// 页面、托盘和副屏只读同一份目录。重新扫描时替换快照，读者无需在渲染期间持锁。
+fn cached_pets(cache: &mut Option<PetCache>, version: u64, roots: PetRoots, scan: impl FnOnce() -> Vec<PetInfo>) -> Arc<[PetInfo]> {
+    if let Some(previous) = cache {
+        if previous.version == version && previous.roots == roots {
+            return Arc::clone(&previous.rows);
         }
     }
-    let found = scan_pets(dir);
-    *kept = Some((put, stamps, found.clone()));
-    found
+    let rows = Arc::from(scan());
+    *cache = Some(PetCache { version, roots, rows: Arc::clone(&rows) });
+    rows
 }
 
 fn scan_pets(dir: &Path) -> Vec<PetInfo> {
@@ -690,6 +704,24 @@ mod tests {
         let mut s = settings(json!({ "taskbarLayout": null }));
         drop_part(&mut s, "tags");
         assert_eq!(s["taskbarLayout"], Value::Null);
+    }
+
+    #[test]
+    fn pet_catalog_shares_rows_until_a_root_or_generation_changes() {
+        let mut cache = None;
+        let mut read = |root: &str, version: u64| {
+            cached_pets(&mut cache, version, vec![(PathBuf::from(root), None)], || {
+                vec![PetInfo {
+                    id: root.into(), name: root.into(), author: String::new(),
+                    sheet: PathBuf::from(root), version: 2, from_codex: false,
+                }]
+            })
+        };
+        let a = read("a", 0);
+        assert!(std::sync::Arc::ptr_eq(&a, &read("a", 0)));
+        assert_eq!(read("b", 0)[0].id, "b", "不同目录不能仅凭相同时间戳复用结果");
+        let b = read("b", 0);
+        assert!(!std::sync::Arc::ptr_eq(&b, &read("b", 1)));
     }
 
     #[test]

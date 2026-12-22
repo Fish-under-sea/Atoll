@@ -98,15 +98,12 @@ function drawLoop(name, at) {
 function frame() {
   const at = performance.now()
 
-  // In the island she is not drawn at all.
-  if (isIsland()) return 60 * 60 * 1000
-
   // Nobody at the keyboard or mouse for a while: she stands still on her
   // mood's first frame (a reaction still plays; a drag still carries her).
   if (quiet && !reaction && !dragged && !walking) {
     loop = { clip: '', start: 0 }
     drawCell(CLIPS[MOOD_CLIP[now.mood]].row, 0)
-    return 60 * 60 * 1000
+    return null
   }
 
   if (dragged && at - dragged.at < 160) {
@@ -141,10 +138,11 @@ function frame() {
 // Not while her page is put away with her window (she is home: pet.rs):
 // drawn again as it shows.
 function kick() {
+  if (isIsland()) return
   clearTimeout(frameTimer)
   if (document.hidden) return
   const wait = frame()
-  frameTimer = setTimeout(kick, Math.max(16, Math.ceil(wait)))
+  if (wait != null) frameTimer = setTimeout(kick, Math.max(16, Math.ceil(wait)))
 }
 
 document.addEventListener('visibilitychange', () => {

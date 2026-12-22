@@ -3,6 +3,20 @@ const { test } = require('node:test')
 
 const A = require('../src/pet/anchor')
 
+test('OLED 蛇形路径每步只移一个物理像素，往返周期两小时', () => {
+  const points = new Set()
+  for (let step = 0; step < 48; step++) {
+    const a = A.oledAt(step * 150000 + 42, 1.5)
+    const b = A.oledAt((step + 1) * 150000, 1.5)
+    assert.equal(a.next, 150008)
+    assert.equal(Math.abs(b.x - a.x) + Math.abs(b.y - a.y), 1)
+    assert.ok(Math.abs(a.x) <= 2 && Math.abs(a.y) <= 2)
+    points.add([a.x, a.y].join())
+  }
+  assert.equal(points.size, 25)
+  assert.deepEqual(A.oledAt(0, 1), A.oledAt(7200000, 1))
+})
+
 // Her island at a top corner (upstream #59): where the page lays
 // it out, how it grows, what hangs under it, where its window goes.
 

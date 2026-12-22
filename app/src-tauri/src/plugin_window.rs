@@ -22,6 +22,11 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager as _, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
+mod layout;
+use layout::{fit_outer, placement_h7, Change};
+#[cfg(test)]
+use layout::placement;
+
 /// 页面就绪的等待上限：超时即回收名额与票据，绝不留空白窗口。
 const READY_WAIT: Duration = Duration::from_secs(8);
 /// 主线程窗口操作的等待上限（建窗、销毁、改尺寸）。
@@ -550,8 +555,8 @@ impl Book {
 }
 
 static BOOK: Mutex<Book> = Mutex::new(Book { windows: BTreeMap::new(), dock: None, next: 0, sessions: BTreeMap::new(), outputs: BTreeMap::new(), dock_hidden: false });
-/// 上一次看到的 Dock 外框：变了才重排锚定窗口（主岛的移动/尺寸事件很密）。
-static DOCK_RECT: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
+/// 锚定窗口无须订阅几何事件也要跟随主岛，不能依赖订阅表的去重缓存。
+static LAST_DOCK: Mutex<Option<crate::island::DockSnapshot>> = Mutex::new(None);
 static READY: Condvar = Condvar::new();
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static MAIN: OnceLock<ThreadId> = OnceLock::new();
@@ -907,18 +912,29 @@ fn capsule_width_logical(app: &AppHandle) -> Option<f64> {
 
 fn place(win: &WebviewWindow, rec: &Rec) -> Result<(), String> {
     let app = win.app_handle();
-    let sf = win.scale_factor().unwrap_or(1.0).max(0.5);
     let screens = crate::screen::read(app);
-    let island = app.get_webview_window("island");
-    let dock = island.as_ref().and_then(|win| match (win.outer_position(), win.outer_size()) {
-        (Ok(pos), Ok(size)) => Some((pos.x, pos.y, size.width as i32, size.height as i32)),
-        _ => None,
-    });
-    let capsule = crate::shared(app);
-    let capsule = crate::island::snapshot(&capsule).capsule;
+    place_in(win, rec, &screens, placement_snapshot(app))
+}
+
+fn placement_snapshot(app: &AppHandle) -> crate::island::DockSnapshot {
+    let mut snap = crate::island::snapshot(&crate::shared(app));
+    // 原生窗口可能被系统临时挪动；整窗锚点沿用实际外框。
+    snap.window = app.get_webview_window("island").as_ref().and_then(geometry_of);
+    snap
+}
+
+fn place_in(win: &WebviewWindow, rec: &Rec, screens: &crate::screen::Screens, snap: crate::island::DockSnapshot) -> Result<(), String> {
+    let sf = win.scale_factor().unwrap_or(1.0).max(0.5);
     // H7：anchorBase=capsule 且胶囊暂时未知时保持上次位置，绝不回落整窗。
-    let (x, y, width, height) = placement_h7(rec, &screens, dock, capsule, sf, rec.last_rect);
-    win.set_size(tauri::PhysicalSize::new(width as u32, height as u32)).map_err(|_| "插件窗口尺寸设置失败")?;
+    let (x, y, width, height) = placement_h7(rec, screens, snap.window, snap.capsule, sf, rec.last_rect);
+    // 透明子岛跟随 OLED 或滑动时通常只改位置。确认客户区尺寸后跳过多余的调整。
+    let size = tauri::PhysicalSize::new(width as u32, height as u32);
+    let same_size = rec.transparent
+        && rec.rect.is_some_and(|(_, _, w, h)| (w, h) == (width, height))
+        && win.inner_size().ok() == Some(size);
+    if !same_size {
+        win.set_size(size).map_err(|_| "插件窗口尺寸设置失败")?;
+    }
     win.set_position(tauri::PhysicalPosition::new(x, y)).map_err(|_| "插件窗口位置设置失败")?;
     // set_size 指客户区；原生标题栏和边框也必须留在工作区。
     if let (Some(area), Ok(inner), Ok(outer)) = (screens.near(x + width / 2, y + height / 2), win.inner_size(), win.outer_size()) {
@@ -926,81 +942,11 @@ fn place(win: &WebviewWindow, rec: &Rec) -> Result<(), String> {
         if iw != inner.width || ih != inner.height {
             win.set_size(tauri::PhysicalSize::new(iw,ih)).map_err(|_| "插件窗口工作区尺寸设置失败")?;
         }
-        win.set_position(tauri::PhysicalPosition::new(px,py)).map_err(|_| "插件窗口工作区位置设置失败")?;
+        if (px, py) != (x, y) || iw != inner.width || ih != inner.height {
+            win.set_position(tauri::PhysicalPosition::new(px,py)).map_err(|_| "插件窗口工作区位置设置失败")?;
+        }
     }
     Ok(())
-}
-fn fit_outer(area: crate::screen::Area, (x,y): (i32,i32), (iw,ih): (u32,u32), (ow,oh): (u32,u32)) -> (i32,i32,u32,u32) {
-    let border_w = ow.saturating_sub(iw);
-    let border_h = oh.saturating_sub(ih);
-    let iw = iw.min((area.w.max(1) as u32).saturating_sub(border_w).max(1));
-    let ih = ih.min((area.h.max(1) as u32).saturating_sub(border_h).max(1));
-    (x.clamp(area.x, area.x + (area.w - (iw + border_w) as i32).max(0)),
-     y.clamp(area.y, area.y + (area.h - (ih + border_h) as i32).max(0)), iw, ih)
-}
-
-fn placement(rec: &Rec, screens: &crate::screen::Screens, dock: Option<(i32, i32, i32, i32)>, capsule: Option<(i32, i32, i32, i32)>, fallback_sf: f64) -> (i32, i32, i32, i32) {
-    let base = screens.primary.or_else(|| screens.near(0, 0));
-    let target = if rec.anchor == Anchor::Screen {
-        let sf = base.map_or(fallback_sf, |area| area.sf);
-        let (x,y) = base.map_or((0,0), |area| (area.x,area.y));
-        screens.near(x + (rec.offset_x * sf).round() as i32, y + (rec.offset_y * sf).round() as i32)
-    } else {
-        dock.and_then(|(x,y,w,h)| screens.near(x+w/2,y+h/2)).or(base)
-    };
-    let sf = target.map_or(fallback_sf, |area| area.sf).max(0.5);
-    // 2.2.2（C4）：width:'dock' 跟随胶囊当前宽度。胶囊是物理像素，先换成逻辑。
-    let capsule_logical = capsule.map(|(_, _, w, _)| w as f64 / sf);
-    let width = ((rec.width.resolve(capsule_logical) * sf).round() as i32).min(target.map_or(i32::MAX, |a| a.w.max(1)));
-    let height = ((rec.height * sf).round() as i32).min(target.map_or(i32::MAX, |a| a.h.max(1)));
-    let (x, y) = match rec.anchor {
-        Anchor::Screen => {
-            let origin = base.map(|a| (a.x, a.y)).unwrap_or((0, 0));
-            let screen_sf = base.map_or(fallback_sf, |a| a.sf).max(0.5);
-            (origin.0 + (rec.offset_x * screen_sf).round() as i32, origin.1 + (rec.offset_y * screen_sf).round() as i32)
-        }
-        Anchor::DockLeft | Anchor::DockBottom => {
-            // 2.2.2（B2）：anchorBase 决定基准。缺省 window 保持 2.2.1 的行为；
-            // capsule 让窗口贴可见胶囊；胶囊尺寸还没上报时回落到窗口。
-            let reference = match rec.anchor_base {
-                AnchorBase::Capsule => capsule.or(dock),
-                AnchorBase::Window => dock,
-            };
-            match reference {
-                Some((rx, ry, rw, rh)) => {
-                    // 锚点：dock-left 取基准的左缘中点，dock-bottom 取其底边中点
-                    // （2.3.4/P4：与 dock-left 对称，修正旧版取左下角导致长条贴屏幕最左）。
-                    let point = match rec.anchor {
-                        Anchor::DockLeft => (rx, ry + rh / 2),
-                        _ => (rx + rw / 2, ry + rh),
-                    };
-                    let point = (point.0 + (rec.offset_x * sf).round() as i32, point.1 + (rec.offset_y * sf).round() as i32);
-                    rec.align.offset(point, (width, height))
-                }
-                // 没有 Dock 窗口（主岛还没建）时退到主显示器工作区中央，不让窗口跑到屏幕外。
-                None => {
-                    let area = screens.primary;
-                    area.map(|a| (a.x + (a.w - width) / 2, a.y + (a.h - height) / 2)).unwrap_or((0, 0))
-                }
-            }
-        }
-    };
-    let (x, y) = target.map_or((x,y), |area| (
-        x.clamp(area.x, area.x + area.w.max(width) - width),
-        y.clamp(area.y, area.y + area.h.max(height) - height),
-    ));
-    (x, y, width, height)
-}
-
-/// 2.3.4（#88 H7）：`placement` 之上加「胶囊未知时保持上次位置」。
-/// 只有 anchorBase=capsule 且这次拿不到胶囊、但有上次摆放结果时才保持；其余走既有 `placement`。
-fn placement_h7(rec: &Rec, screens: &crate::screen::Screens, dock: Option<(i32, i32, i32, i32)>, capsule: Option<(i32, i32, i32, i32)>, fallback_sf: f64, last_rect: Option<(i32, i32, i32, i32)>) -> (i32, i32, i32, i32) {
-    if rec.anchor_base == AnchorBase::Capsule && capsule.is_none() {
-        if let Some((lx, ly, lw, lh)) = last_rect {
-            return (lx, ly, lw, lh);
-        }
-    }
-    placement(rec, screens, dock, capsule, fallback_sf)
 }
 
 fn geometry_of(win: &WebviewWindow) -> Option<(i32, i32, i32, i32)> {
@@ -1015,12 +961,8 @@ fn intend_rect(app: &AppHandle, rec: &Rec) -> Option<(i32, i32, i32, i32)> {
     let win = app.get_webview_window(&rec.label)?;
     let sf = win.scale_factor().ok().unwrap_or(1.0).max(0.5);
     let screens = crate::screen::read(app);
-    let dock = app.get_webview_window("island").and_then(|w| match (w.outer_position(), w.outer_size()) {
-        (Ok(pos), Ok(size)) => Some((pos.x, pos.y, size.width as i32, size.height as i32)),
-        _ => None,
-    });
-    let capsule = crate::island::snapshot(&crate::shared(app)).capsule;
-    Some(placement_h7(rec, &screens, dock, capsule, sf, rec.last_rect))
+    let snap = placement_snapshot(app);
+    Some(placement_h7(rec, &screens, snap.window, snap.capsule, sf, rec.last_rect))
 }
 fn record_rect(handle: &str, rect: Option<(i32, i32, i32, i32)>) {
     let Some(rect) = rect else { return };
@@ -1030,9 +972,36 @@ fn record_rect(handle: &str, rect: Option<(i32, i32, i32, i32)>) {
     }
 }
 
+#[derive(Clone, Copy)]
+enum GeometrySource {
+    Native,
+    Scale,
+    Layout,
+}
+
+struct GeometryUpdate {
+    notify: bool,
+    refresh_hit: bool,
+}
+
+impl Rec {
+    fn observe_geometry(&mut self, rect: (i32, i32, i32, i32), source: GeometrySource) -> GeometryUpdate {
+        if matches!(source, GeometrySource::Layout) {
+            self.last_rect = Some(rect);
+        }
+        // 宿主重排和系统移动事件的先后不确定。先到者负责通知，后到者只补充摆放记录。
+        let changed = self.rect.replace(rect) != Some(rect);
+        GeometryUpdate {
+            notify: changed,
+            refresh_hit: self.hit_test == HitTest::Opaque && (changed || matches!(source, GeometrySource::Scale)),
+        }
+    }
+}
+
 fn window_event(win: &WebviewWindow, event: &WindowEvent) {
     match event {
-        WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => geometry_changed(win),
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => geometry_changed(win, GeometrySource::Native),
+        WindowEvent::ScaleFactorChanged { .. } => geometry_changed(win, GeometrySource::Scale),
         // 2.2.2（E2）：本窗口的焦点变化，向上发给插件。「点窗口外部」收不到，
         // 用这个近似——文档里写明。
         WindowEvent::Focused(on) => focus_changed(win, *on),
@@ -1075,30 +1044,22 @@ pub(crate) fn outside_press_for_label(label: &str, point: (i32, i32)) {
     let _ = notify_backend(&rec.plugin, rec.generation, payload);
 }
 
-fn geometry_changed(win: &WebviewWindow) {
+fn geometry_changed(win: &WebviewWindow, source: GeometrySource) {
     let Some(rect) = geometry_of(win) else { return };
     let label = win.label();
-    let payload = {
+    let (refresh_hit, owner) = {
         let mut book = book();
-        match book.windows.values_mut().find(|rec| rec.label == label) {
-            None => return,
-            Some(rec) => {
-                if rec.rect == Some(rect) {
-                    return;
-                }
-                rec.rect = Some(rect);
-                json!({"event":"anchorChanged","handle":rec.handle,"x":rect.0,"y":rect.1,"width":rect.2,"height":rect.3})
-            }
-        }
+        let Some(rec) = book.windows.values_mut().find(|rec| rec.label == label) else { return };
+        let update = rec.observe_geometry(rect, source);
+        let owner = update.notify.then(|| (rec.plugin.clone(), rec.generation, rec.handle.clone()));
+        (update.refresh_hit, owner)
     };
-    let plugin = {
-        let book = book();
-        book.windows.values().find(|rec| rec.label == label).map(|rec| (rec.plugin.clone(), rec.generation))
-    };
-    // 2.2.3（B4）：命中测试要窗口外框与缩放；这里顺手喂给它，免得每帧再问窗口。
-    let scale = win.scale_factor().unwrap_or(1.0);
-    crate::plugin_hit::place(label, Some(rect), scale);
-    if let Some((plugin, generation)) = plugin {
+    // 穿透区依赖物理外框和缩放。普通窗口不查询缩放，重复移动不重复发消息。
+    if refresh_hit {
+        crate::plugin_hit::place(label, Some(rect), win.scale_factor().unwrap_or(1.0));
+    }
+    if let Some((plugin, generation, handle)) = owner {
+        let payload = json!({"event":"anchorChanged","handle":handle,"x":rect.0,"y":rect.1,"width":rect.2,"height":rect.3});
         emit(&plugin, generation, Some(label), payload.clone());
         let _ = notify_backend(&plugin, generation, payload);
     }
@@ -1458,11 +1419,7 @@ fn anim_frame_t(step: u64, duration_ms: u64) -> f64 {
 fn animate_place(_win: &WebviewWindow, app: AppHandle, rec: &Rec) -> Result<(), String> {
     let sf = app.get_webview_window(&rec.label).and_then(|w| w.scale_factor().ok()).unwrap_or(1.0).max(0.5);
     let screens = crate::screen::read(&app);
-    let dock = app.get_webview_window("island").and_then(|win| match (win.outer_position(), win.outer_size()) {
-        (Ok(pos), Ok(size)) => Some((pos.x, pos.y, size.width as i32, size.height as i32)),
-        _ => None,
-    });
-    let capsule = crate::island::snapshot(&crate::shared(&app)).capsule;
+    let snap = placement_snapshot(&app);
     let start = {
         let Some(win) = app.get_webview_window(&rec.label) else { return Ok(()); };
         match (win.outer_position(), win.outer_size()) {
@@ -1470,7 +1427,7 @@ fn animate_place(_win: &WebviewWindow, app: AppHandle, rec: &Rec) -> Result<(), 
             _ => return Ok(()), // 拿不到起始几何：由调用方 place() 兜底
         }
     };
-    let target = placement_h7(rec, &screens, dock, capsule, sf, rec.last_rect);
+    let target = placement_h7(rec, &screens, snap.window, snap.capsule, sf, rec.last_rect);
     let total = rec.duration_ms.max(1);
     let steps = anim_steps(total);
     let easing = rec.easing;
@@ -2123,44 +2080,41 @@ pub fn set_dock_hidden(hidden: bool) {
     });
 }
 
-/// 主 Dock 移动/换屏/DPI 变化之后重排所有锚定窗口（不通过扩大主岛来容纳）。
-/// 只在 Dock 的外框真的变了才做：主岛的移动/尺寸事件很密，重复重排既费主线程也没意义。
-pub fn dock_changed() {
-    let rect = app_handle().ok().and_then(|app| app.get_webview_window("island")).and_then(|island| geometry_of(&island));
-    let Some(rect) = rect else { return };
-    {
-        let mut last = DOCK_RECT.lock().unwrap_or_else(|poison| poison.into_inner());
-        if *last == Some(rect) {
-            return;
-        }
-        *last = Some(rect);
+/// CSS 位移不会移动原生整窗，必须单独比较胶囊。没有变化时不查询任何原生窗口。
+pub fn dock_changed(snapshot: crate::island::DockSnapshot) {
+    let previous = LAST_DOCK.lock().unwrap_or_else(|poison| poison.into_inner()).replace(snapshot);
+    if let Some(change) = Change::between(previous, snapshot) {
+        rearrange(change);
     }
-    rearrange(false);
 }
 
 /// 显示器、DPI、主屏或工作区快照改变时，screen 锚点也必须重新限制在工作区。
 /// 与 dock_changed 分开，避免主岛普通移动把用户拖动的 screen 窗口吸回去。
 pub fn screens_changed() {
-    rearrange(true);
+    rearrange(Change::Screens);
 }
 
-
-fn rearrange(include_screen: bool) {
-    let targets: Vec<Rec> = { book().windows.values().filter(|rec| include_screen || rec.anchor != Anchor::Screen).cloned().collect() };
+fn rearrange(change: Change) {
+    // 排队时只复制句柄。执行时再校验代次、锚点和窗口是否仍在。
+    let targets: Vec<_> = book().windows.values().filter(|rec| change.affects(rec)).map(|rec| rec.handle.clone()).collect();
     if targets.is_empty() {
         return;
     }
     let Ok(app) = app_handle() else { return };
     let app = app.clone();
     post_main(move || {
-        for requested in targets {
+        let screens = crate::screen::read(&app);
+        let snap = placement_snapshot(&app);
+        for handle in targets {
             let current = {
                 let book = book();
-                book.windows.get(&requested.handle).filter(|rec| (include_screen || rec.anchor != Anchor::Screen) && book.fresh(&rec.plugin, rec.generation)).cloned()
+                book.windows.get(&handle).filter(|rec| change.affects(rec) && book.fresh(&rec.plugin, rec.generation)).cloned()
             };
             if let Some(rec) = current {
                 if let Some(win) = app.get_webview_window(&rec.label) {
-                    if place(&win, &rec).is_ok() { record_rect(&rec.handle, geometry_of(&win)); }
+                    if place_in(&win, &rec, &screens, snap).is_ok() {
+                        geometry_changed(&win, GeometrySource::Layout);
+                    }
                 }
             }
         }
@@ -2903,6 +2857,65 @@ mod tests {
         let (fallback_x, fallback_y, _, _) = placement(&rec, &screens, window, None, 1.0);
         assert_eq!(fallback_x, 0, "没有胶囊时按窗口左缘算，再被工作区夹回左缘");
         assert_eq!(fallback_y, 48, "垂直按窗口 132 高中点 66 再减半高 18");
+    }
+
+    #[test]
+    fn placement_and_native_events_share_one_anchor_and_hit_update() {
+        use GeometrySource::{Layout, Native, Scale};
+        for order in [[Layout, Native], [Native, Layout]] {
+            let mut rec = pending_record("acme.notes", "ball");
+            rec.hit_test = HitTest::Opaque;
+            rec.rect = Some((774, 8, 36, 36));
+            let target = (776, 10, 36, 36);
+            let first = rec.observe_geometry(target, order[0]);
+            let second = rec.observe_geometry(target, order[1]);
+            assert!(first.notify && first.refresh_hit, "先到的真实外框必须同步插件和命中区");
+            assert!(!second.notify && !second.refresh_hit, "同一外框不可重复发事件");
+            assert_eq!(rec.last_rect, Some(target));
+            let dpi = rec.observe_geometry(target, Scale);
+            assert!(!dpi.notify && dpi.refresh_hit, "外框没动时也要采用新缩放");
+            rec.hit_test = HitTest::Window;
+            let next = rec.observe_geometry((772, 6, 36, 36), Native);
+            assert!(next.notify && !next.refresh_hit);
+            assert_eq!(rec.last_rect, Some(target), "只记住上次成功摆放的外框");
+        }
+    }
+
+    #[test]
+    fn oled_only_repositions_capsule_windows_even_without_a_window_move() {
+        use crate::island::DockSnapshot;
+        use crate::screen::{Area, Screens};
+        let primary = Area { x: 0, y: 0, w: 1920, h: 1040, sf: 1.0, mon: (0, 0, 1920, 1080) };
+        let screens = Screens { areas: vec![primary], primary: Some(primary) };
+        let base = DockSnapshot {
+            window: Some((0, 0, 1920, 132)), capsule: Some((810, 8, 300, 36)),
+            view: "compact", stowed: false, hidden: false, fullscreen: false, scale: 1.0,
+        };
+        let mut rec = pending_record("acme.notes", "ball");
+        rec.width = Width::Fixed(36.0);
+        rec.height = 36.0;
+        rec.anchor = Anchor::DockLeft;
+        rec.align = Align::RightCenter;
+        assert_eq!(Change::between(Some(base), DockSnapshot { view: "ask", ..base }), None);
+        for d in [-2, 2] {
+            let shifted = DockSnapshot { capsule: Some((810 + d, 8 + d, 300, 36)), ..base };
+            let change = Change::between(Some(base), shifted).unwrap();
+            rec.anchor_base = AnchorBase::Window;
+            assert!(!change.affects(&rec));
+            rec.anchor_base = AnchorBase::Capsule;
+            assert!(change.affects(&rec));
+            assert_eq!(placement(&rec, &screens, shifted.window, shifted.capsule, 1.0), (774 + d, 8 + d, 36, 36));
+            assert_eq!(Change::between(Some(shifted), shifted), None);
+        }
+        rec.anchor_base = AnchorBase::Window;
+        rec.width = Width::Dock { max: None };
+        let wider = DockSnapshot { capsule: Some((800, 8, 320, 36)), ..base };
+        let resize = Change::between(Some(base), wider).unwrap();
+        assert!(resize.affects(&rec));
+        rec.anchor = Anchor::Screen;
+        assert!(!resize.affects(&rec));
+        assert!(!Change::Window.affects(&rec));
+        assert!(Change::Screens.affects(&rec));
     }
 
     // P4：dock-bottom 以基准底边中点为锚点（与 dock-left 用左边中点对称）。

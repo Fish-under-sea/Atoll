@@ -108,7 +108,8 @@
     // way or not, and its closed size (island.js setStow).
     onUnder: on('island:under'),
     onCalled: on('island:called'),
-    stow: (stowed, width, height) => send('island_stow', { stowed: stowed === true, width: Number(width) || 0, height: Number(height) || 0 }),
+    // 胶囊尺寸是逻辑像素，OLED 位移已经是物理像素，不能再乘页面缩放。
+    stow: (stowed, width, height, oled) => send('island_stow', { stowed: stowed === true, width: Number(width) || 0, height: Number(height) || 0, oled }),
     // 2.2.2：外部窗口 Hook 的按需上报。只有宿主说有插件在听时（island:watch-dock），
     // 页面才需要上报视图形态、胶囊尺寸与指针；否则这些调用一次都不该发生。
     view: name => send('island_view', { name: String(name || '') }),

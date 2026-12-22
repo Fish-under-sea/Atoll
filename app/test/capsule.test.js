@@ -181,3 +181,14 @@ test('five pinned in the room there is: as they are while they fit, then values 
   assert.deepEqual(fit(10), { modes: ['hidden', 'hidden', 'hidden', 'hidden', 'hidden'], more: 0 })
   assert.deepEqual(C.fitPins([], 0), { modes: [], more: 0 })
 })
+
+test('固定读数能完整显示时跳过缩略测量，溢出时只成批测量一次', () => {
+  let measured = 0
+  const options = { gap: 8, measure: () => { measured++; return { icons: [12, 16], plus: 24 } } }
+  const pins = [{ full: 80 }, { full: 120, monitor: true }]
+  assert.deepEqual(C.fitPins(pins, 208, options), { modes: ['full', 'full'], more: 0 })
+  assert.equal(measured, 0)
+  assert.deepEqual(C.fitPins(pins, 145, options), { modes: ['icon', 'full'], more: 0 })
+  assert.equal(measured, 1)
+  assert.deepEqual(pins, [{ full: 80 }, { full: 120, monitor: true }])
+})

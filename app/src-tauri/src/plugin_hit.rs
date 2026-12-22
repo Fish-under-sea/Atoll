@@ -15,6 +15,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use tauri::Manager as _;
 
@@ -27,6 +28,32 @@ struct Rule {
     scale: f64,
     /// 上一次设过的穿透状态，避免每帧都调 API。
     ignoring: Option<bool>,
+    checked: Option<Instant>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Check {
+    Exists,
+    Apply(bool),
+}
+
+impl Rule {
+    // 始终按指针节奏判定命中，只在状态切换和低频存活检查时访问窗口。
+    fn plan(&mut self, cursor: (i32, i32), now: Instant) -> Option<Check> {
+        if self.rect.is_some() {
+            let want = !hits(self, cursor);
+            if self.ignoring != Some(want) {
+                self.ignoring = Some(want);
+                self.checked = Some(now);
+                return Some(Check::Apply(want));
+            }
+        }
+        if self.checked.is_some_and(|last| now.saturating_duration_since(last) < Duration::from_millis(IDLE_MS)) {
+            return None;
+        }
+        self.checked = Some(now);
+        Some(Check::Exists)
+    }
 }
 
 static RULES: Mutex<BTreeMap<String, Rule>> = Mutex::new(BTreeMap::new());
@@ -45,9 +72,10 @@ fn rules() -> std::sync::MutexGuard<'static, BTreeMap<String, Rule>> {
 pub fn watch(label: &str, rects: Vec<[f64; 4]>) {
     let mut table = rules();
     let entry = table.entry(label.to_string()).or_insert_with(|| Rule {
-        rects: Vec::new(), rect: None, scale: 1.0, ignoring: None,
+        rects: Vec::new(), rect: None, scale: 1.0, ignoring: None, checked: None,
     });
     entry.rects = rects;
+    entry.checked = None;
 }
 
 /// 撤销一个窗口的规则（关闭、隐藏、取消命中测试时调用）。
@@ -87,18 +115,16 @@ fn hits(rule: &Rule, (x, y): (i32, i32)) -> bool {
     let Some((ox, oy, w, h)) = rule.rect else { return true };
     // 还没量出区域：整窗都算命中（不穿透），免得窗口变成点不到。
     if rule.rects.is_empty() { return true; }
+    // 大部分采样都在整窗之外，无需逐个换算透明区域。
+    if x < ox || y < oy || x > ox.saturating_add(w) || y > oy.saturating_add(h) { return false; }
     let s = rule.scale.max(0.5);
-    let inside = rule.rects.iter().any(|r| {
+    rule.rects.iter().any(|r| {
         let rx = ox as f64 + r[0] * s;
         let ry = oy as f64 + r[1] * s;
         let rw = r[2] * s;
         let rh = r[3] * s;
         (x as f64) >= rx && (x as f64) <= rx + rw && (y as f64) >= ry && (y as f64) <= ry + rh
-    });
-    // 窗口外框之外也算穿透：光标根本不在窗口上，不该抓鼠标。
-    let within_window = (x as f64) >= ox as f64 && (x as f64) <= (ox + w) as f64
-        && (y as f64) >= oy as f64 && (y as f64) <= (oy + h) as f64;
-    inside && within_window
+    })
 }
 
 /// 一次命中检查。返回下次该等多久（与 `pet::poll` / `island::poll` 同一个约定）。
@@ -106,46 +132,30 @@ fn hits(rule: &Rule, (x, y): (i32, i32)) -> bool {
 /// 调用方是 main.rs 的 pointer 线程：它已经取过光标，这里只做判定与切换。
 pub fn poll(cursor: (i32, i32)) -> u64 {
     let Ok(app) = crate::plugin_window::app_handle() else { return IDLE_MS };
-    // 第一段：只读规则表，算出「哪些窗口还在、各自该不该穿透」。**整个循环不碰
-    // 任何窗口 API**——那会走主线程，持着规则表的锁去等它，主岛就得跟着等。
-    let (stale, planned): (Vec<String>, Vec<(String, bool)>) = {
+    let now = Instant::now();
+    let planned: Vec<_> = {
         let mut table = rules();
-        if table.is_empty() {
-            return IDLE_MS;
-        }
-        let mut stale = Vec::new();
-        let mut planned = Vec::new();
-        for (label, rule) in table.iter_mut() {
-            if rule.rect.is_none() {
-                continue;
-            }
-            let want = !hits(rule, cursor);
-            if rule.ignoring != Some(want) {
-                rule.ignoring = Some(want);
-                planned.push((label.clone(), want));
-            }
-        }
-        // 窗口已经不在的规则当场清掉：否则规则表永远非空，指针循环会为一条
-        // 找不到窗口的记录每 40ms 醒一次，白白占着主线程。
-        stale.extend(table.keys().cloned());
-        (stale, planned)
+        if table.is_empty() { return IDLE_MS; }
+        table.iter_mut().filter_map(|(label, rule)| {
+            rule.plan(cursor, now).map(|check| (label.clone(), check))
+        }).collect()
     };
-    // 第二段：锁外确认窗口是否还在，顺手清掉失效的规则。
-    let gone: Vec<String> = stale.into_iter().filter(|label| app.get_webview_window(label).is_none()).collect();
-    if !gone.is_empty() {
-        let mut table = rules();
-        for label in gone {
-            table.remove(&label);
-        }
-        if table.is_empty() {
-            return IDLE_MS;
-        }
-    }
-    // 第三段：锁外切换穿透。
-    for (label, ignore) in planned {
+    // 窗口调用可能等待主线程，全部放在锁外。窗口在检查期间被重新登记时保留新记录。
+    for (label, check) in planned {
         if let Some(win) = app.get_webview_window(&label) {
-            // true = 鼠标穿过；与 pointer.rs 给主岛的语义一致。
-            let _ = win.set_ignore_cursor_events(ignore);
+            if let Check::Apply(ignore) = check {
+                if win.set_ignore_cursor_events(ignore).is_err() {
+                    if let Some(rule) = rules().get_mut(&label).filter(|r| r.checked == Some(now)) {
+                        rule.ignoring = None;
+                    }
+                }
+            }
+        } else {
+            let mut table = rules();
+            if table.get(&label).is_some_and(|r| r.checked == Some(now)) {
+                table.remove(&label);
+            }
+            if table.is_empty() { return IDLE_MS; }
         }
     }
     TICK_MS
@@ -156,7 +166,22 @@ mod tests {
     use super::*;
 
     fn rule(rects: Vec<[f64; 4]>, rect: Option<(i32, i32, i32, i32)>, scale: f64) -> Rule {
-        Rule { rects, rect, scale, ignoring: None }
+        Rule { rects, rect, scale, ignoring: None, checked: None }
+    }
+
+    #[test]
+    fn stationary_pointer_only_checks_window_liveness_once_per_idle_interval() {
+        let mut r = rule(vec![[0., 0., 10., 10.]], Some((0, 0, 20, 20)), 1.);
+        let now = std::time::Instant::now();
+        assert_eq!(r.plan((5, 5), now), Some(Check::Apply(false)));
+        for n in 1..(IDLE_MS / TICK_MS) {
+            assert_eq!(r.plan((6, 6), now + std::time::Duration::from_millis(n * TICK_MS)), None);
+        }
+        let later = now + std::time::Duration::from_millis(IDLE_MS);
+        assert_eq!(r.plan((7, 7), later), Some(Check::Exists));
+        assert_eq!(r.plan((18, 7), later), Some(Check::Apply(true)));
+        r.rects[0][2] = 20.;
+        assert_eq!(r.plan((18, 7), later), Some(Check::Apply(false)), "光标不动时也要响应区域变化");
     }
 
     // 光标落在给定矩形里才算命中；矩形用逻辑像素，乘缩放再加原点。
@@ -184,7 +209,7 @@ mod tests {
     fn an_unmeasured_window_is_fully_clickable() {
         let r = rule(Vec::new(), Some((100, 200, 100, 100)), 1.0);
         assert!(hits(&r, (150, 250)), "没有区域数据时按整窗命中");
-        assert!(hits(&r, (0, 0)) || !hits(&r, (0, 0))); // 不在窗口内时走 within_window 判定
+        assert!(hits(&r, (0, 0)), "没有不透明区域时保持原生窗口默认命中");
     }
 
     // 外框未知（还没 place 过）时不做穿透判断，保持窗口可用。

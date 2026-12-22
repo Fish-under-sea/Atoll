@@ -261,42 +261,35 @@
   let lang = 'en'
   let now = { mood: 'idle', detail: '', project: '', since: null, took: null, others: 0, sessions: 0, list: [] }
   let config = {}
-  // OLED's guard against burn-in (the settings' oledShift): what stays put
-  // all day, the taskbar's icons, words and clock and the island, a screen
-  // pixel off every 2.5 minutes, round a 5 x 5 square row by row and back
-  // (two hours), one pixel a step: too little to see. Whole screen pixels
-  // (a part of one blurs the words); by the clock, so a restart goes on
-  // where it was. The strip's own ground stays put (style.css --oled-x).
-  // Up here: what lays the taskbar out (alignApps) reads it.
-  const OLED_STEP_MS = 150000
-  const OLED_PATH = (() => {
-    const square = []
-    for (let y = -2; y <= 2; y++) {
-      const xs = [-2, -1, 0, 1, 2]
-      square.push(...(y % 2 ? xs.reverse() : xs).map(x => [x, y]))
-    }
-    return [...square, ...square.slice(1, -1).reverse()]
-  })()
+  // 同一份物理位移供绘制、任务栏布局和宿主锚点使用。任务栏底板始终固定。
+  const OLED_OFF = { x: 0, y: 0, dpr: 1 }
+  let oled = OLED_OFF
   let oledOn = false
   let oledTimer
   function oledShift() {
     clearTimeout(oledTimer)
     const root = document.documentElement
     if (oledOn) {
-      const at = Date.now()
-      const [x, y] = OLED_PATH[Math.floor(at / OLED_STEP_MS) % OLED_PATH.length]
-      const dpr = devicePixelRatio || 1
-      root.style.setProperty('--oled-x', `${x / dpr}px`)
-      root.style.setProperty('--oled-y', `${y / dpr}px`)
+      oled = Anchor.oledAt(Date.now(), devicePixelRatio || 1)
+      root.style.setProperty('--oled-x', `${oled.x / oled.dpr}px`)
+      root.style.setProperty('--oled-y', `${oled.y / oled.dpr}px`)
       root.classList.add('oled-shift')
-      oledTimer = setTimeout(oledShift, OLED_STEP_MS - (at % OLED_STEP_MS) + 50)
+      oledTimer = setTimeout(stepOled, oled.next)
     } else {
+      oled = OLED_OFF
       root.classList.remove('oled-shift')
       root.style.removeProperty('--oled-x')
       root.style.removeProperty('--oled-y')
     }
-    // The tray's icons where they are drawn now, for the menus they open.
-    requestAnimationFrame(sendTrayRects)
+    if (home() === 'taskbar') scheduleTrayRects()
+  }
+
+  // 定时换步没有 pet:update，补送位置并移动原生背板。设置开关走正常更新流程。
+  function stepOled() {
+    oledShift()
+    setStow()
+    if (plateSent && !plateMove) showPlate(0)
+    sendSolid()
   }
   // Windows' look as taskbar.rs sent it last: its mode (dark, light) and
   // accent colour; and whether its End task is on (a program's menu offers it).
@@ -349,7 +342,8 @@
   let lastSentView = ''
   // 2.2.3（E4）：滑出动画逐帧上报的时长。transition 是 220ms，多留尾巴。
   const CAPSULE_TRACK_MS = 320
-  let clockTimer
+  let clockTimer = 0
+  const liveLines = []
   let blinkTimer
   let herClip = null
   // Nobody at the keyboard or mouse for a while (pet:quiet): she stands still.
@@ -362,9 +356,7 @@
   // (watchPresses). Opening, her window is raised over any window come over
   // it (openedUp, island.rs raise, upstream #55).
   const openUp = { island: false, pops: false }
-  // The open island's lines scrolled this far (fillExpanded), and a card
-  // just unfolded in them, to be brought into sight.
-  let linesTop = 0
+  // 主动打开卡片时，把它滚进可见区域。
   let cardFresh = false
   // Her being pulled out: { x0, y0, started, broken, at, carrying }. Once
   // the drop pinches off she is carrying: her window has her, this page only
@@ -423,10 +415,6 @@
     const still = widgets.findIndex(w => w.id === was)
     if (still >= 0) widgetAt = still
   }
-  // What the compact island showed last, and when something else came: it
-  // slides in, and carries on sliding in when the island is drawn again.
-  let shownKey = ''
-  let turnedAt = 0
   // The compact island's width, as drawn last.
   let compactWidth = MIN_W
   let spinTimer = null
@@ -524,7 +512,8 @@
   }
 
   // The portraits' clock (playPortraits).
-  let portraitTimer = null
+  let portraitTimer = 0
+  let portraitSheet = null
 
   // Her in the island's line while she is out on the desktop (her own
   // element went with her): a round portrait, her mood's first frame, ringed
@@ -541,32 +530,28 @@
     sheetImage(sheet, spriteUrl)
     showFrame(sheet, CLIPS[clip].row, frameNow(CLIPS[clip]))
     node.append(sheet)
-    playPortraits()
     return node
   }
 
-  // The frame a clip is on now, by the clock: a portrait drawn anew (the
-  // island redraws every second) carries on where the last one was.
+  // 按时间取帧，重建头像后从原来的位置接着播。
   const frameNow = clip => Math.floor(Date.now() / clip.ms) % clip.frames
 
-  // Her portraits while she is out play her mood's clip (not while quiet).
-  // Its timer runs only while there are any to play, started as one is
-  // drawn or the quiet ends: it woke 17 times a second all day for none
-  // (#14).
+  // 离岛时只有当前视图的头像需要播放。按素材帧边界唤醒，避免每 60 毫秒扫整页。
   function playPortraits() {
-    if (portraitTimer) return
-    portraitTimer = setInterval(() => {
-      const sheets = document.querySelectorAll('.still-her .sheet[data-clip]')
-      if (!sheets.length || !isOn() || document.hidden || quiet) {
-        clearInterval(portraitTimer)
-        portraitTimer = null
-        return
-      }
-      for (const sheet of sheets) {
-        const clip = CLIPS[sheet.dataset.clip]
-        if (clip) showFrame(sheet, clip.row, frameNow(clip))
-      }
-    }, 60)
+    const target = view === 'expanded' ? expanded : view === 'compact' ? compact : null
+    const sheet = !isHome() && isOn() && spriteUrl && !document.hidden && !quiet && target
+      ? target.querySelector('.still-her .sheet[data-clip]') : null
+    if (portraitSheet === sheet) return
+    if (portraitTimer) clearTimeout(portraitTimer)
+    portraitTimer = 0
+    portraitSheet = sheet
+    if (!sheet) return
+    const clip = CLIPS[sheet.dataset.clip]
+    const step = () => {
+      showFrame(sheet, clip.row, frameNow(clip))
+      portraitTimer = setTimeout(step, clip.ms - Date.now() % clip.ms)
+    }
+    step()
   }
 
   // The sheet (the film) behind a cell-sized box, moved to the frame's cell
@@ -591,6 +576,19 @@
 
   // --- The shapes ---------------------------------------------------------------
 
+  const compactView = CapsuleView.mount(compact, { el, stillHer })
+  let compactScreen = [innerWidth, devicePixelRatio]
+  function invalidatePins() {
+    compactView.invalidate()
+    if (isOn() && pinsNow.length && view && !isSide()) update()
+  }
+  window.addEventListener('resize', () => {
+    if (compactScreen[0] === innerWidth && compactScreen[1] === devicePixelRatio) return
+    compactScreen = [innerWidth, devicePixelRatio]
+    invalidatePins()
+  })
+  document.fonts?.addEventListener?.('loadingdone', invalidatePins)
+
   function fillCompact() {
     // A side bar's upright capsule: her portrait (as the island draws it, or
     // a still one while she is out) and her session's clock under it; its
@@ -611,119 +609,37 @@
       compactWidth = sideCapsule(hint || !!at).width
       return
     }
-    compact.title = isHinting() ? t(lang, 'hint.tip', { list: toolNames() }) : ''
-    // Three places: her at the left (her portrait while she is out), a line
-    // of words cut short in the middle, a short value at its right (the
-    // clock, a widget's number), with "+N" for the other sessions before it;
-    // then, pinned, the monitor's readings at the island's right end.
+    const hint = isHinting()
     const widget = shownWidget()
-    let words, value, key
-    if (isHinting()) {
-      // Not connected: "Connect Claude Code ›" in the accent, no clock.
-      words = el('span', 'label hint', t(lang, 'hint.connect'))
-      words.append(el('span', 'fi hchev', '\uE76C'))
-      value = el('span', 'clock', '')
-      key = 'hint'
+    const line = { label: '', value: '', color: '' }
+    if (hint) {
+      Object.assign(line, { kind: 'hint', key: 'hint', label: t(lang, 'hint.connect') })
     } else if (widget && Widgets.partsOf(widget)) {
-      words = el('span', 'label wparts')
-      words.innerHTML = Widgets.partsHTML(widget)
-      value = el('span', 'clock')
-      key = `w:${widget.id}`
+      Object.assign(line, { kind: 'parts', key: 'w:' + widget.id, parts: Widgets.partsOf(widget) })
     } else if (widget) {
       const said = Widgets.words(lang, widget, isDetailed())
-      words = el('span', 'label wlabel')
-      words.insertAdjacentHTML('afterbegin', Widgets.iconHTML(widget, lang))
-      words.firstChild.style.color = ink(widget.color) || hue().idle
-      words.append(said.label)
-      value = el('span', 'clock wvalue', said.value)
-      value.style.color = ink(widget.color) || hue().idle
-      key = `w:${widget.id}`
+      Object.assign(line, { kind: 'widget', key: 'w:' + widget.id, icon: Widgets.iconHTML(widget, lang),
+        color: ink(widget.color) || hue().idle, label: said.label, value: said.value })
     } else {
-      words = el('span', 'label', Status.brief(lang, now, { detailed: isDetailed() }))
-      value = el('span', 'clock', time())
-      // Kept up each second in place (tickTimes).
-      value.dataset.live = 'time'
-      value.style.color = hue()[now.mood]
-      key = `s:${now.id || ''}:${now.mood}`
+      Object.assign(line, { kind: 'session', key: 's:' + (now.id || '') + ':' + now.mood,
+        label: Status.brief(lang, now, { detailed: isDetailed() }), value: time(), color: hue()[now.mood] })
     }
-    // The other sessions, as "+N" (the island's open lines list them).
-    const more = now.others > 0 ? el('span', 'more', `+${now.others}`) : null
-    if (more) more.style.color = hue()[second] || hue().working
-    // What takes turns, together: it slides in when it is something else.
-    const turning = el('span', 'turning')
-    turning.append(words, ...(more ? [more] : []), value)
-    const isBare = !words.textContent && !value.textContent && !more
-    // picker.js: the members pinned at its end (five at most, capsule.js): the
-    // monitor's readings as they were, another its glyph and value.
-    const pinned = pinsNow.length ? el('span', 'pinned') : null
-    if (pinned) pinned.innerHTML = pinsNow.map(pinHTML).join('')
-    compact.replaceChildren(...(isHome() ? [] : [stillHer(24)]), ...(isBare && pinned ? [] : [turning]), ...(pinned ? [pinned] : []))
-    compact.classList.toggle('bare', isBare)
-    // As many as there is room for (fitPins), what it says in the middle as wide as set.
-    if (pinned && !screenTop?.notch) {
-      if (isBare) compact.style.width = ''
-      fitPinned(pinned, pinRoom(isBare ? compact.offsetWidth - pinned.offsetWidth : slotWidth() + 12))
-    }
-    // As wide as set, and the readings' width more when pinned (their own,
-    // fixed); just her (and the readings) with nothing to say.
-    // Round a notch: always tucked into it, just as wide and empty, whatever
-    // goes on, so the menu bar's icons by it stay in sight and the notch is
-    // left to the app that lives there (Atoll and the like: the user's call,
-    // 2026-10-14). Her tray icon drops it open (peek); a prompt opens it.
-    const tucked = !!screenTop?.notch
-    body.classList.toggle('tucked', tucked)
-    compact.style.width = tucked
-      ? `${screenTop.notch}px`
-      : isBare && !screenTop?.notch
-        ? ''
-        : `${slotWidth() + (pinned?.offsetWidth ? pinned.offsetWidth + 12 : 0)}px`
-    compactWidth = compact.style.width ? parseFloat(compact.style.width) : Math.max(MIN_W, compact.offsetWidth)
-    if (key !== shownKey) {
-      if (shownKey && view === 'compact') turnedAt = Date.now()
-      shownKey = key
-    }
-    const into = Date.now() - turnedAt
-    if (into < TURN_MS) {
-      turning.classList.add('turn')
-      turning.style.animationDelay = `-${into}ms`
-    }
+    if (now.others > 0) line.extra = { count: now.others, color: hue()[second] || hue().working }
+    const items = pinsNow.map(w => {
+      const parts = Widgets.partsOf(w)
+      const value = parts ? '' : WCards.briefOf(w, { lang, light: inkLight, detailed: isDetailed() }).value
+      return { id: w.id, icon: Widgets.iconHTML(w, lang), color: ink(w.color) || hue().idle, parts, value }
+    })
+    body.classList.toggle('tucked', !!screenTop?.notch)
+    compactWidth = compactView.draw({
+      line, items, room: pinRoom, slot: slotWidth(), notch: screenTop?.notch, minWidth: MIN_W,
+      title: hint ? t(lang, 'hint.tip', { list: toolNames() }) : '',
+      photo: isHome() ? null : { key: JSON.stringify([spriteUrl, now.mood, inkLight]), px: 24 },
+      pinTitle: i => WCards.titleOf(pinsNow[i], isleCtx()),
+      animate: view === 'compact' && !quiet && !stillMotion(),
+    })
   }
 
-  // A pin at the capsule's end: its glyph and value; the monitor its
-  // readings, or (short of room) its glyph alone.
-  function pinHTML(w) {
-    const color = ink(w.color) || hue().idle
-    if (Widgets.partsOf(w)) return `<span class="wpin wmon"><span class="wmfull">${Widgets.partsHTML(w)}</span><span class="wmico" style="color:${color}">${Widgets.iconHTML(w, lang)}</span></span>`
-    return `<span class="wpin" style="color:${color}">${Widgets.iconHTML(w, lang)}<b>${WCards.esc(WCards.briefOf(w, { lang, light: inkLight, detailed: isDetailed() }).value)}</b></span>`
-  }
-  // Five pinned (the user's call of 2026-10-17) may not fit: each measured
-  // with its value and as its glyph alone, capsule.js fitPins says which
-  // shows how (the values going from the left first, the monitor's
-  // readings last, then the others' that fit back; then the leftmost out,
-  // a "+k" before the rest, their names in its tip).
-  function fitPinned(pinned, room) {
-    const nodes = [...pinned.children]
-    const sizes = nodes.map(n => {
-      const full = n.offsetWidth
-      n.classList.add('short')
-      const icon = n.offsetWidth
-      n.classList.remove('short')
-      return { full, icon, monitor: n.classList.contains('wmon') }
-    })
-    const more = el('span', 'wpmore', `+${nodes.length}`)
-    pinned.prepend(more)
-    const cs = getComputedStyle(pinned)
-    const own = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.borderLeftWidth) || 0)
-    const fit = window.Capsule.fitPins(sizes, room - own, { gap: parseFloat(cs.columnGap) || 8, plus: more.offsetWidth })
-    nodes.forEach((n, i) => {
-      n.classList.toggle('short', fit.modes[i] === 'icon')
-      n.classList.toggle('gone', fit.modes[i] === 'hidden')
-    })
-    more.textContent = `+${fit.more}`
-    more.hidden = !fit.more
-    more.title = pinsNow.filter((_, i) => fit.modes[i] === 'hidden').map(w => WCards.titleOf(w, isleCtx())).join('、')
-    pinned.classList.toggle('gone', fit.modes.every(m => m === 'hidden') && !fit.more)
-  }
   // The most the pins may take (the line before them too): at the top, what
   // keeps the island in its window as it is (the window spans the whole work
   // area, island.rs size_for, so its width is no limit and the island may
@@ -747,8 +663,6 @@
     return now + free - RUNS_APART - head
   }
 
-  // How long something new takes to slide into the compact island.
-  const TURN_MS = 320
   // Its readings at the closed island's end (or the taskbar's monitor part):
   // its setting, unless it is put on the desktop or on the taskbar (§7); the
   // taskbar her home, while the strip has that part (taken off it, #53, it
@@ -767,7 +681,8 @@
   // The turns under way: each busy session's agent and when its turn began,
   // for the today card to add theirs to the day's time (wcards.js busyOf),
   // as the clock by her name runs too.
-  const busyNow = () => (now.list || []).filter(s => (s.mood === 'working' || s.mood === 'waiting') && s.since).map(s => ({ agent: s.agent, since: s.since }))
+  const running = s => Status.isBusy(s) && !!s.since
+  const busyNow = () => (now.list || []).filter(running).map(s => ({ agent: s.agent, since: s.since }))
   const isleCtx = () => ({ lang, light: inkLight, detailed: isDetailed(), width: cardWidth(), hour: new Date().getHours(), now: Date.now(), all: allWidgets, busy: busyNow() })
   // The card as wide as the open island's lines (the spec: about 270):
   // the island at its widest, less her room and its padding, the card's.
@@ -782,8 +697,7 @@
   function setRowSize(id, size) {
     window.pet.settings.set({ widgetSize: { ...(config.widgetSize || {}), [id]: size } })
   }
-  // The widget whose card is unfolded, and since when (its unfolding carries
-  // on, not begun again, as the island is drawn anew every second).
+  // 保留卡片展开的起始时间，刷新小工具时延续展开动画。
   let cardFor = null
   let cardSince = 0
   const CARD_MS = 340
@@ -794,72 +708,74 @@
     update()
   }
 
-  function widgetRow(widget, isShown) {
-    const ctx = isleCtx()
+  const expandedView = ExpandedView.mount(expanded, { el, stillHer, fillHer })
+
+  function widgetRow(widget, isShown, ctx) {
     const card = WCards.hasCard(widget)
     const open = card && cardFor === widget.id
     const size = rowSize(widget)
-    const row = el('span', `wrow wr-${size}${isShown ? ' on' : ''}${open ? ' open' : ''}${card ? ' carded' : ''}`)
-    row.dataset.widget = widget.id
-    // The today card swiped a moment ago: its whole row slides to the new agent.
-    const swiped = ['today', 'tokens'].includes(WCards.kindOf(widget)) ? WCards.swipeAnimClass() : ''
-    if (swiped) row.classList.add(...swiped.split(' '))
-    row.innerHTML = WCards.rowHTML(widget, size, ctx, { open, card })
-    fillHer(row, 14)
-    if (!open) return row
-    const unfolded = el('span', 'icard')
-    unfolded.dataset.card = widget.id
-    unfolded.style.setProperty('--c', WCards.colorOf(widget, ctx))
-    unfolded.innerHTML = WCards.cardHTML(widget, ctx, allWidgets)
-    fillHer(unfolded, 22)
-    const into = Date.now() - cardSince
-    if (into < CARD_MS) unfolded.style.animationDelay = `-${into}ms`
-    else unfolded.classList.add('still')
-    const pair = document.createDocumentFragment()
-    pair.append(row, unfolded)
-    return pair
+    const kind = WCards.kindOf(widget)
+    const swipe = ['today', 'tokens'].includes(kind) ? WCards.swipeAnimClass() : ''
+    const row = {
+      id: widget.id,
+      className: `wrow wr-${size}${isShown ? ' on' : ''}${open ? ' open' : ''}${card ? ' carded' : ''}${swipe ? ' ' + swipe : ''}`,
+      ...WCards.rowContent(widget, size, ctx, { card }),
+    }
+    if (kind === 'today' && ctx.busy.length) {
+      const agent = WCards.todayReading(widget, ctx).agent
+      if (agent && ctx.busy.some(s => s.agent === agent)) {
+        row.read = () => WCards.todayReading(widget, { ...ctx, now: Date.now() })
+      }
+    }
+    if (open) {
+      row.color = WCards.colorOf(widget, ctx)
+      row.card = WCards.cardHTML(widget, { ...ctx, islandCard: true }, allWidgets)
+      const into = Date.now() - cardSince
+      if (into < CARD_MS) row.delay = into
+    }
+    return row
   }
 
-  // Whose it is (the session's name) with the clock, where it is, how the
-  // turn ended in Claude's words, the to-do list's progress, and a line for
-  // each other session. A hello (or something to fix) takes the name's place.
-  function fillExpanded() {
-    const detailed = isDetailed()
+  function primarySession(detailed) {
     const name = Status.nameOf(now, detailed)
     const title = (isNudging() && nudge.text) || (detailed && name) || t(lang, `mood.${now.mood}`)
-    const sub = detailed
-      ? [Status.status(lang, now), name !== now.project ? now.project : '']
-      : [now.project, say(lang, now.detail)]
-    const others = Status.othersOf(now.list, now)
-
-    const head = el('span', 'head')
-    const clockText = el('span', 'clock', time())
-    clockText.style.color = hue()[now.mood]
-    head.append(el('span', 'title', title), clockText)
-    // The session shown, all of it one place to click.
-    const me = el('span', 'me')
-    canJump(me, now)
-    me.append(head)
-    // Not the title again (resting, with no name: both would say so).
-    const subText = sub.filter(p => p && p !== title).join(' · ')
-    if (subText) me.append(el('span', 'sub', subText))
-    if (detailed && Status.isEnding(now) && now.reply) me.append(el('span', 'reply', now.reply))
-    // How far down the to-do list, and the item it is on.
-    if (detailed && now.todo?.total) {
-      const progress = el('span', 'progress')
-      const bar = el('span', 'bar')
-      const fill = el('i')
-      fill.style.cssText = `width:${Math.round((100 * now.todo.done) / now.todo.total)}%;background:${hue()[now.mood]}`
-      bar.append(fill)
-      progress.append(bar)
-      if (now.todo.active) progress.append(el('span', 'item', now.todo.active))
-      me.append(progress)
+    return {
+      jump: now.jump && now.id,
+      title,
+      color: hue()[now.mood],
+      time: time(),
+      clock: running(now) && time,
+      step: detailed && now.mood === 'working' && now.stepSince,
+      subtitle: () => (detailed
+        ? [Status.status(lang, now), name !== now.project ? now.project : '']
+        : [now.project, say(lang, now.detail)]).filter(p => p && p !== title).join(' · '),
+      reply: detailed && Status.isEnding(now) && now.reply || '',
+      todo: detailed && now.todo?.total && {
+        width: Math.round((100 * now.todo.done) / now.todo.total) + '%',
+        active: now.todo.active,
+      },
     }
-    const lines = el('span', 'lines')
-    if (isHinting() && !isNudging()) {
-      // Not connected: what it is for, and a row to go and connect. The
-      // tools by name only in its tip and the welcome card: three of them
-      // cut the line short in the open island, its meaning with them.
+  }
+
+  // 小工具提醒独占展开区，未连接提示保留其他会话和小工具。
+  function fillExpanded() {
+    const detailed = isDetailed()
+    const notice = isNudging() && nudge.widget
+    const hint = isHinting() && !isNudging()
+    const header = []
+    let footer
+    if (notice) {
+      const { label, value: bare, detail } = Widgets.words(lang, notice, detailed)
+      const value = [bare, detail].filter(Boolean).join(' · ')
+      const words = notice.private && !detailed ? '' : notice.words
+      const card = el('span', 'me')
+      const top = el('span', 'head')
+      top.insertAdjacentHTML('afterbegin', Widgets.iconHTML(notice, lang))
+      top.firstChild.style.color = ink(notice.color) || hue().idle
+      top.append(el('span', 'title', words || label || value))
+      card.append(top, el('span', 'sub', words ? [label, value].filter(Boolean).join(' · ') : label ? value : ''))
+      header.push(card)
+    } else if (hint) {
       const card = el('span', 'me')
       const top = el('span', 'head')
       top.append(el('span', 'title', t(lang, 'hint.title')))
@@ -867,82 +783,37 @@
       const go = el('span', 'hintgo')
       go.dataset.connect = '1'
       go.append(el('span', '', t(lang, 'hint.go')), el('span', '', '›'))
-      lines.append(card, go)
-    } else lines.append(me)
-    if (others.length) {
-      const list = el('span', 'others')
-      for (const x of others.slice(0, OTHERS_SHOWN)) {
-        const row = el('span', 'other')
-        canJump(row, x)
-        const dot = el('i', 'dot')
-        dot.style.background = hue()[x.mood] || hue().idle
-        const what = detailed ? Status.status(lang, x, { withClock: false }) : t(lang, `island.${x.mood}`)
-        const when = el('span', 'when', Status.time(x))
-        when.style.color = hue()[x.mood] || hue().idle
-        row.append(dot, el('span', 'who', Status.nameOf(x, detailed)), el('span', 'what', what), when)
-        list.append(row)
-      }
-      if (others.length > OTHERS_SHOWN) list.append(el('span', 'other rest', t(lang, 'status.moreSessions', { n: others.length - OTHERS_SHOWN })))
-      lines.append(list)
+      header.push(card, go)
+      footer = el('span', 'hintoff', t(lang, 'hint.off'))
+      footer.dataset.hintOff = '1'
     }
-    // The widgets, the one shown lit: under the sessions too, a session at
-    // work not all the island says (2026-10-10). Her capsule's members in
-    // their order (deskgrid.js placement); those on the taskbar or the
-    // desktop are there, not here again (one widget, one place).
-    if (listedNow.length && !(isNudging() && nudge.widget)) {
-      const list = el('span', 'wlist')
-      const shown = shownWidget()
-      for (const w of listedNow) list.append(widgetRow(w, w === shown))
-      lines.append(list)
-    }
-    // A widget that asked to open the island: what it says, over all else.
-    if (isNudging() && nudge.widget) {
-      const w = nudge.widget
-      const { label, value: bare, detail } = Widgets.words(lang, w, isDetailed())
-      // Its detail after the value, as in its line (the weather's range).
-      const value = [bare, detail].filter(Boolean).join(' · ')
-      // A private one's words stay off screen too, while the specifics do.
-      const words = w.private && !isDetailed() ? '' : w.words
-      const card = el('span', 'me')
-      const top = el('span', 'head')
-      top.insertAdjacentHTML('afterbegin', Widgets.iconHTML(w, lang))
-      top.firstChild.style.color = ink(w.color) || hue().idle
-      top.append(el('span', 'title', words || label || value))
-      card.append(top, el('span', 'sub', words ? [label, value].filter(Boolean).join(' · ') : label ? value : ''))
-      lines.replaceChildren(card)
-    }
-    // Not connected: at its foot, "don't remind me".
-    if (isHinting() && !isNudging()) {
-      const off = el('span', 'hintoff', t(lang, 'hint.off'))
-      off.dataset.hintOff = '1'
-      lines.append(off)
-    }
-    // On the taskbar, no taller than there is room for (openMaxH, #55): its
-    // lines scroll (style.css), kept where they were scrolled to as it is
-    // drawn anew (every second while a clock runs).
+    const others = notice ? [] : Status.othersOf(now.list, now)
+    const shown = shownWidget()
+    const ctx = !notice && listedNow.length && isleCtx()
     const most = openMaxH()
-    const old = expanded.querySelector(':scope > .lines')
-    if (old && view === 'expanded') linesTop = old.scrollTop
-    lines.style.maxHeight = Number.isFinite(most) ? `${Math.max(60, Math.floor(most - EXPANDED_PAD_Y))}px` : ''
-    expanded.replaceChildren(...(isHome() ? [] : [stillHer(48)]), lines)
-    // A card unfolded: the island at its widest, the card as wide as its
-    // lines; a widget's menu open in it: as tall as the menu needs.
-    expanded.classList.toggle('has-card', !!expanded.querySelector('.icard'))
-    expanded.style.minHeight = menuRoom ? `${Math.min(menuRoom, most)}px` : ''
-    expanded.classList.toggle('scrolls', lines.scrollHeight > lines.clientHeight + 1)
-    if (linesTop) lines.scrollTop = linesTop
-    // A card just unfolded below what is in sight: scrolled up into it, once
-    // laid out (its height untransformed: it unfolds from its top, scaled).
+    expandedView.draw({
+      photo: isHome() ? null : JSON.stringify([spriteUrl, now.mood, inkLight]),
+      sprite: spriteUrl,
+      header, footer,
+      jumpHint: t(lang, 'jump.hint'),
+      main: !notice && !hint && primarySession(detailed),
+      others: others.slice(0, OTHERS_SHOWN).map(x => ({
+        id: x.id,
+        jump: x.jump && x.id,
+        color: hue()[x.mood] || hue().idle,
+        who: Status.nameOf(x, detailed),
+        what: detailed ? Status.status(lang, x, { withClock: false }) : t(lang, `island.${x.mood}`),
+        time: Status.time(x),
+        clock: running(x) && (() => Status.time(x)),
+      })),
+      more: others.length > OTHERS_SHOWN && t(lang, 'status.moreSessions', { n: others.length - OTHERS_SHOWN }),
+      widgets: ctx ? listedNow.map(w => widgetRow(w, w === shown, ctx)) : [],
+      maxHeight: Number.isFinite(most) ? `${Math.max(60, Math.floor(most - EXPANDED_PAD_Y))}px` : '',
+      minHeight: menuRoom ? `${Math.min(menuRoom, most)}px` : '',
+    }, liveLines)
     if (cardFresh) {
       cardFresh = false
-      requestAnimationFrame(() => {
-        const now = expanded.querySelector(':scope > .lines')
-        const card = now?.querySelector('.icard')
-        if (!card || now.scrollHeight <= now.clientHeight + 1) return
-        const below = card.getBoundingClientRect().top + card.offsetHeight + 4 - now.getBoundingClientRect().bottom
-        if (below > 1) now.scrollTop += below
-        linesTop = now.scrollTop
-      })
+      expandedView.revealCard()
     }
   }
 
@@ -961,7 +832,7 @@
   // at about 80 wakes a second between them, against 18 held still.
   function spin() {
     const sec = Number(config.widgetSpin ?? 8)
-    if (!(isQuiet() && !quiet && widgets.length > 1 && sec > 0 && view === 'compact')) {
+    if (!(isQuiet() && !quiet && !document.hidden && widgets.length > 1 && sec > 0 && view === 'compact')) {
       clearTimeout(spinTimer)
       spinTimer = null
       return
@@ -973,13 +844,6 @@
         update()
       }, sec * 1000)
     }
-  }
-
-  // A session with a window to go to: clicking it there goes there.
-  function canJump(node, session) {
-    if (!session.jump || !session.id) return
-    node.dataset.jump = session.id
-    node.title = t(lang, 'jump.hint')
   }
 
   // To a session's window; when it has none any more, the island says so.
@@ -1035,7 +899,12 @@
   const IDLE_HOLD_MS = 4000
 
   function animateHer() {
-    if (!isHome()) return
+    playPortraits()
+    if (!isOn() || !isHome() || document.hidden) {
+      clearTimeout(herTimer)
+      herClip = null
+      return
+    }
     // Quiet (nobody at the keyboard or mouse): still, on her mood's first frame.
     // A reaction inside a turn (playReaction) over her mood while it plays.
     const reacts = reacting && Date.now() < reacting.until
@@ -1216,18 +1085,41 @@
   // A maximized window on her display, at the top of the screen (island.rs
   // look_over_max; on the taskbar, its windows' list says).
   let overMaxTop = false
+  const solidMedia = matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)')
 
   function plateWanted() {
-    if (!isOn() || now.plate !== true || quiet || view === 'settings' || body.classList.contains('pulling') || body.classList.contains('isl-stowed')) return false
+    if (!isOn() || now.plate !== true || quiet || document.hidden || solidMedia.matches || body.classList.contains('pulling') || body.classList.contains('isl-stowed')) return false
+    if (home() === 'taskbar' && view === 'compact') return false
+    // 玻璃主题覆盖旧的分屏配色。真实窗口由 DWM 模糊，选用壁纸的页面由卡片采样壁纸。
+    if (body.classList.contains('dock-glass')) {
+      const paper = (view === 'expanded' || view === 'settings') && body.classList.contains('dock-has-paper')
+      return !paper && body.classList.contains('dock-frosted')
+    }
+    if (view === 'settings') return false
     const { op, blur } = groundOf(lookNow())
-    if (!(op < 1 && blur > 0)) return false
-    return home() !== 'taskbar' || view !== 'compact'
+    return op < 1 && blur > 0
   }
+
+  // 系统设置和外观滑块都可以在没有会话消息时改变背板需求。
+  function refreshBackdrop() {
+    if (!view || !isOn()) return
+    if (!plateWanted()) hidePlate(0)
+    else if (!plateSent && !plateWait) placePlate(false)
+  }
+  solidMedia.addEventListener('change', refreshBackdrop)
+  document.addEventListener('visibilitychange', refreshBackdrop)
 
   // After the island is laid out; resized: from its box and corners then
   // (from, fromRadius) to its new size.
   function placePlate(resized, from, fromRadius) {
     if (!plateWanted()) return hidePlate(PLATE_OUT_MS)
+    if (stillMotion()) {
+      plateWait?.()
+      plateMove?.()
+      plateWait = plateMove = null
+      body.classList.toggle('isl-firm', false)
+      return showPlate(0)
+    }
     if (!plateSent) {
       if (resized || !plateWait) {
         plateWait?.()
@@ -1315,9 +1207,10 @@
     const across = Math.min(1, (box.width - 2) / (sides[0] + sides[2]))
     const down = Math.min(1, (box.height - 2) / (sides[1] + sides[3]))
     const [left, top, right, bottom] = [sides[0] * across, sides[1] * down, sides[2] * across, sides[3] * down]
-    const rect = { x: box.x + left, y: box.y + top, width: box.width - left - right, height: box.height - top - bottom, vw: innerWidth, vh: innerHeight, dark: modeNow() !== 'light' }
+    const dark = body.classList.contains('dock-glass') || modeNow() !== 'light'
+    const rect = { x: box.x + left, y: box.y + top, width: box.width - left - right, height: box.height - top - bottom, vw: innerWidth, vh: innerHeight, dark }
     island.style.setProperty('--rim', `${rim.toFixed(2)}px`)
-    body.classList.add('plated')
+    body.classList.toggle('plated', true)
     const sent = JSON.stringify(rect)
     if (sent === plateSent) return
     const first = !plateSent
@@ -1330,7 +1223,8 @@
     plateWait = null
     plateMove?.()
     plateMove = null
-    body.classList.remove('plated', 'isl-firm')
+    body.classList.toggle('plated', false)
+    body.classList.toggle('isl-firm', false)
     if (!plateSent) return
     plateSent = ''
     window.pet.plate(null, stillMotion() ? 0 : fade)
@@ -1339,6 +1233,7 @@
   // Resized for its room, the window moves the island in the page.
   window.addEventListener('resize', () => {
     syncScreenH()
+    if (oledOn && oled.dpr !== devicePixelRatio) return stepOled()
     if (plateSent && !plateMove) showPlate(0)
   })
 
@@ -1353,7 +1248,7 @@
   })
 
   function deepWanted() {
-    if (!isOn() || view === 'settings' || (home() === 'taskbar' && view === 'compact')) return false
+    if (!isOn() || body.classList.contains('dock-glass') || view === 'settings' || (home() === 'taskbar' && view === 'compact')) return false
     const { op, blur } = groundOf(lookNow())
     return op < DEEP_OP && !(now.plate === true && blur > 0) && overMax()
   }
@@ -1401,10 +1296,11 @@
     // 旧条件 `&& !screenTop` 在贴顶时上报 (0,0) → 宿主 closed_rect=None，导致文件拖不到
     // 主岛、anchorBase:'capsule' 的窗口回落整窗。
     const { width, height } = home() === 'island' ? sizeOf('compact') : { width: 0, height: 0 }
-    const sent = JSON.stringify([on, width, height])
+    const { x, y } = width ? oled : OLED_OFF
+    const sent = JSON.stringify([on, width, height, x, y])
     if (sent !== stowSent) {
       stowSent = sent
-      window.pet.stow(on, width, height)
+      window.pet.stow(on, width, height, [x, y])
     }
     // The blur under it goes with it, and comes back once it is down, the
     // ground as solid as DEEP_OP till then, as when it opens.
@@ -1425,8 +1321,8 @@
     if (!capsuleTrack) {
       const step = () => {
         if (!watchDock) { capsuleTrack = 0; window.pet.capsuleRect(null); return }
-        const row = document.getElementById('island-row') || island
-        const rect = row.getBoundingClientRect()
+        // 行只含滑动变换，胶囊还含 OLED 位移。直接取可见外框，宿主不再叠加。
+        const rect = island.getBoundingClientRect()
         window.pet.capsuleRect({ x: rect.left, y: rect.top, width: rect.width, height: rect.height })
         if (performance.now() - start < CAPSULE_TRACK_MS) {
           capsuleTrack = requestAnimationFrame(step)
@@ -1533,35 +1429,35 @@
   barRest.setAttribute('role', 'application')
   island.after(barRest)
 
-  // The widget shown, and the monitor, pinned: always there by the settings.
-  // In the taskbar only the monitor (before the tray), in two rows as the
-  // clock has its two, coloured as Windows' own taskbar would (style.css):
-  // the widgets take their turns at its left end, in her place (fillCompact).
-  function widgetFaces() {
-    const faces = []
-    const w = widgets.length && home() !== 'taskbar' ? widgets[widgetAt % widgets.length] : null
-    if (w) {
-      const { label, value } = Widgets.words(lang, w, isDetailed())
-      const face = el('span', 'face')
-      face.insertAdjacentHTML('afterbegin', Widgets.iconHTML(w, lang))
-      face.firstChild.style.color = stripInk(w.color) || stripHue().idle
-      const v = el('span', 'v', value)
-      v.style.color = stripInk(w.color) || stripHue().idle
-      if (Widgets.partsOf(w)) v.innerHTML = Widgets.partsHTML(w)
-      face.append(Widgets.partsOf(w) ? '' : label, v)
-      faces.push(face)
+  // 任务栏这一格只负责固定的系统监控。主岛内的其他小工具由胶囊和条目各自绘制。
+  function drawMonitor() {
+    if (!isPinned()) {
+      if (facesBox.firstChild) facesBox.replaceChildren()
+      return
     }
-    if (isPinned()) {
-      const inRows = home() === 'taskbar'
-      const readings = el('span', inRows ? 'face mon rows' : 'face mon')
-      readings.innerHTML = inRows ? Widgets.rowsHTML(monitor, isSide()) : Widgets.partsHTML(monitor)
-      faces.push(readings)
+    const rows = Widgets.readingRows(monitor, isSide())
+    let face = facesBox.firstElementChild
+    if (!face) {
+      face = el('span', 'face mon rows')
+      facesBox.append(face)
     }
-    return faces
+    while (face.childElementCount > rows.length) face.lastChild.remove()
+    rows.forEach((parts, i) => {
+      let row = face.children[i]
+      if (!row) {
+        row = el('span', 'wrow')
+        face.append(row)
+      }
+      Widgets.updateParts(row, parts)
+    })
   }
 
   function fillBar() {
     if (home() === 'taskbar') fillTaskbar()
+    else {
+      tickClock()
+      if (entryTimer || carouselTimer) wakeEntries()
+    }
   }
 
   // The taskbar's parts that stay put: rebuilt every second with the
@@ -1599,12 +1495,13 @@
     const mark = startButton.firstElementChild
     if (!mark || !mark.isConnected || startButton.classList.contains('down')) return
     const dpr = devicePixelRatio || 1
-    mark.style.left = '0px'
-    mark.style.top = '0px'
-    const r = mark.getBoundingClientRect()
+    // 按钮内的图标居中。直接用容器和绘制尺寸求原点，避免每轮先归零再强制布局。
+    const r = startButton.getBoundingClientRect()
     const off = v => (Math.round(v * dpr) - v * dpr) / dpr
-    mark.style.left = `${off(r.left).toFixed(3)}px`
-    mark.style.top = `${off(r.top).toFixed(3)}px`
+    const x = r.left + (r.width - parseFloat(mark.style.width)) / 2
+    const y = r.top + (r.height - parseFloat(mark.style.height)) / 2
+    mark.style.left = off(x).toFixed(3) + 'px'
+    mark.style.top = off(y).toFixed(3) + 'px'
   }
   // A length that starts and ends on the screen's own pixels.
   const onPixels = v => Math.round(v * (devicePixelRatio || 1)) / (devicePixelRatio || 1)
@@ -1697,12 +1594,7 @@
   // the volume, in its own icon font (.fi: Segoe Fluent Icons).
   const quickBox = el('span', 'tquick')
   quickBox.dataset.bar = 'quick'
-  // 2.0.4 T-G/T-H：时钟秒与 Wi-Fi 格数的纯函数来自 indicators.js（index.html 在 island.js
-  // 之前加载）。测试夹具若只拼了 island.js，用同语义的兜底，免得整页因缺一个全局而崩。
-  const INDICATORS = globalThis.FishIndicators || {
-    clockTime: (d, lang, seconds) => d.toLocaleTimeString(lang === 'zh' ? 'zh-CN' : undefined, seconds ? { hour: '2-digit', minute: '2-digit', second: '2-digit' } : { hour: '2-digit', minute: '2-digit' }),
-    signalBars: value => (Number.isInteger(value) && value >= 0 && value <= 5 ? value : null),
-  }
+  const INDICATORS = globalThis.FishIndicators
   const NET = { wired: '', wifi: '', other: '', none: '' }
   // The icon and, for Wi-Fi, its signal's bars (2.0.4 T-H): as many of five lit
   // as Windows reports (taskbar.rs keys bars, 0..5; null = unknown, none lit).
@@ -1965,6 +1857,27 @@
   // CI runs) shows them in turn. Several in one place: a carousel (in turn,
   // drawGroup) or a stack (the first, its others opened over it).
   const ENTRY_TURN_MS = 5000
+  let entryTimer = 0
+  // 多条读数和等待中的插件按原来 5 秒一档的时间切换。静态条目只响应数据推送。
+  function planEntries(needed) {
+    if (!needed || quiet || document.hidden || !isOn() || home() !== 'taskbar') {
+      if (entryTimer) clearTimeout(entryTimer)
+      entryTimer = 0
+    } else if (!entryTimer) {
+      entryTimer = setTimeout(() => {
+        entryTimer = 0
+        drawEntries()
+      }, ENTRY_TURN_MS - Date.now() % ENTRY_TURN_MS)
+    }
+  }
+
+  function wakeEntries() {
+    if (isOn() && taskbarBuilt && home() === 'taskbar' && !quiet && !document.hidden) drawEntries()
+    else {
+      planEntries(false)
+      tickCarousels()
+    }
+  }
   // What the widgets on the strip are drawn with (wcards.js ctx).
   const barCtx = () => ({ lang, light: isLight(), detailed: isDetailed(), width: STACK_CARD_W, hour: new Date().getHours(), now: Date.now(), busy: busyNow() })
   // Placed this long ago at most, a widget with nothing yet is loading.
@@ -1985,15 +1898,18 @@
   const sizeFor = (size, w) => (size === 'M' && (!w || Widgets.sizesOf(w).includes('m')) ? 'M' : 'S')
 
   function drawEntries() {
+    let periodic = false
     const turn = Math.floor(Date.now() / ENTRY_TURN_MS)
     const detailed = isDetailed()
     const ctx = barCtx()
     for (const node of entryNodes.values()) {
       const e = node._entry
       const name = Widgets.nameOf(lang, e, allWidgets, detailed)
-      node.dataset.label = name
+      if (node.dataset.label !== name) node.dataset.label = name
       if (Widgets.isGroup(e)) {
-        drawGroup(node, e, ctx)
+        const slides = Widgets.slidesOf(e, allWidgets)
+        if (slides.some(s => !s.w && (s.member.type === 'plugin' || emptyState(s.member) === 'loading'))) periodic = true
+        drawGroup(node, e, ctx, slides)
         continue
       }
       if (!Widgets.isSource(e)) continue
@@ -2002,6 +1918,7 @@
       // A plugin with nothing to say: maybe it wants its settings first.
       if (!w && e.type === 'plugin') askPlugins()
       const state = w ? '' : emptyState(e)
+      if (from.length > 1 || (!w && e.type === 'plugin') || state === 'loading') periodic = true
       const size = sizeFor(node.dataset.size, w)
       const drawn = JSON.stringify([size, name, w && [w.label, w.value, w.detail, w.color, w.private], state, ctx.light, detailed, lang])
       if (node._drawn === drawn) continue
@@ -2015,6 +1932,7 @@
     }
     if (wgFor) drawWidgetPop()
     if (stackFor) drawStackPop()
+    planEntries(periodic || !!wgFor)
     tickCarousels()
   }
 
@@ -2053,11 +1971,12 @@
   let carouselTimer = 0
   const stillMotionNow = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  function drawGroup(node, e, ctx) {
-    const slides = Widgets.slidesOf(e, allWidgets)
+  function drawGroup(node, e, ctx, slides) {
     const size = node.dataset.size === 'S' ? 'S' : 'M'
     const face = s => (s.w ? WCards.faceHTML(s.w, sizeFor(size, s.w), ctx) : WCards.emptyFaceHTML(s.member, memberName(s.member), size, emptyState(s.member), ctx))
-    const drawn = JSON.stringify([e.type, size, slides.map(s => (s.w ? [s.w.id, s.w.label, s.w.value, s.w.detail, s.w.color, s.w.private] : [Widgets.memberKey(s.member), emptyState(s.member)])), ctx.light, ctx.detailed, lang])
+    // 堆叠封面只显示第一项，弹出层 drawStackPop 仍从最新数据读取全部成员。
+    const visible = e.type === 'stack' ? slides.slice(0, 1) : slides
+    const drawn = JSON.stringify([e.type, size, slides.length, visible.map(s => (s.w ? [s.w.id, s.w.label, s.w.value, s.w.detail, s.w.color, s.w.private] : [Widgets.memberKey(s.member), emptyState(s.member)])), ctx.light, ctx.detailed, lang])
     // A plugin's member with nothing (its settings first?).
     if (slides.some(s => !s.w && s.member.type === 'plugin')) askPlugins()
     if (e.type === 'stack') {
@@ -2191,7 +2110,7 @@
     { passive: false },
   )
   matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => tickCarousels())
-  document.addEventListener('visibilitychange', () => tickCarousels())
+  document.addEventListener('visibilitychange', wakeEntries)
 
   // A member's name, as put there (a plugin's, a widget's label as it was).
   const memberName = m => Widgets.nameOf(lang, { ...m, id: 'w0' }, allWidgets, isDetailed())
@@ -2213,9 +2132,6 @@
     if (taskbarBuilt && home() === 'taskbar') drawEntries()
   }
   const needsSettings = e => e.type === 'plugin' && !!pluginsSaid.list.find(p => p.id === e.of)?.missing
-  setInterval(() => {
-    if (taskbarBuilt && home() === 'taskbar' && entryNodes.size) drawEntries()
-  }, ENTRY_TURN_MS)
 
   // Her island over its slot, as wide as it is: from the strip's left, or,
   // its slot past the middle, from the right (what it grows into goes the
@@ -2228,11 +2144,11 @@
     if (isSide()) return placeSideSlot()
     herSlot.style.height = ''
     herSlot.style.marginBottom = ''
-    body.classList.remove('isl-low')
+    body.classList.toggle('isl-low', false)
     const pad = isCapsule() ? CAPSULE_X : 0
     herSlot.style.width = `${onPixels(sizeOf('compact').width + 2 * pad)}px`
     herSlot.style.marginRight = `${pad ? 2 : 4}px`
-    const shifted = (oledOn && parseFloat(document.documentElement.style.getPropertyValue('--oled-x'))) || 0
+    const shifted = oled.x / oled.dpr
     const r = herSlot.getBoundingClientRect()
     const left = r.left - shifted + pad
     const atRight = (r.left + r.right) / 2 - shifted > innerWidth / 2
@@ -2254,11 +2170,11 @@
     herSlot.style.marginRight = ''
     herSlot.style.height = `${onPixels(cap.height + 2 * pad)}px`
     herSlot.style.marginBottom = `${pad ? 2 : 4}px`
-    const shifted = (oledOn && parseFloat(document.documentElement.style.getPropertyValue('--oled-y'))) || 0
+    const shifted = oled.y / oled.dpr
     const r = herSlot.getBoundingClientRect()
     const top = r.top - shifted + pad
     const low = (r.top + r.bottom) / 2 - shifted > innerHeight / 2
-    body.classList.remove('isl-right')
+    body.classList.toggle('isl-right', false)
     body.classList.toggle('isl-low', low)
     document.documentElement.style.setProperty('--isl-y', `${onPixels(low ? innerHeight - (r.bottom - shifted - pad) : top)}px`)
     const seat = Math.round(top + cap.width / 2)
@@ -2312,11 +2228,11 @@
     drawEntries()
     // The programs' buttons as icons alone (taskbarButtons), or with their titles.
     barRest.classList.toggle('icons', isSide() || config.taskbarButtons !== 'labels')
-    startButton.title = t(lang, 'taskbar.start')
-    taskViewButton.title = t(lang, 'taskbar.taskView')
-    quickBox.title = t(lang, 'taskbar.quick')
-    deskEdge.title = t(lang, 'taskbar.desktop')
-    facesBox.replaceChildren(...widgetFaces())
+    for (const [node, key] of [[startButton, 'taskbar.start'], [taskViewButton, 'taskbar.taskView'], [quickBox, 'taskbar.quick'], [deskEdge, 'taskbar.desktop']]) {
+      const title = t(lang, key)
+      if (node.title !== title) node.title = title
+    }
+    drawMonitor()
     drawWindows()
     drawTray()
     tickClock()
@@ -2356,7 +2272,7 @@
       // Where it lies without OLED's shift (which moves the bar after): the
       // margin taken from where it is drawn undid the shift, and the middle
       // ones stayed put across.
-      const shifted = (oledOn && parseFloat(document.documentElement.style.getPropertyValue(isSide() ? '--oled-y' : '--oled-x'))) || 0
+      const shifted = (isSide() ? oled.y : oled.x) / oled.dpr
       want = Math.round(Math.max(0, Math.min(((isSide() ? innerHeight : innerWidth) - length) / 2 - (lo(start) - shifted - now), room)))
       // A side bar's middle run gives way when crowded (its programs then
       // scroll), so its own height and the room left are worked out from
@@ -2386,7 +2302,7 @@
     snapStart()
     if (editLayout) window.Picker?.relaid()
     if (wgFor) drawWidgetPop()
-    requestAnimationFrame(sendTrayRects)
+    scheduleTrayRects()
   })
 
   // --- The pointer's glide --------------------------------------------------------
@@ -2498,13 +2414,19 @@
   // them lies past an end (12 px), as it scrolls.
   function fadeWins() {
     const side = isSide()
-    const more = windowsBox.scrollHeight - windowsBox.clientHeight
+    const more = side ? windowsBox.scrollHeight - windowsBox.clientHeight : 0
     windowsBox.classList.toggle('fade-start', side && more > 0 && windowsBox.scrollTop > 0)
     windowsBox.classList.toggle('fade-end', side && more > 0 && windowsBox.scrollTop < more - 1)
   }
   windowsBox.addEventListener('scroll', fadeWins, { passive: true })
 
+  let drawnWindowsList, drawnWindowsKey
   function drawWindows() {
+    // 原生窗口列表由 onWindows 整体替换。会话快照不变更窗口时，跳过图标和缩略图的重复序列化。
+    const key = JSON.stringify([config.taskbarOrder, lang])
+    if (windowsDrawn && drawnWindowsList === taskWindows && drawnWindowsKey === key) return
+    drawnWindowsList = taskWindows
+    drawnWindowsKey = key
     const apps = orderedApps()
     const drawn = JSON.stringify([apps, lang])
     if (drawn === windowsDrawn) return
@@ -2650,6 +2572,7 @@
     wgFor = id
     wgPick = pick
     drawWidgetPop()
+    if (wgFor) planEntries(true)
     watchPresses()
   }
 
@@ -4037,11 +3960,8 @@
   let paper = null
 
   function drawMica() {
-    const { mode } = dockLookInfo()
-    const light = mode === 'light'
     const clearMica = isClear() && clearWhen() === 'mica'
     body.classList.toggle('tb-mica', isMica())
-    body.classList.toggle('tb-light', light || (isLight() && view !== 'settings'))
     applyDockLook()
     body.classList.toggle('tb-capsule', isCapsule())
     body.classList.toggle('tb-clear', isClear())
@@ -4122,145 +4042,21 @@
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
   }
 
-  // Her island's words dark (style.css isl-light, hue, ink) on a light
-  // ground: Windows' light mode's, or a light one of the settings' own
-  // (groundLight; null: none given); in the settings, theirs, as Windows'
-  // mode.
-  function dockLookInfo() {
-    const dl = config.dockLook || {}
-    const mode = ['light', 'dark', 'glass'].includes(dl.mode) ? dl.mode : 'dark'
-    const g = dl.glass || {}
-    return { dl, mode, g }
-  }
-
-  const dockPaperMetaCache = new Map()
-  function resolveDockPaperFrame(dl, url) {
-    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)))
-    if (dl.wallpaperFit === 'custom') {
-      return {
-        fit: 'custom',
-        x: clamp(dl.wallpaperPosX ?? 50, 0, 100),
-        y: clamp(dl.wallpaperPosY ?? 50, 0, 100),
-        zoom: clamp(dl.wallpaperZoom ?? 100, 100, 250),
-      }
-    }
-    const meta = url ? dockPaperMetaCache.get(url) : null
-    if (meta && meta.w > 0 && meta.h > 0) {
-      const ratio = meta.h / meta.w
-      if (ratio > 1.08) {
-        const smartY = Math.round(Math.max(16, Math.min(30, 34 - (ratio - 1.08) * 22)))
-        return { fit: 'auto', x: 50, y: smartY, zoom: 100 }
-      }
-    }
-    return { fit: 'auto', x: 50, y: 50, zoom: 100 }
-  }
-  function probeDockPaperMeta(url) {
-    if (!url || dockPaperMetaCache.has(url)) return
-    dockPaperMetaCache.set(url, null)
-    const img = new Image()
-    img.onload = () => {
-      dockPaperMetaCache.set(url, { w: img.naturalWidth || 0, h: img.naturalHeight || 0 })
-      applyDockLook()
-    }
-    img.onerror = () => {
-      dockPaperMetaCache.delete(url)
-    }
-    img.src = url
+  function paperReady(url) {
+    if (url === now.dockPaperUrl && !isSetting()) applyDockLook()
   }
 
   function applyDockLook() {
-    const { dl, mode, g } = dockLookInfo()
-    const light = mode === 'light'
-    const glassOn = mode === 'glass'
-    const surfOp = Number(g.surfaceOp ?? 32)
-    const cardOp = Number(g.cardOp ?? surfOp)
-    const isClearGlass = glassOn && (g.preset === 'clear' || Math.min(surfOp, cardOp) <= 15)
-    const rootEl = document.documentElement
-    const root = rootEl.style
-    body.classList.toggle('dock-light', light)
-    body.classList.toggle('dock-glass', glassOn)
-    body.classList.toggle('dock-clear', isClearGlass)
-    body.classList.toggle('tb-light', light || (isLight() && view !== 'settings'))
-    body.dataset.dockMode = mode
-    body.dataset.dockGlass = glassOn ? '1' : '0'
-    body.dataset.dockClear = isClearGlass ? '1' : '0'
-    if (rootEl.dataset) {
-      rootEl.dataset.dockMode = mode
-      rootEl.dataset.dockGlass = glassOn ? '1' : '0'
-      rootEl.dataset.dockClear = isClearGlass ? '1' : '0'
-    }
-    const sysAccent = (look.mode === 'light' ? look.accent?.dark : look.accent?.light) || ''
-    const glassTinted = dl.accentMode === 'system' || /^#[0-9a-f]{6}$/i.test(dl.accent || '')
-    const accent = dl.accentMode === 'custom'
-      ? (/^#[0-9a-f]{6}$/i.test(dl.accent || '') ? dl.accent.toLowerCase() : (light ? '#005fb8' : '#5e9bff'))
-      : (/^#[0-9a-f]{6}$/i.test(sysAccent) ? sysAccent : (light ? '#005fb8' : '#5e9bff'))
-    root.setProperty('--sys-accent', accent)
-    root.setProperty('--dock-accent', accent)
-    root.setProperty('--dock-glass-tint-surface', glassTinted ? '14%' : '0%')
-    root.setProperty('--dock-glass-tint-card', glassTinted ? '10%' : '0%')
-    root.setProperty('--dock-glass-tint-overlay', glassTinted ? '12%' : '0%')
-    root.setProperty('--dock-glass-tint-rim', glassTinted ? '26%' : '0%')
-    const settingsEl = document.getElementById('island-settings')
-    const optHead = isClearGlass ? '#ffffff' : ''
-    const optText = isClearGlass ? '#f8fafc' : ''
-    const optMuted = isClearGlass ? '#cbd5e1' : ''
-    const effHeading = (dl.headingColor && /^#[0-9a-f]{6}$/i.test(dl.headingColor)) ? dl.headingColor : optHead
-    const effText = (dl.textColor && /^#[0-9a-f]{6}$/i.test(dl.textColor)) ? dl.textColor : optText
-    const effMuted = (dl.mutedColor && /^#[0-9a-f]{6}$/i.test(dl.mutedColor)) ? dl.mutedColor : optMuted
-    if (effHeading) {
-      root.setProperty('--dock-heading', effHeading)
-      settingsEl?.style.setProperty('--dock-heading', effHeading)
-    } else {
-      root.removeProperty('--dock-heading')
-      settingsEl?.style.removeProperty('--dock-heading')
-    }
-    if (effText) {
-      root.setProperty('--dock-fg', effText)
-      settingsEl?.style.setProperty('--dock-fg', effText)
-      settingsEl?.style.setProperty('--fg', effText)
-    } else {
-      root.removeProperty('--dock-fg')
-      settingsEl?.style.removeProperty('--dock-fg')
-      settingsEl?.style.removeProperty('--fg')
-    }
-    if (effMuted) {
-      root.setProperty('--dock-muted', effMuted)
-      settingsEl?.style.setProperty('--dock-muted', effMuted)
-      settingsEl?.style.setProperty('--g4', effMuted)
-      settingsEl?.style.setProperty('--g5', effMuted)
-    } else {
-      root.removeProperty('--dock-muted')
-      settingsEl?.style.removeProperty('--dock-muted')
-      settingsEl?.style.removeProperty('--g4')
-      settingsEl?.style.removeProperty('--g5')
-    }
-    root.setProperty('--dock-glass-surface-op', String(surfOp / 100))
-    root.setProperty('--dock-glass-surface-blur', `${g.surfaceBlur ?? 18}px`)
-    root.setProperty('--dock-glass-card-op', String(cardOp / 100))
-    root.setProperty('--dock-glass-card-blur', `${g.cardBlur ?? (g.surfaceBlur ?? 18)}px`)
-    root.setProperty('--dock-glass-overlay-op', String((g.overlayOp ?? 84) / 100))
-    root.setProperty('--dock-glass-overlay-blur', `${g.overlayBlur ?? 22}px`)
-    root.setProperty('--dock-glass-control-op', String((g.controlOp ?? 26) / 100))
-    root.setProperty('--dock-glass-control-blur', `${g.controlBlur ?? 10}px`)
-    const paperUrl = now.dockPaperUrl || ''
-    body.classList.toggle('dock-has-paper', !!paperUrl)
-    if (paperUrl) {
-      root.setProperty('--dock-wallpaper-url', `url("${paperUrl}")`)
-      probeDockPaperMeta(paperUrl)
-    } else {
-      root.removeProperty('--dock-wallpaper-url')
-    }
-    const wp = resolveDockPaperFrame(dl, paperUrl)
-    root.setProperty('--dock-wallpaper-dim', String((dl.wallpaperDim ?? 58) / 100))
-    root.setProperty('--dock-wallpaper-pos-x', `${wp.x}%`)
-    root.setProperty('--dock-wallpaper-pos-y', `${wp.y}%`)
-    root.setProperty('--dock-wallpaper-scale', (wp.zoom / 100).toFixed(3))
+    const accent = look.mode === 'light' ? look.accent?.dark : look.accent?.light
+    const info = DockAppearance.resolve(config.dockLook, accent, now.dockPaperUrl || '')
+    DockAppearance.apply(info, { taskbarLight: isLight() && view !== 'settings' })
+    if (info.wallpaper.url) DockAppearance.probe(info.wallpaper.url, paperReady)
   }
 
   function setInk() {
-    const { mode } = dockLookInfo()
+    const mode = DockAppearance.modeOf(config.dockLook)
     const own = view === 'settings' ? null : groundLight
-    inkLight = mode === 'light' ? true : mode === 'dark' || mode === 'glass' ? (own === null ? false : own) : (own === null ? isLight() : own)
+    inkLight = mode === 'light' || (mode !== 'glass' && own === true)
     body.classList.toggle('isl-light', inkLight)
   }
 
@@ -4311,24 +4107,19 @@
     }
   })
 
-  // The time and the date, as Windows' taskbar has them.
-  // 2.0.4 T-G：Windows 开着「显示秒」时画 HH:mm:ss 并每秒重绘（tickClock 按文本去重，
-  // 秒没变就不重画）。
   let secondsOn = false
-  function tickClock() {
-    const d = new Date()
-    const time = INDICATORS.clockTime(d, lang, secondsOn)
-    const date = d.toLocaleDateString(lang === 'zh' ? 'zh-CN' : undefined, isSide() ? { month: 'numeric', day: 'numeric' } : { year: 'numeric', month: 'numeric', day: 'numeric' })
-    if (clockBox.dataset.at !== time + date) {
-      clockBox.dataset.at = time + date
-      clockBox.replaceChildren(el('b', '', time), el('i', '', date))
-      tipClock()
-    }
-  }
-  // 任务栏模式下时钟刷新间隔：一秒一次（是否真的重画由 tickClock 的文本比较决定；
-  // 关秒时文本一分钟才变，同样不会多画）。
-  const CLOCK_TICK_MS = 1000
-  setInterval(() => isOn() && home() === 'taskbar' && tickClock(), CLOCK_TICK_MS)
+  const tickClock = INDICATORS.clockTicker(
+    () => !document.hidden && isOn() && home() === 'taskbar' && clockBox.isConnected
+      ? { lang, seconds: secondsOn, side: isSide() } : null,
+    (time, date, tip) => {
+      if (clockBox.dataset.at !== time + date) {
+        clockBox.dataset.at = time + date
+        clockBox.replaceChildren(el('b', '', time), el('i', '', date))
+      }
+      if (tip) tipClock()
+    },
+  )
+  document.addEventListener('visibilitychange', tickClock)
   // Its tip as Windows' own (upstream #36, clock.rs): the date in
   // full with its weekday, in the person's own format, and Windows'
   // additional clocks; read anew each minute and as the pointer comes.
@@ -4431,12 +4222,14 @@
     if (kept?.w > 0 && kept.w < 2000 && kept.n > 0) trayHold = kept
   } catch {}
   let trayKept = ''
+  let trayMeasureFrame = 0
   function holdTray() {
     if (trayHold && (trayIcons.length >= trayHold.n || performance.now() > 8000)) trayHold = null
     trayBox.style.minWidth = trayHold ? `${trayHold.w}px` : ''
     trayBox.style.justifyContent = trayHold ? 'flex-end' : ''
-    if (trayHold) return
-    requestAnimationFrame(() => {
+    if (trayHold || trayMeasureFrame) return
+    trayMeasureFrame = requestAnimationFrame(() => {
+      trayMeasureFrame = 0
       if (home() !== 'taskbar' || !trayIcons.length) return
       const w = Math.round(trayBox.getBoundingClientRect().width)
       const kept = JSON.stringify({ w, n: trayIcons.length })
@@ -4449,11 +4242,20 @@
   }
   setTimeout(holdTray, 8100)
 
+  let drawnTrayList, drawnTrayKey
   function drawTray() {
+    const key = JSON.stringify([config.trayOrder, config.trayPinned, trayOpen, lang])
+    if (trayDrawn && drawnTrayList === trayIcons && drawnTrayKey === key) {
+      holdTray()
+      scheduleTrayRects()
+      return
+    }
+    drawnTrayList = trayIcons
+    drawnTrayKey = key
     const icons = orderedTray()
     const folded = icons.filter(i => !isOut(i))
     if (!folded.length) trayOpen = false
-    const drawn = JSON.stringify([icons.map(i => [i.key, i.png.length, i.png.slice(-24), i.tip, isOut(i), i.reach]), trayOpen])
+    const drawn = JSON.stringify([icons.map(i => [i.key, i.png.length, i.png.slice(-24), i.tip, isOut(i), i.reach]), trayOpen, lang])
     if (drawn !== trayDrawn) {
       trayDrawn = drawn
       chevron.hidden = !folded.length
@@ -4466,7 +4268,7 @@
       if (trayBox.firstChild !== flyout) trayBox.replaceChildren(flyout, chevron, outBox)
     }
     holdTray()
-    requestAnimationFrame(sendTrayRects)
+    scheduleTrayRects()
   }
 
   function openTray(open) {
@@ -4487,6 +4289,14 @@
 
   // Where each icon is, for the programs that ask (taskbar.rs): a folded
   // one, while folded, is where ^ is.
+  let trayFrame = 0
+  function scheduleTrayRects() {
+    if (trayFrame) return
+    trayFrame = requestAnimationFrame(() => {
+      trayFrame = 0
+      sendTrayRects()
+    })
+  }
   function sendTrayRects() {
     if (home() !== 'taskbar') return
     const at = node => {
@@ -4505,7 +4315,7 @@
   }
   window.addEventListener('resize', () => {
     trayRectsSent = ''
-    requestAnimationFrame(sendTrayRects)
+    scheduleTrayRects()
   })
 
   // The icons' pictures kept here: taskbar.rs (send_icons) sends each once,
@@ -5115,9 +4925,8 @@
   )
 
   function update() {
-    clearInterval(clockTimer)
     // While she is being pulled out, the pull has the island.
-    if (!isOn() || (pull?.started && !pull.carrying) || isAbsorbing) return
+    if (!isOn() || (pull?.started && !pull.carrying) || isAbsorbing) return stopSessionClock()
     // A prompt answered: the island closes rather than lingering open.
     if (view === 'ask' && !isAsking()) nudge = null
     const was = view
@@ -5132,7 +4941,6 @@
     // Closed: a card unfolded in it folded again, its widget's menu gone.
     if (view !== 'expanded' && was === 'expanded') {
       cardFor = null
-      linesTop = 0
       if (menuFor?.where === 'isle') {
         menuFor = null
         wmenu.hidden = true
@@ -5159,7 +4967,9 @@
       settingsUsed = false
       settingsFrom = null
     }
-    island.dataset.view = view
+    if (island.dataset.view !== view) island.dataset.view = view
+    // 设置可跨过任务栏锚点移到另一处。先收回原背板，避免用两个不相交的矩形推算动画范围。
+    if (was !== view && (was === 'settings' || view === 'settings')) hidePlate(0)
     // 2.2.2：视图形态上报给宿主，供外部窗口 Hook 的 dock.rect() 读。
     // 只有宿主说有插件在听时才发（watchDock），且只在真的变化时发一次——
     // update() 有几十处调用点，去重后实际 IPC 次数等于视图切换次数。
@@ -5185,7 +4995,9 @@
     body.classList.toggle('compact-her', view === 'compact' || view === 'settings')
     if (spriteUrl) sheetImage(herSheet, spriteUrl)
     fillCompact()
-    fillExpanded()
+    liveLines.length = 0
+    if (view === 'expanded') fillExpanded()
+    else expandedView.hide(!isDetailed() || stillMotion())
     fillBar()
 
     const want = sizeOf(view)
@@ -5268,10 +5080,7 @@
       } else later()
     }
 
-    // The clocks run: the turn's, the step's, the other sessions'. Their words
-    // may grow (a step timed once it has run a while), so the shape follows.
-    const isTimed = time() || now.stepSince || Status.othersOf(now.list, now).some(x => Status.time(x))
-    if (isTimed && (view === 'compact' || view === 'expanded')) clockTimer = setInterval(tickTimes, 1000)
+    syncSessionClock()
     spin()
     // Editing the layout: kept as it goes (picker.js); where its bar and the
     // rest are now (the picker's too, editing or not), for the Rust side.
@@ -5283,22 +5092,41 @@
     openedUp('island', view !== 'compact')
   }
 
-  // Each second while something is timed: the times' words alone, put in
-  // place (the compact island's clock); the island drawn
-  // anew (update) only when a word grew or shrank, as the shape follows the
-  // words, or while the island is open, whose lines carry the step's time
-  // too. It was drawn anew every second (2026-10-11).
+  function stopSessionClock() {
+    if (clockTimer) clearInterval(clockTimer)
+    clockTimer = 0
+  }
+
+  // 完结耗时是常量。只有屏幕上的活动计时需要唤醒，连续的会话快照共用同一个计时器。
+  function syncSessionClock() {
+    const active = view === 'compact' ? running(now) && !isHinting() : view === 'expanded' && liveLines.length
+    if (!active || document.hidden || (pull?.started && !pull.carrying) || isAbsorbing) return stopSessionClock()
+    if (!clockTimer) clockTimer = setInterval(tickTimes, 1000)
+  }
+
+  // 只改计时文字，保留滚动位置、展开卡片和指针目标。文字位数变化时再检查所需尺寸。
   function tickTimes() {
-    if (view !== 'compact') return update()
     let resized = false
     const put = (node, text) => {
       if (!node || node.textContent === text) return
       if (node.textContent.length !== text.length) resized = true
-      node.textContent = text
+      if (node.firstChild) node.firstChild.data = text
+      else node.textContent = text
     }
-    put(compact.querySelector('[data-live="time"]'), time())
-    if (resized) update()
+    if (view === 'compact') put(compact.querySelector('[data-live="time"]'), time())
+    else for (const read of liveLines) read(put)
+    if (!resized) return
+    if (view === 'compact') return update()
+    const want = sizeOf(view)
+    if (island.style.width !== `${want.width}px` || island.style.height !== `${want.height}px`) update()
   }
+
+  document.addEventListener('visibilitychange', () => {
+    syncSessionClock()
+    if (clockTimer) tickTimes()
+    spin()
+    animateHer()
+  })
 
   // Open by itself for ms: what the 「她有事告诉你时」 setting governs as
   // long as the hold says (Flow.openFor, upstream #65), Infinity
@@ -5753,7 +5581,7 @@
     pull.started = true
     nudge = null
     clearTimeout(nudgeTimer)
-    clearInterval(clockTimer)
+    stopSessionClock()
     // Room to stretch in, then the drop: she hangs in it kicking her legs.
     setRoom(PULL_ROOM)
     startDropHer()
@@ -6028,15 +5856,15 @@
 
   function place() {
     body.classList.toggle('island', isOn())
-    body.classList.remove('home-island', 'home-taskbar')
-    if (isOn()) body.classList.add(`home-${home()}`)
+    body.classList.toggle('home-island', isOn() && home() === 'island')
+    body.classList.toggle('home-taskbar', isOn() && home() === 'taskbar')
     placeAnchor()
     drawMica()
     seatPanel()
     if (!isOn() && panel.parentElement !== stage) stage.prepend(panel)
     if (!isOn()) {
       hidePlate(0)
-      clearInterval(clockTimer)
+      stopSessionClock()
       clearTimeout(herTimer)
       clearTimeout(dropTimer)
       clearTimeout(roomTimer)
@@ -6056,11 +5884,10 @@
     now = data
     lang = data.lang || lang
     config = data.config || {}
-    if (!!config.oledShift !== oledOn) {
-      oledOn = !!config.oledShift
+    if ((isOn() && !!config.oledShift) !== oledOn) {
+      oledOn = isOn() && !!config.oledShift
       oledShift()
     }
-    applyDockLook()
     if (config.out !== true) isComingHome = false
     spriteUrl = data.sprite
     second = data.second || null
@@ -6115,12 +5942,14 @@
   })
 
   window.pet.onWidgets(({ widgets: all }) => {
-    const others = JSON.stringify(widgets)
+    const bar = isOn() && home() === 'taskbar' && view === 'compact' && !editLayout && !pinsNow.length
+    const shown = bar && JSON.stringify(shownWidget())
     takeWidgets(all)
     if (!isOn()) return
-    if (home() === 'taskbar' && view === 'compact' && JSON.stringify(widgets) === others) {
-      facesBox.replaceChildren(...widgetFaces())
+    if (bar && !pinsNow.length && JSON.stringify(shownWidget()) === shown) {
+      drawMonitor()
       drawEntries()
+      spin()
     } else update()
   })
 
@@ -6130,13 +5959,12 @@
     quiet = on === true
     herClip = null
     animateHer()
-    playPortraits()
     // The blur behind the island too: none while nobody is about.
     if (isOn()) placePlate(false)
     // The carousels on the strip hold still while nobody is about, and go
     // on (their turns anew) once someone is.
     if (!quiet) for (const [id, state] of carousels) carousels.set(id, { ...state, since: Date.now() })
-    tickCarousels()
+    wakeEntries()
     // The capsule's widgets the same: held, or taking turns again.
     spin()
   })
@@ -6458,5 +6286,5 @@
     const angle = Flow.stepsOf(r, s.t0 + ms)[0]?.angle ?? Flow.angleAt(r, s.t0 + ms)
     for (const sp of spins) sp.style.transform = `rotate(${angle}deg)`
   }
-  window.Island = { accent: () => look.accent || null, isOn, isOpen: () => isOn() && view !== 'compact' && !body.classList.contains('isl-stowed'), peek: on => setPeek(typeof on === 'boolean' ? on : view === 'compact'), changed: update, reach, absorb, settingsMax, tbPresets: TB_PRESETS, tbPreset: () => presetOf(config.taskbarLayout), tbWithPreset: name => TB_PRESETS[name] && Widgets.withParts(TB_PRESETS[name], tbLayout(config.taskbarLayout)), editTaskbar, whereOf, placeWidget, placeNow, anchor, notched: () => !!screenTop?.notch, ringAt }
+  window.Island = { accent: () => look.accent || null, isOn, isOpen: () => isOn() && view !== 'compact' && !body.classList.contains('isl-stowed'), peek: on => setPeek(typeof on === 'boolean' ? on : view === 'compact'), changed: update, refreshBackdrop, reach, absorb, settingsMax, tbPresets: TB_PRESETS, tbPreset: () => presetOf(config.taskbarLayout), tbWithPreset: name => TB_PRESETS[name] && Widgets.withParts(TB_PRESETS[name], tbLayout(config.taskbarLayout)), editTaskbar, whereOf, placeWidget, placeNow, anchor, notched: () => !!screenTop?.notch, ringAt }
 })()

@@ -103,7 +103,7 @@ pub enum Target {
 /// The drop zones that are live right now, in screen pixels. Pure so the routing
 /// can be tested without Win32: order matters (the pill first, then windows).
 pub fn zones(dock: Option<(&str, &(i32, i32, i32, i32))>, windows: &[(String, (i32, i32, i32, i32))]) -> Vec<(Target, (i32, i32, i32, i32))> {
-    let mut zones = Vec::new();
+    let mut zones = Vec::with_capacity(windows.len() + usize::from(dock.is_some()));
     if let Some((handle, rect)) = dock {
         zones.push((Target::Dock(handle.into()), *rect));
     }
@@ -113,21 +113,28 @@ pub fn zones(dock: Option<(&str, &(i32, i32, i32, i32))>, windows: &[(String, (i
     zones
 }
 
+fn contains((x, y): (i32, i32), (left, top, w, h): (i32, i32, i32, i32)) -> bool {
+    x >= left && y >= top && x < left.saturating_add(w) && y < top.saturating_add(h)
+}
+
 /// The target under a point, topmost first: a plugin window over the pill wins,
 /// because that is the window the user is dropping onto.
 pub fn target_at(point: (i32, i32), zones: &[(Target, (i32, i32, i32, i32))]) -> Option<Target> {
     zones
         .iter()
         .rev()
-        .find(|(_, rect)| point.0 >= rect.0 && point.1 >= rect.1 && point.0 < rect.0 + rect.2 && point.1 < rect.1 + rect.3)
+        .find(|(_, rect)| contains(point, *rect))
         .map(|(target, _)| target.clone())
 }
 
 // 原生窗口栈从前到后；None 表示其他应用遮住落点。
-fn target_in_stack(point: (i32,i32), zones: &[(Target,(i32,i32,i32,i32))], stack: &[(Option<Target>,(i32,i32,i32,i32))]) -> Option<Target> {
-    let contains = |rect: &(i32,i32,i32,i32)| point.0>=rect.0 && point.1>=rect.1 && point.0<rect.0+rect.2 && point.1<rect.1+rect.3;
-    let target = stack.iter().find(|(_,rect)|contains(rect))?.0.as_ref()?;
-    zones.iter().find(|(candidate,rect)|candidate==target && contains(rect)).map(|(target,_)|target.clone())
+fn target_in_stack(
+    point: (i32, i32),
+    zones: &[(Target, (i32, i32, i32, i32))],
+    stack: impl IntoIterator<Item = (Option<Target>, (i32, i32, i32, i32))>,
+) -> Option<Target> {
+    let target = stack.into_iter().find(|(_, rect)| contains(point, *rect))?.0?;
+    zones.iter().any(|(candidate, rect)| candidate == &target && contains(point, *rect)).then_some(target)
 }
 
 /// The zones to watch now: the pill only while a plugin holds the Dock
@@ -232,7 +239,6 @@ mod imp {
         fn DragQueryFileW(hdrop: Hwnd, index: u32, buf: *mut u16, cch: u32) -> u32;
         fn DragFinish(hdrop: Hwnd);
         fn ShowWindow(hwnd: Hwnd, cmd: i32) -> i32;
-        fn MoveWindow(hwnd: Hwnd, x: i32, y: i32, w: i32, h: i32, repaint: i32) -> i32;
         fn SetWindowPos(hwnd: Hwnd, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
         fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
         fn TranslateMessage(msg: *const Msg) -> i32;
@@ -270,7 +276,7 @@ mod imp {
     }
 
     unsafe fn native_target(point:(i32,i32), zones:&[(Target,(i32,i32,i32,i32))], receiver:Hwnd)->Option<Target> {
-        if super::target_at(point,zones).is_none() { return None; }
+        if super::target_at(point, zones).is_none() { return None; }
         let app = APP.get()?;
         let mut owners = Vec::new();
         if let Some(token) = crate::plugin_window::dock_subscription() {
@@ -283,28 +289,27 @@ mod imp {
                 if let Ok(hwnd) = win.hwnd() { owners.push((hwnd.0 as Hwnd,Target::Window(token))); }
             }
         }
-        // 跳过接收器自己，按 Windows 的顶层 Z 序核对遮挡，而非 BOOK 的句柄顺序。
-        let mut stack = Vec::new();
-        let mut hwnd = GetTopWindow(std::ptr::null_mut());
-        for _ in 0..4096 {
-            if hwnd.is_null() { break; }
-            // 2.3.4（#88 B2）：主岛是 1920 宽的**全屏透明窗**（WS_EX_LAYERED +
-            // WS_EX_TRANSPARENT），Z 序高于插件窗口且矩形包含落点，但它的胶囊 zone 不含该点，
-            // 旧逻辑会在这里把它当候选后返回 None，插件窗口的 WM_DROPFILES 永远送不到。
-            // 修法：显式跳过「鼠标穿透 / 分层」且不是任何 drop owner 的窗口，让下层真正的
-            // 插件窗口成为候选。
-            let owner = owners.iter().find(|(candidate,_)| *candidate==hwnd).map(|(_,target)|target.clone());
-            let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-            let click_through = ex_style & (WS_EX_TRANSPARENT | WS_EX_LAYERED) != 0;
-            if hwnd!=receiver && IsWindowVisible(hwnd)!=0 && IsIconic(hwnd)==0 && !(click_through && owner.is_none()) {
-                let mut rect = Rect { left:0,top:0,right:0,bottom:0 };
-                if GetWindowRect(hwnd,&mut rect)!=0 {
-                    stack.push((owner,(rect.left,rect.top,rect.right-rect.left,rect.bottom-rect.top)));
-                }
+        // 按原生 Z 序检查，遇到第一个覆盖光标的窗口就停止，包括遮挡落点的其他应用。
+        let mut next = GetTopWindow(std::ptr::null_mut());
+        let stack = (0..4096).map_while(|_| {
+            let hwnd = next;
+            if hwnd.is_null() { return None; }
+            next = GetWindow(hwnd, 2); // GW_HWNDNEXT
+            Some(hwnd)
+        }).filter_map(|hwnd| {
+            if hwnd == receiver || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 { return None; }
+            let mut rect = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+            if GetWindowRect(hwnd, &mut rect) == 0 { return None; }
+            let bounds = (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+            if !super::contains(point, bounds) { return None; }
+            let owner = owners.iter().find(|(candidate, _)| *candidate == hwnd).map(|(_, target)| target.clone());
+            // #88 B2 全屏透明主岛在插件上方。非接收者的穿透或分层窗口不遮挡插件。
+            if owner.is_none() && GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & (WS_EX_TRANSPARENT | WS_EX_LAYERED) != 0 {
+                return None;
             }
-            hwnd=GetWindow(hwnd,2); // GW_HWNDNEXT
-        }
-        target_in_stack(point,zones,&stack)
+            Some((owner, bounds))
+        });
+        target_in_stack(point, zones, stack)
     }
 
     unsafe fn run() {
@@ -362,21 +367,17 @@ mod imp {
             }
             let down = (GetAsyncKeyState(0x01) as u16 & 0x8000) != 0;
             let mut cursor = Point { x: 0, y: 0 };
-            let cursor = if GetCursorPos(&mut cursor) != 0 { Some((cursor.x, cursor.y)) } else { None };
+            let cursor = if down && GetCursorPos(&mut cursor) != 0 { Some((cursor.x, cursor.y)) } else { None };
             // 只有「按住不放 + 指针正落在某个已订阅的落点上」才启用接收窗口。
-            let zones = if down { live_zones() } else { Vec::new() };
+            let zones = if cursor.is_some() { live_zones() } else { Vec::new() };
             let hit = cursor.and_then(|point| native_target(point, &zones, hwnd));
             match hit {
                 Some(target) => {
                     let Some((x, y, w, hgt)) = zones.iter().find(|(candidate, _)| *candidate == target).map(|(_, rect)| *rect) else {
                         continue;
                     };
-                    let pad = 0;
-                    MoveWindow(hwnd, x - pad, y - pad, w + 2 * pad, hgt + 2 * pad, 0);
-                    // Stay the topmost window so the hit test lands here rather
-                    // than on the (also topmost) transparent island window.
-                    // HWND_TOPMOST=-1, SWP_NOSIZE|NOMOVE|NOACTIVATE|SHOWWINDOW.
-                    SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);
+                    // 一次操作同步位置和层级。HWND_TOPMOST，SWP_NOACTIVATE | SWP_SHOWWINDOW。
+                    SetWindowPos(hwnd, -1, x, y, w, hgt, 0x0010 | 0x0040);
                     if !shown {
                         ShowWindow(hwnd, 4); // SW_SHOWNOACTIVATE
                         shown = true;
@@ -486,13 +487,22 @@ mod tests {
     }
 
     #[test]
+    fn windows_below_the_first_occluder_are_not_queried() {
+        let rect = (0, 0, 100, 100);
+        let zones = zones(None, &[("a".into(), rect)]);
+        let stack = [(None, (0, 0, 5, 5)), (None, rect)].into_iter()
+            .chain(std::iter::once_with(|| panic!("不应继续读取下层窗口")));
+        assert_eq!(target_in_stack((10, 10), &zones, stack), None);
+    }
+
+    #[test]
     fn native_stack_chooses_visible_owner_and_blocks_occluded_zones() {
         let rect = (0,0,100,100);
         let zones = zones(None, &[("a".into(),rect),("b".into(),rect)]);
         let stack = vec![(Some(Target::Window("a".into())),rect),(Some(Target::Window("b".into())),rect)];
-        assert_eq!(target_in_stack((10,10), &zones, &stack), Some(Target::Window("a".into())), "按真实层级，不按句柄排序");
+        assert_eq!(target_in_stack((10,10), &zones, stack), Some(Target::Window("a".into())), "按真实层级，不按句柄排序");
         let occluded = vec![(None,rect),(Some(Target::Window("a".into())),rect)];
-        assert_eq!(target_in_stack((10,10), &zones, &occluded), None, "其他应用遮住落点时不得截获");
+        assert_eq!(target_in_stack((10,10), &zones, occluded), None, "其他应用遮住落点时不得截获");
     }
 
     // 没有订阅者时 dropwin 一个落点都没有：不捕获、不出现「看不见的接收窗口」。
@@ -539,6 +549,6 @@ mod tests {
         let zones = zones(None, &[("a".into(), plugin)]);
         // 修复后：主岛穿透窗不进 stack；插件窗口成为候选 → 命中。
         let stack = vec![(Some(Target::Window("a".into())), plugin)];
-        assert_eq!(target_in_stack((900, 88), &zones, &stack), Some(Target::Window("a".into())));
+        assert_eq!(target_in_stack((900, 88), &zones, stack), Some(Target::Window("a".into())));
     }
 }

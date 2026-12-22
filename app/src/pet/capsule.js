@@ -192,7 +192,7 @@
   // the rightmost first), then the leftmost icons too, a "+k" before the rest
   // saying how many are not shown (none fits, not even that: none shown).
   // { modes: ['full' | 'icon' | 'hidden'], more }.
-  function fitPins(pins, room, { gap = 8, plus = 24 } = {}) {
+  function fitPins(pins, room, { gap = 8, plus = 24, measure } = {}) {
     const modes = pins.map(() => 'full')
     const width = () => {
       const shown = pins.filter((_, i) => modes[i] !== 'hidden')
@@ -203,6 +203,12 @@
     }
     const done = () => ({ modes: [...modes], more: modes.filter(m => m === 'hidden').length })
     if (width() <= room) return done()
+    // 完整读数能放下时无需测量图标和「+N」。溢出时一次性获取全部缩略宽度。
+    if (measure) {
+      const narrow = measure()
+      plus = narrow.plus
+      pins = pins.map((pin, i) => ({ ...pin, icon: narrow.icons[i] }))
+    }
     for (const [i, p] of pins.entries()) {
       if (p.monitor) continue
       modes[i] = 'icon'

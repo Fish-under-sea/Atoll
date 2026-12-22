@@ -62,15 +62,14 @@
       return { appearance, light, dockMode, scheme: light ? 'light' : 'dark' }
     }
     function syncFrameScheme(frame, scheme) {
-      if (frame?.style) frame.style.colorScheme = scheme
+      if (frame?.style && frame.style.colorScheme !== scheme) frame.style.colorScheme = scheme
     }
     function syncRecordScheme(record, scheme = resolveThemeState().scheme) {
       syncFrameScheme(record.frame, scheme)
       syncFrameScheme(record.service, scheme)
     }
-    function theme(record) {
-      const { appearance, light, dockMode, scheme } = resolveThemeState()
-      syncRecordScheme(record, scheme)
+    // 同一轮主题变更只解析一次设置和计算样式。每帧单独附加票据与标题。
+    function themePayload({ appearance, light, dockMode, scheme }) {
       const target = document.getElementById('island-settings') || document.body
       const style = hostWindow.getComputedStyle?.(target)
       const rootStyle = hostWindow.getComputedStyle?.(document.documentElement)
@@ -92,15 +91,15 @@
         colors['--dock-glass-control'] = `rgba(42, 46, 62, ${((g.controlOp ?? 26) / 100).toFixed(2)})`
         colors['--dock-glass-border'] = 'rgba(255, 255, 255, 0.16)'
       }
-      record.frame.contentWindow.postMessage({
-        type: 'atoll:theme',
-        ticket: record.ticket,
-        title: record.title,
-        mode: scheme,
-        dockMode,
-        colors,
-        appearance,
-      }, '*')
+      const payload = { type: 'atoll:theme', mode: scheme, dockMode, colors, appearance }
+      return { payload, key: JSON.stringify(payload) }
+    }
+    function theme(record, message = themePayload(resolveThemeState()), changedOnly = false) {
+      const { payload, key } = message
+      syncRecordScheme(record, payload.mode)
+      if (changedOnly && key === record.lastTheme) return
+      record.frame.contentWindow.postMessage({ ...payload, ticket: record.ticket, title: record.title }, '*')
+      record.lastTheme = key
     }
     // 首个有效 layout 之前用宿主侧 per-key 记忆（settings.js 的 extensionLayouts），
     // 不要求沙盒 iframe 访问 localStorage；没有记忆才退到固定占位高度。
@@ -283,14 +282,28 @@
       finally { record.pending.delete(row.id) }
       if ([...frames.values()].includes(record)) record.frame.contentWindow.postMessage({type:'atoll:result',ticket:record.ticket,id:row.id,...response},'*')
     }
-    function refreshTheme() {
-      const { scheme } = resolveThemeState()
+    function refreshTheme({ changedOnly = false } = {}) {
+      if (!frames.size) return
+      const state = resolveThemeState()
+      let message
       for (const record of frames.values()) {
-        syncRecordScheme(record, scheme)
-        if (record.ready) theme(record)
+        if (record.ready) theme(record, message ??= themePayload(state), changedOnly)
+        else syncRecordScheme(record, state.scheme)
       }
     }
-    const themeObserver = hostWindow.MutationObserver ? new hostWindow.MutationObserver(refreshTheme) : null
+    // 头像、收起和背板也会改 body.class。只有影响主题的属性变化才需要检查帧。
+    function themeMode() {
+      const { classList, dataset } = document.body
+      return [dataset?.dockMode, dataset?.dockGlass, classList.contains('dock-light'),
+        classList.contains('dock-glass'), classList.contains('dock-clear'), classList.contains('tb-light')].join('|')
+    }
+    let lastMode = themeMode()
+    const themeObserver = hostWindow.MutationObserver ? new hostWindow.MutationObserver(() => {
+      const mode = themeMode()
+      if (mode === lastMode) return
+      lastMode = mode
+      refreshTheme({ changedOnly: true })
+    }) : null
     themeObserver?.observe(document.body, { attributes:true, attributeFilter:['class', 'data-dock-mode', 'data-dock-glass'] })
     hostWindow.addEventListener('message',receive)
     // 2.2.0：宿主的插件外部窗口事件只转给**这个插件**的帧（别的插件收不到，路径不广播）。

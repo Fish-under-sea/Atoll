@@ -72,6 +72,10 @@ pub fn within((cx, cy): (i32, i32), (x, y): (i32, i32), (w, h): (i32, i32), marg
     cx >= x - margin && cx <= x + w + margin && cy >= y - margin && cy <= y + h + margin
 }
 
+pub(crate) fn on_solid(solid: &[[f64; 4]], px: f64, py: f64) -> bool {
+    solid.iter().any(|r| px >= r[0] && px <= r[0] + r[2] && py >= r[1] && py <= r[1] + r[3])
+}
+
 impl ClickThrough {
     // Some(ignore) when the mode changed.
     pub fn force(&mut self, mode: Mode) -> Option<bool> {
@@ -121,7 +125,7 @@ impl ClickThrough {
             return Look { ignore, pointer: self.gone(), near: false, moved, forward: false };
         }
         let (px, py) = ((cursor.0 - pos.0) as f64 / page_sf, (cursor.1 - pos.1) as f64 / page_sf);
-        self.on_solid = solid.iter().any(|r| px >= r[0] && px <= r[0] + r[2] && py >= r[1] && py <= r[1] + r[3]);
+        self.on_solid = on_solid(solid, px, py);
         let near = within(cursor, pos, size, (NEAR_PX * sf) as i32);
         // Over something of ours, yet outside the window: the page missed the
         // pointer leaving (it was held elsewhere). Stop taking clicks there,

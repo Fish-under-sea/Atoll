@@ -1,0 +1,600 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { browserAvailable, eventually, withPreview } from '../../tools/preview/chromium.mjs'
+
+const skip = await browserAvailable() ? false : '设置 ATOLL_TEST_BROWSER 指向已安装的 Chromium'
+const options = { timeout: 60000, skip }
+
+test('#103 胶囊上报与实际 OLED 位移同步，定时换步、换屏和关闭都不残留', options, async () => {
+  await withPreview(async ({ evaluate, resize }) => {
+    await evaluate(`(() => {
+      Fake.set({ home: 'island', reducedMotion: true, config: { oledShift: false } })
+      Fake.push()
+      const timer = window.setTimeout
+      window.setTimeout = (fn, ms, ...args) => {
+        if (ms === 150050) { window.nextOledStep = fn; return 0 }
+        return timer(fn, ms, ...args)
+      }
+      window.capsule = () => {
+        const r = document.querySelector('#island').getBoundingClientRect()
+        const reports = Fake.called('island_stow')
+        return { x: (r.x + r.width / 2 - innerWidth / 2) * devicePixelRatio,
+          y: (r.y - 8) * devicePixelRatio, height: r.height, count: reports.length,
+          offset: reports.at(-1).args.oled }
+      }
+    })()`)
+    await eventually(() => evaluate('capsule().height === 36'))
+    const initial = await evaluate('capsule()')
+    await evaluate(`Date.now = () => 24 * 150000
+      Fake.set({ config: { oledShift: true } })
+      Fake.emit('pet:update', Fake.payload())`)
+    const first = await evaluate('capsule()')
+    assert.equal(first.x, 2)
+    assert.equal(first.y, 2)
+    assert.deepEqual(first.offset, [2, 2], '物理像素必须随胶囊尺寸送到宿主')
+    assert.equal(first.count, initial.count + 1)
+    await evaluate("Fake.emit('island:watch-dock', { on: true }); Fake.emit('island:under', { on: true })")
+    const frame = await eventually(() => evaluate("Fake.called('island_capsule_rect')[0]?.args.rect"))
+    const actual = await evaluate("document.getElementById('island').getBoundingClientRect().toJSON()")
+    assert.equal(frame.x, actual.x, '动画帧包含横向位移')
+    assert.equal(frame.y, actual.y, '动画帧包含纵向位移')
+    await evaluate("Fake.emit('island:under', { on: false }); Fake.emit('island:watch-dock', { on: false })")
+    await eventually(() => evaluate("Fake.called('island_capsule_rect').at(-1)?.args.rect === null"))
+    const restored = await evaluate('capsule()')
+    await evaluate("Fake.emit('pet:update', Fake.payload())")
+    assert.equal((await evaluate('capsule()')).count, restored.count, '同一步不重复发')
+    await evaluate('Date.now = () => 48 * 150000; nextOledStep()')
+    const second = await evaluate('capsule()')
+    assert.equal(second.x, -2)
+    assert.equal(second.y, -2)
+    assert.deepEqual(second.offset, [-2, -2])
+    assert.equal(second.count, restored.count + 1)
+    await resize(1.5, 1280)
+    await eventually(() => evaluate('devicePixelRatio === 1.5 && Math.abs(capsule().x + 2) < 0.05'))
+    const scaled = await evaluate('capsule()')
+    assert.ok(Math.abs(scaled.y + 2) < 0.05)
+    assert.deepEqual(scaled.offset, [-2, -2])
+    await evaluate("Fake.set({ config: { oledShift: false } }); Fake.emit('pet:update', Fake.payload())")
+    const off = await evaluate('capsule()')
+    assert.deepEqual(off.offset, [0, 0])
+    assert.equal(off.x, 0)
+    assert.equal(off.y, 0)
+  })
+})
+
+test('会话变化不重写外观，切换明暗和清空自定义颜色不残留样式', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`Fake.set({ home: 'island', reducedMotion: true, sessions: [Fixtures.session('working')], config: {
+      dockLook: { mode: 'glass', accentMode: 'custom', accent: '#AABBCC', textColor: '#bfaaaa',
+        mutedColor: '#123456', glass: { surfaceOp: 8, surfaceBlur: 11 } } } })
+      Fake.push()`)
+    await eventually(() => evaluate("document.body.classList.contains('dock-clear')"))
+    const result = await evaluate(`(() => {
+      const root = document.documentElement
+      const layer = document.getElementById('island-settings')
+      const data = Fake.payload()
+      const style = () => [root.dataset.dockMode, document.body.dataset.dockClear, root.style.getPropertyValue('--dock-accent'),
+        layer.style.getPropertyValue('--g4'), root.style.getPropertyValue('--dock-fg'), root.style.getPropertyValue('--dock-glass-card-blur')]
+      const before = style()
+      const observer = new MutationObserver(() => {})
+      for (const node of [root, document.body]) observer.observe(node, { attributes: true, attributeFilter: ['data-dock-mode','data-dock-glass','data-dock-clear','class'] })
+      data.step.vars.file = 'changing.md'
+      Fake.emit('pet:update', data)
+      const rewrites = observer.takeRecords().map(m => m.attributeName)
+      observer.disconnect()
+      data.config.dockLook = { mode: 'light', accentMode: 'custom', accent: '' }
+      Fake.emit('pet:update', data)
+      return { before, rewrites, after: style(), tint: root.style.getPropertyValue('--dock-glass-tint-rim') }
+    })()`)
+    assert.deepEqual(result.before, ['glass', '1', '#aabbcc', '#123456', '#bfaaaa', '11px'])
+    assert.deepEqual(result.after, ['light', '0', '#005fb8', '', '', '18px'])
+    assert.equal(result.tint, '0%')
+    assert.deepEqual(result.rewrites, [])
+  })
+})
+
+test('紧凑胶囊原位更新文字、警戒颜色和读数，展开后才构建最新详情', options, async () => {
+  await withPreview(async ({ evaluate, resize }) => {
+    await evaluate(`(() => {
+      const patch = Scenes.worldFor(Scenes.byId('scene-island-home'), Fixtures)
+      Fake.set({ ...patch, home: 'island', sessions: [Fixtures.session('working')], reducedMotion: true })
+      Fake.push()
+      window.compact = document.getElementById('island-compact')
+      window.expanded = document.getElementById('island-expanded')
+      window.sample = Fake.payload()
+    })()`)
+    await eventually(() => evaluate("compact.querySelector('.wmon .wcell b')?.textContent"))
+    const first = await evaluate(`(() => {
+      const label = compact.querySelector('.label')
+      const cell = compact.querySelector('.wmon .wcell')
+      const monitor = sample.widgets.find(w => w.id === 'monitor')
+      sample.step.vars.file = 'current-file.js'
+      Fake.emit('pet:update', sample)
+      Object.assign(monitor.value.parts[0], { text: '99%', icon: 'cpu' })
+      Fake.emit('pet:widgets', { widgets: sample.widgets })
+      return { label: label.isConnected && label.textContent, value: cell.isConnected && cell.querySelector('b').textContent,
+        high: cell.classList.contains('high'), fill: cell.style.getPropertyValue('--p'), hidden: expanded.childElementCount }
+    })()`)
+    assert.match(first.label || '', /current-file\.js/)
+    assert.equal(first.value, '99%')
+    assert.equal(first.high, true)
+    assert.equal(first.fill, '99%')
+    assert.equal(first.hidden, 0)
+    await resize(1, 400)
+    await eventually(() => evaluate("compact.querySelector('.wmon').classList.contains('short') || compact.querySelector('.pinned').classList.contains('gone')"))
+    await resize(1, 1500)
+    await eventually(() => evaluate("compact.querySelector('.wmon .wmfull').offsetWidth > 0"))
+    await evaluate("Preview.hover('#island')")
+    await eventually(() => evaluate("document.getElementById('island').dataset.view === 'expanded' && expanded.textContent.includes('current-file.js')"))
+    await evaluate("sample.config.details = false; Fake.emit('pet:update', sample)")
+    assert.equal(await evaluate("document.getElementById('island').textContent.includes('current-file.js')"), false)
+  })
+})
+
+test('任务栏读数在原来的格子里更新，应用、托盘和时钟留在原位', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      const patch = Scenes.worldFor(Scenes.byId('scene-taskbar-full'), Fixtures)
+      const layout = patch.taskbarLayout
+      patch.taskbarLayout = { ...layout, right: ['monitor', ...layout.right.filter(e => e.type !== 'stack')] }
+      Fake.set({ ...patch, sessions: [Fixtures.session('working')], reducedMotion: true })
+      Fake.push()
+      window.sample = Fake.payload()
+    })()`)
+    await eventually(() => evaluate("document.querySelector('#bar-rest .mon .wcell b')?.textContent"))
+    const result = await evaluate(`(() => {
+      const bar = document.getElementById('bar-rest')
+      const before = [...bar.querySelectorAll('.wcell, .win, .ticon, .tclock b')]
+      const monitor = sample.widgets.find(w => w.id === 'monitor')
+      const observer = new MutationObserver(() => {})
+      observer.observe(bar, { attributes: true, subtree: true, childList: true })
+      monitor.value.parts[0].text = '96%'
+      Fake.emit('pet:widgets', { widgets: sample.widgets })
+      sample.step.vars.file = 'another.js'
+      Fake.emit('pet:update', sample)
+      const mutations = observer.takeRecords()
+      observer.disconnect()
+      const changed = bar.querySelector('.mon .wcell')
+      const kept = before.every(n => n.isConnected)
+      Fake.emit('taskbar:look', { mode: 'dark', seconds: true })
+      return { value: changed.textContent, high: changed.classList.contains('high'), kept,
+        children: mutations.filter(m => m.type === 'childList').length,
+        labelWrites: mutations.filter(m => m.attributeName === 'data-label').length,
+        withSeconds: bar.querySelector('.tclock b')?.textContent }
+    })()`)
+    assert.match(result.value, /96%/)
+    assert.equal(result.high, true)
+    assert.ok(result.kept)
+    assert.equal(result.children, 0)
+    assert.equal(result.labelWrites, 0)
+    assert.match(result.withSeconds, /\d+:\d+:\d+/)
+  })
+})
+
+test('任务栏堆叠组件的第二项变化时保留封面，打开后显示最新读数', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      const patch = Scenes.worldFor(Scenes.byId('scene-taskbar-full'), Fixtures)
+      Fake.set({ ...patch, sessions: [Fixtures.session('working')], reducedMotion: true })
+      Fake.push()
+    })()`)
+    await eventually(() => evaluate("!!document.querySelector('#bar-rest .tw-stack > *')"))
+    const kept = await evaluate(`(() => {
+      const original = document.querySelector('#bar-rest .tw-stack > *')
+      const sample = Fake.payload()
+      const monitor = sample.widgets.find(w => w.id === 'monitor')
+      monitor.value.parts[0].text = '97%'
+      Fake.emit('pet:widgets', { widgets: sample.widgets })
+      return original.isConnected
+    })()`)
+    assert.equal(kept, true)
+    await evaluate("Preview.click('#bar-rest .tw-stack')")
+    await eventually(() => evaluate("document.querySelector('#bar-rest .srow[data-widget=monitor]')?.textContent.includes('97%')"))
+  })
+})
+
+test('只给可见的活动会话计时，展开时原位刷新主次会话、步骤与今日工时', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      const start = window.setInterval, stop = window.clearInterval
+      const timers = new Map()
+      window.clockIds = () => [...timers.keys()]
+      window.tick = ms => { current += ms; for (const run of [...timers.values()]) run() }
+      let current = Date.now()
+      Date.now = () => current
+      let serial = 0
+      window.setInterval = (run, ms, ...rest) => {
+        if (ms !== 1000) return start(run, ms, ...rest)
+        timers.set(--serial, run)
+        return serial
+      }
+      window.clearInterval = id => { if (!timers.delete(id)) stop(id) }
+      const today = Fixtures.widget('today')
+      today.value.agents = [{ id: 'claude', who: 'Claude', turns: 3, approvals: 1, workedMs: 0 }]
+      const other = Fixtures.session('waiting', { id: 's2', agent: 'codex', since: current - 31000 })
+      Fake.set({ home: 'island', reducedMotion: true, widgets: [today], config: { endCue: 'dot' },
+        sessions: [Fixtures.session('done'), other] })
+      Fake.push()
+      window.working = () => {
+        Fake.set({ sessions: [Fixtures.session('working', { since: current - 15000, stepSince: current - 4000 }), other] })
+        Fake.emit('pet:update', Fake.payload())
+      }
+      window.hide = value => {
+        Object.defineProperty(document, 'hidden', { value, configurable: true })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+    })()`)
+    await eventually(() => evaluate("document.getElementById('island').dataset.view === 'compact'"))
+    assert.deepEqual(await evaluate('clockIds()'), [], '已结束的会话和折叠的次要会话无需计时')
+    await evaluate('working()')
+    const ids = await evaluate('clockIds()')
+    assert.equal(ids.length, 1)
+    await evaluate('working(); working()')
+    assert.deepEqual(await evaluate('clockIds()'), ids, '新快照不重启计时')
+    await evaluate("Preview.hover('#island')")
+    await eventually(() => evaluate("document.querySelector('#island-expanded [data-widget=today]')?.offsetHeight"))
+    await evaluate("Preview.click('#island-expanded [data-widget=today]')")
+    await eventually(() => evaluate("document.querySelector('#island-expanded [data-card=today]')?.offsetHeight"))
+    const result = await evaluate(`(() => {
+      const lines = document.querySelector('#island-expanded .lines')
+      const card = lines.querySelector('[data-card=today]')
+      const sub = lines.querySelector('.sub').textContent
+      const reading = () => [lines.querySelector('.clock').textContent, lines.querySelector('.when').textContent,
+        lines.querySelector('[data-widget=today] .wv').textContent, card.querySelectorAll('.cnum b')[1].textContent]
+      const before = reading()
+      tick(1000)
+      const after = reading()
+      const kept = lines.isConnected && card.isConnected
+      tick(6000)
+      return { before, after, kept, stepChanged: sub !== document.querySelector('#island-expanded .sub').textContent }
+    })()`)
+    assert.equal(result.kept, true)
+    assert.deepEqual(result.before.slice(0, 2), ['0:15', '0:31'])
+    assert.deepEqual(result.after.slice(0, 2), ['0:16', '0:32'])
+    assert.match(result.after[2], /16/)
+    assert.match(result.after[3], /16/)
+    assert.equal(result.stepChanged, true)
+    await evaluate('hide(true); tick(15000)')
+    assert.deepEqual(await evaluate('clockIds()'), [])
+    await evaluate('hide(false)')
+    assert.equal(await evaluate("document.querySelector('#island-expanded .clock').textContent"), '0:37')
+    assert.equal(await evaluate('clockIds().length'), 1)
+  })
+})
+
+test('任务栏多读数按需轮换，静默、隐藏、单条目和离开任务栏时停表', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    const first = await evaluate(`(() => {
+      let current = Math.floor(Date.now() / 5000) * 5000
+      Date.now = () => current
+      const start = window.setTimeout, stop = window.clearTimeout
+      const timers = new Map()
+      let sequence = -100
+      window.setTimeout = (run, ms, ...args) => {
+        if (ms !== 5000) return start(run, ms, ...args)
+        timers.set(--sequence, run)
+        return sequence
+      }
+      window.clearTimeout = id => { if (!timers.delete(id)) stop(id) }
+      window.turn = () => {
+        current += 5000
+        for (const [id, f] of [...timers]) { timers.delete(id); f() }
+      }
+      window.entryInfo = () => [timers.size, document.querySelector('[data-entry=wprices]')?.title]
+      window.hide = value => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+      const taskbarLayout = { ...Fixtures.TASKBAR.win11, left: ['her', { type: 'plugin', of: 'stock', id: 'wprices', size: 'M' }] }
+      Fake.set({ home: 'taskbar', taskbarLayout, reducedMotion: true, plugins: Fixtures.PLUGINS, widgets: Fixtures.widgets('stock-aapl', 'stock-nvda') })
+      Fake.push()
+      return entryInfo()
+    })()`)
+    assert.ok(first[1])
+    assert.equal(first[0], 1)
+    const second = await evaluate("Fake.emit('pet:update', Fake.payload()); turn(); entryInfo()")
+    assert.notEqual(second[1], first[1])
+    assert.equal(second[0], 1)
+    assert.equal(await evaluate("Fake.emit('pet:quiet', { on: true }); entryInfo()[0]"), 0)
+    assert.equal(await evaluate("Fake.emit('pet:quiet', { on: false }); entryInfo()[0]"), 1)
+    assert.equal(await evaluate('hide(true); entryInfo()[0]'), 0)
+    assert.equal(await evaluate('hide(false); entryInfo()[0]'), 1)
+    assert.equal(await evaluate("Fake.emit('pet:widgets', { widgets: Fixtures.widgets('stock-aapl') }); entryInfo()[0]"), 0)
+    assert.equal(await evaluate("Fake.emit('pet:update', Fake.payload()); entryInfo()[0]"), 1)
+    assert.equal(await evaluate("Fake.set({ home: 'island' }); Fake.push(); entryInfo()[0]"), 0)
+  })
+})
+
+test('宠物离岛或页面隐藏后停止原来的动画，恢复时只播放当前头像', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      Fake.set({ home: 'island', config: { out: false }, sessions: [Fixtures.session('working')] })
+      Fake.push()
+      window.frame = selector => document.querySelector(selector + ' .film')?.style.transform
+      window.changes = async selector => {
+        const node = document.querySelector(selector + ' .film')
+        const buffered = []
+        const record = new MutationObserver(list => buffered.push(...list))
+        record.observe(node, { attributes: true, attributeFilter: ['style'] })
+        await new Promise(r => setTimeout(r, 450))
+        record.disconnect()
+        return buffered.length
+      }
+      window.hide = value => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+    })()`)
+    await eventually(() => evaluate("frame('#island-her')"))
+    await evaluate("hide(true)")
+    assert.equal(await evaluate("changes('#island-her')"), 0)
+    await evaluate("hide(false)")
+    assert.ok(await evaluate("changes('#island-her')") > 0)
+    await evaluate("Fake.set({ config: { out: true } }); Fake.emit('pet:update', Fake.payload())")
+    await eventually(() => evaluate("frame('#island-compact .still-her')"))
+    assert.equal(await evaluate("changes('#island-her')"), 0)
+    assert.ok(await evaluate("changes('#island-compact .still-her')") > 0)
+    await evaluate("hide(true); hide(false)")
+    assert.ok(await evaluate("changes('#island-compact .still-her')") > 0)
+  })
+})
+
+test('玻璃背板随可见性、材质、系统透明度和自定义壁纸切换，尺寸相同时去重', options, async () => {
+  await withPreview(async ({ evaluate, call }) => {
+    await evaluate(`(() => {
+      window.drawGlass = (change = {}, extra = {}) => {
+        Fake.set({ home: 'island', mode: 'light', reducedMotion: true, config: {
+          dockLook: { mode: 'glass', accentMode: 'system', glass: { ...DockAppearance.defaults.glass, ...change } },
+          islandTopLook: { light: { bg: '#ffffff', op: 100, blur: 0 } }
+        } })
+        Fake.emit('pet:update', { ...Fake.payload(), ...extra })
+      }
+      window.plateState = () => {
+        const node = document.getElementById('island')
+        const rect = node.getBoundingClientRect()
+        const reports = Fake.called('island_plate')
+        const plate = reports.at(-1)?.args.rect
+        const style = getComputedStyle(node)
+        return { plated: document.body.classList.contains('plated'), count: reports.length,
+          dark: plate?.dark, contained: !!plate && plate.x > rect.x && plate.y > rect.y &&
+            plate.x + plate.width < rect.right && plate.y + plate.height < rect.bottom,
+          filter: style.backdropFilter, color: style.backgroundColor, light: document.body.classList.contains('isl-light') }
+      }
+      drawGlass()
+    })()`)
+    const first = await eventually(() => evaluate("plateState().plated && plateState()"), 3000)
+    assert.equal(first.dark, true)
+    assert.equal(first.light, false)
+    assert.equal(first.contained, true)
+    assert.equal(first.filter, 'none')
+    assert.equal(await evaluate("drawGlass(); plateState().count"), first.count)
+    assert.equal(await evaluate("Fake.emit('pet:quiet', { on: true }); plateState().plated"), false)
+    await evaluate("Fake.emit('pet:quiet', { on: false })")
+    await eventually(() => evaluate('plateState().plated'))
+    assert.equal(await evaluate('drawGlass({ surfaceBlur: 0 }); plateState().plated'), false)
+    assert.equal(await evaluate('plateState().filter'), 'none')
+    assert.equal(await evaluate('drawGlass({ surfaceOp: 100 }); plateState().filter'), 'none')
+    assert.match(await evaluate('drawGlass({}, { plate: false }); plateState().filter'), /blur\(18px\)/)
+    await evaluate("drawGlass(); Preview.hover('#island')")
+    await eventually(() => evaluate("document.getElementById('island').dataset.view === 'expanded' && plateState().plated && plateState().contained"))
+    assert.equal(await evaluate("drawGlass({}, { dockPaperUrl: Fake.ASSETS + 'wall.jpg' }); plateState().plated"), false)
+    await evaluate("drawGlass()")
+    await eventually(() => evaluate('plateState().plated'))
+    await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
+    await eventually(() => evaluate('!plateState().plated'))
+    assert.equal(await evaluate('plateState().filter'), 'none')
+    assert.doesNotMatch(await evaluate('plateState().color'), /rgba\(|\//)
+    await call('Emulation.setEmulatedMedia', { features: [] })
+    await eventually(() => evaluate('plateState().plated'))
+    await evaluate("Fake.emit('island:settings', { tab: 'look' })")
+    await eventually(() => evaluate("document.getElementById('island').dataset.view === 'settings' && plateState().plated && plateState().contained"))
+  })
+})
+
+test('均衡玻璃合并重复取样，保留自定义控件、壁纸和降低透明度的效果', options, async () => {
+  await withPreview(async ({ evaluate, call }) => {
+    await evaluate(`(() => {
+      const patch = Scenes.worldFor(Scenes.byId('scene-island-home'), Fixtures)
+      Fake.set({ ...patch, home: 'island', reducedMotion: true, config: { ...patch.config,
+        dockLook: { mode: 'glass', accentMode: 'system', glass: DockAppearance.defaults.glass } } })
+      Fake.push()
+      Fake.emit('island:settings', { tab: 'look' })
+      window.sampleLook = () => {
+        const island = document.getElementById('island')
+        const controls = [...island.querySelectorAll('*')].filter(n => n.offsetHeight && getComputedStyle(n).backdropFilter !== 'none')
+        const style = selector => getComputedStyle(island.querySelector(selector))
+        return { filters: controls.length, surface: getComputedStyle(island).backdropFilter,
+          card: style('.ilook-sec-card').backdropFilter, control: style('.seg').backdropFilter,
+          muted: style('#island-settings').getPropertyValue('--g5').trim(),
+          loops: island.getAnimations({ subtree: true }).filter(a => a.effect.getTiming().iterations === Infinity).length }
+      }
+    })()`)
+    await eventually(() => evaluate("document.querySelector('#island-settings .ilook-sec-card')?.offsetWidth"))
+    const initial = await evaluate('sampleLook()')
+    assert.ok(initial.filters <= 2, '均衡预设不应为每个控件单独取样，实际 ' + initial.filters)
+    assert.equal(initial.loops, 0)
+    assert.equal(initial.card, 'none')
+    assert.equal(initial.control, 'none')
+    const wallpaper = await evaluate(`(() => {
+      DockAppearance.apply(DockAppearance.resolve({ mode: 'glass', mutedColor: '#cafefe',
+        glass: { ...DockAppearance.defaults.glass, preset: 'custom', controlBlur: 6 } }, '', Fake.ASSETS + 'wall.jpg'))
+      return sampleLook()
+    })()`)
+    assert.equal(wallpaper.surface, 'none')
+    assert.match(wallpaper.card, /blur\(18px\)/)
+    assert.match(wallpaper.control, /blur\(6px\)/)
+    assert.equal(wallpaper.muted, '#cafefe')
+    await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
+    assert.equal(await evaluate('sampleLook().filters'), 0)
+    await call('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+    assert.equal(await evaluate('sampleLook().filters'), 0)
+  })
+})
+
+test('玻璃背板在展开弹簧结束后跟随 OLED 位移，收起到任务栏时撤回', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      Date.now = () => 24 * 150000
+      Fake.set({ home: 'island', reducedMotion: false, sessions: [Fixtures.session('working')],
+        config: { dockLook: { mode: 'glass', glass: DockAppearance.defaults.glass }, oledShift: true } })
+      Fake.push()
+      window.geometry = () => {
+        const r = document.querySelector('#island').getBoundingClientRect()
+        const p = Fake.called('island_plate').at(-1)?.args.rect
+        return p && { x: p.x, y: p.y, w: p.width, h: p.height, aligned:
+          Math.abs(p.x + p.width / 2 - r.x - r.width / 2) < 0.1 &&
+          Math.abs(p.y + p.height / 2 - r.y - r.height / 2) < 0.1 &&
+          !document.body.classList.contains('isl-firm') }
+      }
+    })()`)
+    await eventually(() => evaluate("geometry()?.aligned && geometry().h < 36"))
+    await evaluate("Preview.hover('#island')")
+    await eventually(() => evaluate("geometry()?.aligned && geometry().h > 60"))
+    const shifted = await evaluate('geometry()')
+    await evaluate("Fake.set({ config: { oledShift: false } }); Fake.emit('pet:update', Fake.payload())")
+    await eventually(() => evaluate("geometry()?.aligned"))
+    const restored = await evaluate('geometry()')
+    assert.equal(shifted.x - restored.x, 2)
+    assert.equal(shifted.y - restored.y, 2)
+    await evaluate("Fake.set({ home: 'taskbar' }); Fake.push(); Island.peek(false)")
+    await evaluate("document.querySelector('#island').dispatchEvent(new MouseEvent('mouseleave'))")
+    await eventually(() => evaluate("document.querySelector('#island').dataset.view === 'compact' && !geometry()"))
+  })
+})
+
+test('#103 多档缩放与左中右锚点下，胶囊移动量始终等于上报的物理像素', options, async () => {
+  await withPreview(async ({ evaluate, resize }) => {
+    await evaluate(`(() => {
+      Fake.set({ home: 'island', reducedMotion: true, sessions: [Fixtures.session('working')] })
+      Fake.push()
+      window.checkShift = async (side, step) => {
+        Date.now = () => step * 150000
+        const setShift = on => {
+          Fake.set({ config: { oledShift: on, islandPos: side } })
+          Fake.emit('pet:update', Fake.payload())
+          const node = document.getElementById('island')
+          const { x, y } = node.getBoundingClientRect()
+          return { x, y, width: node.offsetWidth, height: node.offsetHeight }
+        }
+        const before = setShift(false)
+        const after = setShift(true)
+        await new Promise(r => requestAnimationFrame(r))
+        const sent = Fake.called('island_stow').at(-1).args
+        return { side: Island.anchor(), dpr: devicePixelRatio, offset: sent.oled,
+          dx: (after.x - before.x) * devicePixelRatio, dy: (after.y - before.y) * devicePixelRatio,
+          before, after, size: [sent.width, sent.height] }
+      }
+    })()`)
+    for (const dpr of [1, 1.25, 1.5, 1.75, 2]) {
+      await resize(dpr, 1200)
+      for (const [side, step] of [['left', 0], ['center', 20], ['right', 24]]) {
+        const row = await evaluate(`checkShift('${side}', ${step})`)
+        assert.equal(row.dpr, dpr)
+        assert.equal(row.side, side)
+        assert.deepEqual([row.before.width, row.before.height], row.size)
+        assert.deepEqual([row.after.width, row.after.height], row.size)
+        assert.deepEqual(row.offset, step === 0 ? [-2, -2] : step === 20 ? [-2, 2] : [2, 2])
+        assert.ok(Math.abs(row.dx - row.offset[0]) < 0.001 && Math.abs(row.dy - row.offset[1]) < 0.001, JSON.stringify(row))
+      }
+    }
+  })
+})
+
+test('展开区按会话与小工具复用节点，保留打开的卡片，撤销跳转和关闭详情立即生效', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      const patch = Scenes.worldFor(Scenes.byId('scene-island-home'), Fixtures)
+      const other = Fixtures.session('waiting', { id: 's2', agent: 'codex', project: 'lib', name: '次会话' })
+      Fake.set({ ...patch, home: 'island', sessions: [Fixtures.session('working'), other], reducedMotion: true })
+      Fake.push()
+      window.openList = document.getElementById('island-expanded')
+    })()`)
+    await evaluate("Preview.hover('#island')")
+    await eventually(() => evaluate("openList.querySelector('[data-widget=weather]')?.offsetHeight"))
+    await evaluate("Preview.click('#island-expanded [data-widget=weather]')")
+    await eventually(() => evaluate("openList.querySelector('[data-card=weather]')?.offsetHeight"))
+    const result = await evaluate(`(() => {
+      const data = Fake.payload()
+      const keep = ['.lines', '.me', '.me .sub', '.other', '.progress', '.wlist', '[data-widget=monitor]',
+        '[data-widget=monitor] .wv', '[data-widget=monitor] .wcurve svg',
+        '[data-widget=weather]', '[data-card=weather]', '[data-card=weather] .cbig'].map(s => openList.querySelector(s))
+      const paths = () => [...openList.querySelectorAll('[data-jump]')].map(n => n.dataset.jump)
+      const jumps = paths()
+      const obs = new MutationObserver(() => {})
+      obs.observe(openList, { childList: true, subtree: true })
+      data.step.vars.file = 'pending-file.js'
+      data.todo.done = 4
+      data.jump = false
+      data.list[1].jump = false
+      Fake.emit('pet:update', data)
+      const monitor = data.widgets.find(w => w.id === 'monitor')
+      monitor.value.parts[0].text = '63%'
+      Fake.emit('pet:widgets', { widgets: data.widgets })
+      const changes = obs.takeRecords().length
+      obs.disconnect()
+      const updated = {
+        jumps, removed: paths(), changes,
+        held: keep.every(n => n?.isConnected),
+        sub: openList.querySelector('.me .sub').textContent,
+        width: openList.querySelector('.progress .bar i').style.width,
+        read: openList.querySelector('[data-widget=monitor] .wv').textContent,
+      }
+      data.config.details = false
+      data.list = [data.list[0]]
+      data.others = 0
+      data.widgets = data.widgets.filter(w => w.id !== 'weather')
+      Fake.emit('pet:update', data)
+      return { ...updated, leaked: openList.textContent.includes('pending-file.js'),
+        stale: !!openList.querySelector('.other, .progress, [data-widget=weather], .icard') }
+    })()`)
+    assert.deepEqual(result.jumps, ['s1', 's2'])
+    assert.deepEqual(result.removed, [])
+    assert.equal(result.changes, 0)
+    assert.equal(result.held, true)
+    assert.match(result.sub, /pending-file\.js/)
+    assert.equal(result.width, '57%')
+    assert.equal(result.read, '63%')
+    assert.equal(result.leaked, false)
+    assert.equal(result.stale, false)
+  })
+})
+
+test('横向和侧边任务栏保留整段监控读数，长短切换时格宽和相邻位置不变', options, async () => {
+  await withPreview(async ({ evaluate, resize }) => {
+    for (const dpr of [1, 1.25, 1.5, 1.75, 2]) {
+      await resize(dpr)
+      for (const edge of ['bottom', 'top', 'left', 'right']) {
+        await evaluate(`(() => {
+          const patch = Scenes.worldFor(Scenes.byId('scene-taskbar-full'), Fixtures)
+          const layout = patch.taskbarLayout
+          patch.taskbarLayout = { ...layout, right: ['monitor', ...layout.right.filter(e => e.type !== 'stack')] }
+          Fake.set({ ...patch, edge: '${edge}', reducedMotion: true })
+          Fake.push()
+          return document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => r(true))))
+        })()`)
+        const bad = await evaluate(`(() => {
+          const data = Fake.payload()
+          const monitor = data.widgets.find(w => w.id === 'monitor')
+          const [cell, next] = document.querySelectorAll('#bar-rest .mon .wcell')
+          const bounds = () => [cell.offsetWidth, cell.offsetHeight, next.offsetLeft, next.offsetTop].join()
+          const start = bounds()
+          const range = document.createRange()
+          const bad = []
+          for (const value of ['1%', '100%', '337K', '122W', '1023M', '1180', '9%']) {
+            monitor.value.parts[0].text = value
+            Fake.emit('pet:widgets', { widgets: data.widgets })
+            const number = cell.querySelector('b')
+            const box = cell.getBoundingClientRect()
+            range.selectNodeContents(number)
+            const text = range.getBoundingClientRect()
+            if (!box.width || bounds() !== start || number.textContent !== value ||
+                text.left < cell.firstElementChild.getBoundingClientRect().right - 0.1 ||
+                text.right > box.right + 0.1 || text.top < box.top - 0.1 || text.bottom > box.bottom + 0.1) bad.push(value)
+          }
+          return bad
+        })()`)
+        assert.deepEqual(bad, [], edge + ' @ ' + dpr + ' 倍缩放')
+      }
+    }
+  })
+})

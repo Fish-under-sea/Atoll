@@ -276,7 +276,7 @@ function dev(port) {
   return server
 }
 
-module.exports = { plan, build, pageFiles, withLabel, publishedOf, framePages, liveChange, mergeChanges, repoFile, SOURCES }
+module.exports = { plan, build, pageFiles, withLabel, publishedOf, framePages, liveChange, mergeChanges, repoFile, sendFile, SOURCES }
 
 if (require.main === module) {
   const args = process.argv.slice(2)

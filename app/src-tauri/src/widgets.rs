@@ -340,31 +340,50 @@ impl Widgets {
     pub fn view(&self, now: u64, off: &[String], order: &[String], owner: &dyn Fn(&str) -> Option<&'static str>) -> Value {
         let unread: Vec<Widget> = BUILT_IN.iter().filter(|b| !self.list.iter().any(|w| w.id == b.0)).map(|b| built_in(b.0)).collect();
         let measured = self.list.iter().take_while(|w| is_built_in(&w.id)).count();
-        let mut all: Vec<&Widget> = self.list[..measured].iter().chain(&unread).chain(&self.list[measured..]).collect();
-        let rank = |w: &Widget| order.iter().position(|o| *o == w.id || Some(o.as_str()) == owner(&w.id)).unwrap_or(usize::MAX);
-        all.sort_by_key(|w| rank(w));
-        Value::Array(
-            all.into_iter()
-                .map(|w| {
-                    json!({
-                        "id": w.id,
-                        "label": w.label,
-                        "value": w.value,
-                        "detail": w.detail,
-                        "icon": w.icon,
-                        "color": w.color,
-                        "builtIn": is_built_in(&w.id),
-                        // builtIn, mail (hers, a mail account's), or script.
-                        "from": if is_built_in(&w.id) { "builtIn" } else if w.until.is_none() { "mail" } else { "script" },
-                        "plugin": owner(&w.id),
-                        "on": !off.contains(&w.id),
-                        "leftMs": w.until.map(|t| t.saturating_sub(now)),
-                        "at": w.at,
-                        "private": w.private,
-                    })
-                })
-                .collect(),
-        )
+        let rows = self.list[..measured].iter().chain(&unread).chain(&self.list[measured..]);
+        Self::project(rows, now, off, order, owner)
+    }
+
+    // 主岛和桌面不需要尚无读数的占位项。先筛选，避免生成整份设置再克隆。
+    pub fn said(&self, now: u64, off: &[String], order: &[String], owner: &dyn Fn(&str) -> Option<&'static str>) -> Value {
+        Self::project(self.list.iter().filter(|w| !w.value.is_null()), now, off, order, owner)
+    }
+
+    fn project<'a>(
+        rows: impl Iterator<Item = &'a Widget>,
+        now: u64,
+        off: &[String],
+        order: &[String],
+        owner: &dyn Fn(&str) -> Option<&'static str>,
+    ) -> Value {
+        // 同一插件可以有多个条目。保留最先匹配的条目或插件位置，等位时保持首次出现的顺序。
+        let mut ranked: Vec<_> = rows.map(|w| {
+            let plugin = owner(&w.id);
+            let rank = order.iter().position(|o| *o == w.id || Some(o.as_str()) == plugin).unwrap_or(usize::MAX);
+            (rank, w, plugin)
+        }).collect();
+        if !order.is_empty() {
+            ranked.sort_by_key(|&(rank, _, _)| rank);
+        }
+        Value::Array(ranked.into_iter().map(|(_, w, plugin)| {
+            let builtin = is_built_in(&w.id);
+            let mut row = json!({
+                "id": w.id,
+                "icon": w.icon,
+                "color": w.color,
+                "builtIn": builtin,
+                "from": if builtin { "builtIn" } else if w.until.is_none() { "mail" } else { "script" },
+                "plugin": plugin,
+                "on": !off.contains(&w.id),
+                "leftMs": w.until.map(|t| t.saturating_sub(now)),
+                "at": w.at,
+                "private": w.private,
+            });
+            row["label"] = w.label.clone();
+            row["value"] = w.value.clone();
+            row["detail"] = w.detail.clone();
+            row
+        }).collect())
     }
 }
 
@@ -1556,6 +1575,42 @@ mod tests {
         assert_eq!(w.put(&json!({ "id": "cal", "label": "15:00 设计评审", "ttl": 10, "nudge": true }), 61_000).unwrap().nudge.as_deref(), Some(""));
         assert!(!w.expire(70_000));
         assert!(w.expire(71_001));
+    }
+
+    #[test]
+    fn widgets_said_preserves_settings_order_ttl_and_visibility() {
+        let mut widgets = Widgets::default();
+        widgets.put(&json!({"id":"ci-a","label":"a","value":"ok","ttl":10}), 7).unwrap();
+        widgets.put(&json!({"id":"ci-b","label":"b","value":"ok"}), 9).unwrap();
+        widgets.set_built_in("monitor", json!({"parts":[{"text":"30%"}]}), 10);
+        widgets.put_owned("mail-a", "mail", "", json!("消息"), json!("未读"), json!({"unread":2}), true, 10);
+        widgets.put_owned("mail-b", "mail", "", json!("无消息"), Value::Null, Value::Null, true, 10);
+        let off = ["ci-a".to_owned()];
+        for order in [vec![], vec!["mail-a".into(), "ci".into(), "ci-a".into()]] {
+            let all = widgets.view(20, &off, &order, &crate::plugins::owner_of);
+            let expected: Vec<_> = all.as_array().unwrap().iter().filter(|w| !w["value"].is_null()).cloned().collect();
+            assert_eq!(expected.len(), 4);
+            let said = widgets.said(20, &off, &order, &crate::plugins::owner_of);
+            assert_eq!(said, Value::Array(expected));
+        }
+    }
+
+    #[test]
+    fn owner_lookup_is_once_per_widget_and_order_stays_stable() {
+        let mut widgets = Widgets::default();
+        for id in ["ci-a", "ci-b", "weather", "ci-c"] {
+            widgets.put(&json!({"id":id,"label":id}), 0).unwrap();
+        }
+        let lookups = std::cell::Cell::new(0);
+        let view = widgets.view(5, &["ci-c".into()], &["ci-b".into(), "ci".into()], &|id| {
+            lookups.set(lookups.get() + 1);
+            crate::plugins::owner_of(id)
+        });
+        let rows = view.as_array().unwrap();
+        assert_eq!(rows.iter().take(3).map(|w| w["id"].as_str().unwrap()).collect::<Vec<_>>(), ["ci-b", "ci-a", "ci-c"]);
+        assert_eq!(rows[2]["on"], false);
+        assert_eq!(rows[2]["plugin"], "ci");
+        assert_eq!(lookups.get(), rows.len(), "排序比较不应重新查归属");
     }
 
     #[test]

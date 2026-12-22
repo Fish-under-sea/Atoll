@@ -30,11 +30,7 @@
   const clock = document.querySelector('.clock')
   let state = { windows: [], look: {}, edge: 'bottom', align: 'center', material: 'clear', lang: 'zh' }
 
-  // 2.0.4 T-G：时钟秒的纯函数来自 indicators.js（bar.html 在 bar.js 之前加载）；测试夹具
-  // 若只拼了 bar.js，用同语义兜底，免得整条带因缺一个全局而崩。
-  const INDICATORS = globalThis.FishIndicators || {
-    clockTime: (d, lang, seconds) => d.toLocaleTimeString(lang === 'zh' ? 'zh-CN' : undefined, seconds ? { hour: '2-digit', minute: '2-digit', second: '2-digit' } : { hour: '2-digit', minute: '2-digit' }),
-  }
+  const INDICATORS = globalThis.FishIndicators
 
   const el = (tag, cls, text) => {
     const n = document.createElement(tag)
@@ -77,18 +73,16 @@
     start.innerHTML = `<svg viewBox="0 0 ${box} ${box}" style="width:${box / dpr}px;height:${box / dpr}px"><defs><linearGradient id="start-blue" gradientUnits="userSpaceOnUse" x1="${at}" y1="${at}" x2="${end}" y2="${end}"><stop class="s0" offset="0"/><stop class="s1" offset="1"/></linearGradient></defs><g fill="url(#start-blue)">${rect(at, at)}${rect(far, at)}${rect(at, far)}${rect(far, far)}</g></svg>`
   }
 
-  function tickClock() {
-    const d = new Date()
-    // 2.0.4 T-G：跟随 Windows 的「显示秒」（bars.rs 的 look 带 seconds）。
-    const time = INDICATORS.clockTime(d, state.lang, state.look?.seconds === true)
-    const zh = state.lang === 'zh' ? 'zh-CN' : undefined
-    const date = d.toLocaleDateString(zh, isSide() ? { month: 'numeric', day: 'numeric' } : { year: 'numeric', month: 'numeric', day: 'numeric' })
-    if (clock.dataset.at !== time + date) {
-      clock.dataset.at = time + date
-      clock.replaceChildren(el('b', '', time), el('i', '', date))
-      tipClock()
-    }
-  }
+  const tickClock = INDICATORS.clockTicker(
+    () => document.hidden ? null : { lang: state.lang, seconds: state.look?.seconds === true, side: isSide() },
+    (time, date, tip) => {
+      if (clock.dataset.at !== time + date) {
+        clock.dataset.at = time + date
+        clock.replaceChildren(el('b', '', time), el('i', '', date))
+      }
+      if (tip) tipClock()
+    },
+  )
 
   // The clock's tip and its right press as on the main taskbar
   // (upstream #36): the date in full and Windows' additional
@@ -469,9 +463,7 @@
     )
   }
 
-  // 时钟/日期刷新间隔：一秒一次（2.0.4 T-G）；tickClock 按文本去重，关秒时一分钟才重画。
-  const CLOCK_TICK_MS = 1000
-  setInterval(tickClock, CLOCK_TICK_MS)
+  document.addEventListener('visibilitychange', tickClock)
   addEventListener('resize', () => {
     startScale = 0
     drawStart()

@@ -346,19 +346,19 @@ fn view(s: &Session, details: bool) -> Value {
         "since": s.since,
         "took": s.took,
         "name": s.name(),
-        "step": step,
         "stepSince": step_since,
-        "todo": todo_view(s),
         "files": s.files.len(),
         "reply": if is_ending(&s.mood) { s.reply.as_str() } else { "" },
-        "error": if s.mood == "error" { s.error.clone() } else { Value::Null },
     });
+    view["step"] = step;
+    view["todo"] = todo_view(s);
+    view["error"] = if s.mood == "error" { s.error.clone() } else { Value::Null };
     if details {
         let from = s.steps.len().saturating_sub(STEP_LIST_MAX);
-        view["fileList"] = json!(s.files.iter().take(FILE_LIST_MAX).cloned().collect::<Vec<String>>());
+        view["fileList"] = Value::Array(s.files.iter().take(FILE_LIST_MAX).cloned().map(Value::String).collect());
         // 超过 15 个时前端说「等 N 个」；计数 files 照旧。
         view["filesMore"] = json!(s.files.len().saturating_sub(FILE_LIST_MAX));
-        view["recentSteps"] = json!(s.steps[from..]
+        view["recentSteps"] = Value::Array(s.steps[from..]
             .iter()
             .map(|step| json!({ "key": step.key, "ok": step.ok, "since": step.since }))
             .collect::<Vec<Value>>());
@@ -672,16 +672,18 @@ impl Pet {
         self.sessions.values().filter(|s| !s.hidden)
     }
 
-    // What the pet shows: the session that most wants you, and the rest in
-    // sight. `details` 是「显示具体内容」开关（view）。
+    // 同优先级和时间时沿用原有规则，取遍历中最后一项。指针轮询只借用结果。
+    fn top(&self) -> Option<&Session> {
+        self.shown().max_by_key(|s| (priority(&s.mood), s.at))
+    }
+
+    pub fn mood(&self) -> &str {
+        self.top().map_or("idle", |s| s.mood.as_str())
+    }
+
+    // 页面只从可见会话投影，是否提供文件和最近步骤由 view 统一处理。
     pub fn get(&self, now: u64, details: bool) -> Value {
-        let top = self
-            .shown()
-            .fold(None::<&Session>, |best, s| match best {
-                Some(b) if priority(&s.mood) < priority(&b.mood) => Some(b),
-                Some(b) if priority(&s.mood) == priority(&b.mood) && s.at < b.at => Some(b),
-                _ => Some(s),
-            });
+        let top = self.top();
         let Some(top) = top else {
             let mut empty = view(&Session::new(String::new(), now), details);
             empty["others"] = json!(0);
@@ -694,20 +696,28 @@ impl Pet {
         now
     }
 
-    // Every session in sight, the one that most wants you first: the island's
-    // open lines, the settings' list, the marks on the taskbar's buttons.
-    pub fn list(&self, details: bool) -> Value {
+    // 接口、设置和主岛共用一套稳定排序，空标识的空闲占位项不进入列表。
+    fn ordered(&self) -> Vec<&Session> {
         let mut all: Vec<&Session> = self.shown().filter(|s| !s.id.is_empty() || s.mood != "idle").collect();
         all.sort_by(|a, b| priority(&b.mood).cmp(&priority(&a.mood)).then(b.at.cmp(&a.at)));
-        Value::Array(all.into_iter().map(|s| view(s, details)).collect())
+        all
     }
 
-    // The mood of the next session that wants something, after the one shown:
-    // for the island's second bubble.
-    pub fn second(&self) -> Option<String> {
-        let mut busy: Vec<&Session> = self.shown().filter(|s| s.mood != "idle").collect();
-        busy.sort_by(|a, b| priority(&b.mood).cmp(&priority(&a.mood)).then(b.at.cmp(&a.at)));
-        busy.get(1).map(|s| s.mood.clone())
+    fn views(rows: &[&Session], details: bool) -> Value {
+        Value::Array(rows.iter().map(|s| view(s, details)).collect())
+    }
+
+    pub fn list(&self, details: bool) -> Value {
+        Self::views(&self.ordered(), details)
+    }
+
+    // 从已经排好序的列表读取第二个忙碌会话，避免为气泡再排序一次。
+    pub fn page(&self, now: u64, details: bool) -> Value {
+        let mut current = self.get(now, details);
+        let rows = self.ordered();
+        current["second"] = json!(rows.iter().filter(|s| s.mood != "idle").nth(1).map(|s| &s.mood));
+        current["list"] = Self::views(&rows, details);
+        current
     }
 
     // Whether a session wants you: waiting on you, or an ending not yet seen.
@@ -748,9 +758,7 @@ impl Pet {
         };
         let agents = list(agent);
         let roots = list(cwd);
-        let mut all: Vec<&Session> = self.shown().filter(|s| !s.id.is_empty() || s.mood != "idle").collect();
-        all.sort_by(|a, b| priority(&b.mood).cmp(&priority(&a.mood)).then(b.at.cmp(&a.at)));
-        let kept: Vec<Value> = all
+        let kept: Vec<Value> = self.ordered()
             .into_iter()
             .filter(|s| {
                 let named = if s.agent.is_empty() { "claude" } else { s.agent.as_str() };
@@ -762,10 +770,6 @@ impl Pet {
             .collect();
         Value::Array(kept)
     }
-
-    pub fn mood(&self, now: u64) -> String {
-        self.get(now, false)["mood"].as_str().unwrap_or("idle").to_string()
-    }
 }
 
 #[cfg(test)]
@@ -774,6 +778,39 @@ mod tests {
 
     fn msg(v: Value) -> Value {
         v
+    }
+
+    #[test]
+    fn page_orders_only_visible_busy_bubbles_and_respects_details() {
+        let mut pet = Pet::default();
+        for (id, mood) in [("a", "working"), ("b", "waiting"), ("c", "error"), ("d", "idle")] {
+            pet.apply(&json!({"session":id, "mood":mood}), 10, Hold::Seen).unwrap();
+        }
+        for details in [true, false] {
+            let page = pet.page(11, details);
+            assert_eq!(page["second"], "error");
+            assert_eq!(page["list"], pet.list(details));
+            assert_eq!(page["mood"], "waiting");
+            assert_eq!(page.get("recentSteps").is_some(), details);
+            assert!(page["list"].as_array().unwrap().iter().all(|s| s.get("fileList").is_some() == details));
+        }
+        pet.apply(&json!({"session":"a", "mood":"idle"}), 12, Hold::Seen).unwrap();
+        pet.apply(&json!({"session":"c", "mood":"idle"}), 12, Hold::Seen).unwrap();
+        assert_eq!(pet.page(13, false)["second"], Value::Null);
+    }
+
+    #[test]
+    fn pointer_mood_matches_page_priority_and_visibility() {
+        let mut pet = Pet::default();
+        assert_eq!(pet.mood(), "idle");
+        for (at, (id, mood)) in [("a", "working"), ("b", "waiting"), ("c", "error"), ("b", "idle"), ("c", "idle"), ("a", "idle")].into_iter().enumerate() {
+            let now = at as u64 + 1;
+            pet.apply(&json!({"session":id, "mood":mood}), now, Hold::Seen).unwrap();
+            assert_eq!(pet.mood(), pet.get(now, true)["mood"].as_str().unwrap());
+        }
+        pet.hide_quiet(60_000, 1);
+        assert_eq!(pet.get(60_000, false)["sessions"], 0);
+        assert_eq!(pet.mood(), "idle");
     }
 
     #[test]
