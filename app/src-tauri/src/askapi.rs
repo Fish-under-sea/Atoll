@@ -111,12 +111,22 @@ pub fn parse(body: &Value) -> Result<AskRequest, String> {
 
 /// 只投影到外部程序面板，避免与 Agent 原生审批混用会话标识或长期授权选项。
 pub fn event_for(req: &AskRequest) -> Value {
-    let long = req.purpose.chars().count() > 120 || req.purpose.contains('\n') || req.caller.chars().count() > 40;
+    let app = req.caller.chars().take(40).collect::<String>();
+    let purpose = req.purpose.as_str();
+    let (first, rest) = purpose.split_once('\n').unwrap_or((purpose, ""));
+    // 面板会同时展示标题和正文。只在换行处分段，不能把命令截成两段或重复展示。
+    let (title, text) = if app != req.caller {
+        (app.as_str(), format!("{}\n{}", req.caller, purpose))
+    } else if first.trim().is_empty() || first.chars().count() > 120 || first.trim() == app.trim() || rest.trim() != rest {
+        (app.as_str(), purpose.to_owned())
+    } else {
+        (first, rest.to_owned())
+    };
     json!({
         "id": req.request_id,
-        "app": req.caller.chars().take(40).collect::<String>(),
-        "title": req.purpose.chars().take(120).collect::<String>(),
-        "text": if long { format!("{}\n{}", req.caller, req.purpose) } else { String::new() },
+        "app": app,
+        "title": title,
+        "text": text,
         "wait_ms": req.wait_ms,
     })
 }
@@ -182,6 +192,31 @@ mod tests {
         assert!(!line.contains("read inbox"));
         assert!(!line.to_ascii_lowercase().contains("bearer"));
         assert!(!line.contains("Authorization"));
+    }
+
+    #[test]
+    fn multiline_approval_shows_the_command_only_once() {
+        let req = parse(&json!({
+            "id": "pi", "caller": "Prismux · Pi", "purpose": "仅限本次 · 终端命令审批\n运行命令\nprintf hello"
+        })).unwrap();
+        let view = event_for(&req);
+        assert_eq!(view["title"], "仅限本次 · 终端命令审批");
+        assert_eq!(view["text"], "运行命令\nprintf hello");
+        assert_eq!(view["app"], req.caller);
+    }
+
+    #[test]
+    fn long_single_line_keeps_the_entire_command_in_the_body() {
+        let command = "命令".repeat(175);
+        let req = parse(&json!({ "id": "r", "caller": "Prismux · Pi", "purpose": command })).unwrap();
+        let view = event_for(&req);
+        assert_eq!(view["text"], command);
+        assert!(!view["title"].as_str().unwrap().contains("命令"));
+        let caller = "程序".repeat(95);
+        let req = parse(&json!({ "id": "r", "caller": caller, "purpose": command })).unwrap();
+        let view = event_for(&req);
+        assert_eq!(view["text"], format!("{caller}\n{command}"));
+        assert!(crate::app_asks::asked_of(&view).is_ok());
     }
 
     #[test]
