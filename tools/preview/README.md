@@ -2,7 +2,7 @@
 
 ## 真实页面性能对照
 
-在仓库根目录运行 `node tools/preview/benchmark.mjs`。脚本复用模拟器的页面和数据，在独立的无头 Chrome 中测量玻璃模式下灵动岛、满载任务栏处理会话步骤与监控读数更新的开销。可用 `ATOLL_TEST_BROWSER` 指向本机 Chromium。浏览器配置留在 `.work/preview/`，不会连接日常浏览器。
+在仓库根目录运行 `node tools/preview/benchmark.mjs`。脚本复用模拟器的页面和数据，在独立的无头 Chrome 中测量玻璃模式下灵动岛、满载任务栏处理会话步骤与监控读数更新的开销。可用 `ATOLL_TEST_BROWSER` 指向本机 Chromium。浏览器使用 `.work/preview/` 下独立的临时配置，进程退出后仅回收本轮创建的目录，不连接日常浏览器。
 
 每组先预热 10 次，再跑 7 轮，每轮连续派发 50 条变化的消息，每条之后读取布局，输出各指标的中位数。`ms` 包含模拟桥的数据复制、同步脚本和强制布局，`mutations` 和 `childLists` 是 DOM 变更记录数与其中的子节点变更数，`layouts` 和 `styles` 来自 Chrome 的布局和样式重算计数。对照时使用同一台机器、浏览器版本和脚本，避免与编译等负载并行。该测量不包含原生窗口、桌面合成、屏幕刷新和网络耗时。
 
