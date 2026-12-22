@@ -883,3 +883,44 @@ test('收起首帧就有完整胶囊背板，带壁纸和不带壁纸都不会�
     }
   })
 })
+
+test('开合中途折返沿用当前窗口，持续会话刷新也能按时释放多余高度', options, async () => {
+  await withPreview(async page => {
+    const { evaluate } = page
+    await compactGlass(page)
+    await evaluate(`(() => {
+      window.heights = []
+      const panel = window.pet.panel
+      window.pet.panel = size => {
+        heights.push(size?.height ?? 0)
+        return panel(size)
+      }
+      window.leavePill = () => pill.dispatchEvent(new MouseEvent('mouseleave'))
+      Preview.hover('#island')
+    })()`)
+    await eventually(() => evaluate("pill.dataset.view === 'expanded' && resting()"))
+    await evaluate(`(() => {
+      pill.addEventListener('transitionrun', function reverse(e) {
+        if (e.target !== pill || e.propertyName !== 'height') return
+        pill.removeEventListener('transitionrun', reverse)
+        window.reversed = true
+        Preview.hover('#island')
+      })
+      leavePill()
+    })()`)
+    await eventually(() => evaluate("window.reversed && pill.dataset.view === 'expanded' && resting()"))
+    assert.equal(await evaluate('heights.length'), 1)
+    await evaluate('leavePill()')
+    await eventually(() => evaluate("pill.dataset.view === 'compact'"))
+    const sizes = await evaluate(`(async () => {
+      for (let i = 0; i < 22 && heights.at(-1) !== 0; i++) {
+        glassPage()
+        await new Promise(r => setTimeout(r, 75))
+      }
+      return heights
+    })()`)
+    assert.ok(sizes[0] > 132)
+    assert.deepEqual(sizes.slice(1), [0])
+    assert.ok(await evaluate("resting() && document.body.classList.contains('plated')"))
+  })
+})

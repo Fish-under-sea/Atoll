@@ -351,7 +351,7 @@
   let quiet = false
   let herTimer
   let room = null
-  let roomTimer
+  let roomShrink = null
   // On the taskbar, what stands open up from the strip, as last told:
   // the island (open in any way), and the lists and flyouts over the strip
   // (watchPresses). Opening, her window is raised over any window come over
@@ -1003,19 +1003,28 @@
     if (on && !was && isOn() && home() === 'taskbar') window.pet.raise()
   }
 
-  // Returns { grows, ready } when the window has to grow first.
+  function cancelRoomShrink() {
+    if (roomShrink) clearTimeout(roomShrink.timer)
+    roomShrink = null
+  }
+
+  // 增高先交给宿主。收回时保留一次延迟，以便中途折返复用窗口。
+  // 会话流式刷新反复请求相同高度时，不能不断重启计时器。
   function setRoom(next) {
-    const size = r => r || baseRoom()
-    clearTimeout(roomTimer)
-    if (JSON.stringify(next) === JSON.stringify(room)) return { grows: false, ready: null }
-    const grows = size(next).width > size(room).width || size(next).height > size(room).height
+    const same = (a, b) => a === b || (a && b && a.width === b.width && a.height === b.height)
+    if (roomShrink && same(roomShrink.target, next)) return { grows: false }
+    cancelRoomShrink()
+    if (same(room, next)) return { grows: false }
     const apply = () => {
+      roomShrink = null
       room = next
       return Promise.resolve(window.pet.panel(next))
     }
-    if (grows) return { grows: true, ready: apply() }
-    roomTimer = setTimeout(apply, SPRING_MS)
-    return { grows: false, ready: null }
+    const to = next || baseRoom()
+    const from = room || baseRoom()
+    if (to.width > from.width || to.height > from.height) return { grows: true, ready: apply() }
+    roomShrink = { target: next, timer: setTimeout(apply, SPRING_MS) }
+    return { grows: false }
   }
 
   // 同一次开合的宽、高和圆角可能分帧结束。以真实动画为准，免得慢帧时
@@ -5914,7 +5923,7 @@
       stopSessionClock()
       clearTimeout(herTimer)
       clearTimeout(dropTimer)
-      clearTimeout(roomTimer)
+      cancelRoomShrink()
       body.classList.remove('pulling', 'settling', 'reaching', 'has-her', 'compact-her')
       pull = null
       isReaching = false
