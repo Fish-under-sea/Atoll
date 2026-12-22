@@ -5931,6 +5931,23 @@ body.dock-glass.plated:not(.dock-clear) #island::before {
     inset 0 0 5px calc(var(--rim, 4px) + 1px) var(--i-rim-half);
 }
 
+/* 胶囊只采样一次桌面。沿曲面放两束静态反光，明暗随外壳滑块走，
+   不让展开页的卡片透明度改变收起后的边缘或叠加整圈深色描边。 */
+body.dock-glass.plated #island[data-view='compact'] {
+  --glass-shade: min(0.16, calc(0.32 * var(--dock-glass-surface-op, 0.32)));
+  --glass-sheen: linear-gradient(180deg, rgb(245 251 255 / 22%), rgb(234 246 255 / 4%) 15%,
+    rgb(5 13 28 / var(--glass-shade)) 35%, rgb(7 15 32 / var(--glass-shade)) 76%, rgb(207 231 255 / 10%));
+  --glass-edge: inset 0 1px 0 var(--glass-glint), inset 0 -1px 0 rgb(219 235 255 / 23%), inset 0 0 0 1px var(--glass-line);
+}
+
+body.dock-glass.plated #island[data-view='compact']::before {
+  background:
+    radial-gradient(ellipse 38% 24% at 18% 0%, rgb(243 252 255 / 31%), transparent),
+    radial-gradient(ellipse 32% 19% at 86% 100%, rgb(183 221 255 / 24%), transparent);
+  box-shadow: inset 0 0 4px var(--rim, 3px) rgb(9 20 38 / 16%);
+  transition: none;
+}
+
 body.dock-glass #island-expanded :is(.sub, .progress .item, .other .what, .wrow .wsec, .wrow .wd) {
   color: var(--glass-secondary);
 }
@@ -6092,6 +6109,11 @@ body.dock-glass #island-expanded .d,
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
     text-shadow: none !important;
+  }
+
+  /* 系统要求实色时立即撤掉半透明底，不再经过背景色渐变。 */
+  body.dock-glass #island {
+    transition-property: width, height, border-radius;
   }
 
   body.dock-glass #island::before,

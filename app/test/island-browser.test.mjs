@@ -694,3 +694,35 @@ test('背板等待真实的尺寸动画结束，慢帧时不把半途宽度当�
     assert.ok(Math.abs(result.offset) < 0.1, '背板中心偏移 ' + result.offset)
   })
 })
+
+test('常驻读数和工作会话共用胶囊玻璃，单独调整卡片透明度不会换掉外壳', options, async () => {
+  await withPreview(async page => {
+    const { evaluate, call } = page
+    await compactGlass(page)
+    const [idle, busy, cards] = await evaluate(`(() => {
+      window.material = () => {
+        const s = getComputedStyle(pill)
+        const rim = getComputedStyle(pill, '::before')
+        return { base: s.backgroundColor, sheen: s.backgroundImage, edge: rim.backgroundImage,
+          band: rim.boxShadow, filter: s.backdropFilter, plated: document.body.classList.contains('plated') }
+      }
+      const idle = material()
+      Fake.set({ sessions: [Fixtures.session('working', { step: { key: 'step.thinking' }, since: Date.now() - 149000, stepSince: Date.now() - 4000, todo: null })] })
+      glassPage()
+      const busy = material()
+      const config = structuredClone(Fake.payload().config)
+      config.dockLook.glass.cardOp = 65
+      Fake.set({ config })
+      glassPage()
+      return [idle, busy, material()]
+    })()`)
+    assert.deepEqual(busy, idle)
+    assert.deepEqual(cards, idle)
+    assert.equal(idle.plated, true)
+    assert.equal(idle.filter, 'none')
+    assert.notEqual(idle.edge, 'none')
+    await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
+    await eventually(() => evaluate("!material().plated && getComputedStyle(pill, '::before').display === 'none'"))
+    assert.doesNotMatch(await evaluate('material().base'), /rgba\(|\//)
+  })
+})
