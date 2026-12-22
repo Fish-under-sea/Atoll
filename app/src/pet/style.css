@@ -5933,6 +5933,16 @@ body.dock-glass.isl-firm #island {
   --glass-opacity: max(0.9, var(--dock-glass-surface-op, 0.32));
 }
 
+/* 原生背板在开合时已经覆盖两种尺寸的交集，只需略微加深其余部分。
+   开合结束后单独恢复滑块底色，避免与尺寸变化一起反复重绘阴影。 */
+body.home-island:not(.at-top).dock-glass.isl-firm.plated #island:is([data-view='compact'], [data-view='expanded']) {
+  --glass-opacity: max(0.74, var(--dock-glass-surface-op, 0.32));
+}
+
+body.home-island:not(.at-top).dock-glass:not(.isl-firm) #island:is([data-view='compact'], [data-view='expanded']) {
+  transition: width var(--island-motion), height var(--island-motion), border-radius var(--island-round), background-color 0.1s ease-out;
+}
+
 /* 原生亚克力没有网页滤镜的亮度校正。在浅色窗口上压低透光，顶边留下细高光。 */
 body.dock-glass.plated:not(.dock-clear) #island {
   --glass-shade: min(0.23, calc(0.72 * var(--dock-glass-surface-op, 0.32)));
@@ -6154,7 +6164,7 @@ body.dock-glass #island-expanded .d,
 
   /* 系统要求实色时立即撤掉半透明底，不再经过背景色渐变。 */
   body.dock-glass #island {
-    transition-property: width, height, border-radius;
+    transition-property: width, height, border-radius !important;
   }
 
   body.dock-glass #island::before,

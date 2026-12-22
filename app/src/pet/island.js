@@ -1136,7 +1136,10 @@
   // After the island is laid out; resized: from its box and corners then
   // (from, fromRadius) to its new size.
   function placePlate(resized, from, fromRadius) {
-    if (!plateWanted()) return hidePlate(PLATE_OUT_MS)
+    if (!plateWanted()) {
+      const covered = desktopIsland() && view === 'expanded' && body.classList.contains('dock-has-paper')
+      return hidePlate(covered ? 0 : PLATE_OUT_MS)
+    }
     if (stillMotion()) {
       plateWait?.()
       plateMove?.()
@@ -1144,6 +1147,7 @@
       body.classList.toggle('isl-firm', false)
       return showPlate(0)
     }
+    if (resized && from) return movePlate(from, fromRadius)
     if (!plateSent) {
       if (resized || !plateWait) {
         plateWait?.()
@@ -1161,7 +1165,6 @@
       }
       return
     }
-    if (resized && from) return movePlate(from, fromRadius)
     if (!plateMove) showPlate(0)
   }
 
@@ -1190,8 +1193,13 @@
     const y = Math.max(from.top, to.y)
     const box = { x, y, width: Math.min(from.right, to.x + to.width) - x, height: Math.min(from.bottom, to.y + to.height) - y }
     const inset = plateInset(Math.max(fromRadius || 0, parseFloat(island.style.borderRadius) || 0))
-    const edge = moved => inset + PLATE_SLACK + SPRING_OVER * Math.abs(moved)
+    // 桌面开合沿同一个锚点单调变化，交集就是全程安全的背板范围。
+    // 保留任务栏、审批和圆角变化时为回弹预留的余量。
+    const steady = desktopIsland() && (view === 'compact' || view === 'expanded') && fromRadius === COMPACT_H / 2
+    const edge = moved => steady ? inset : inset + PLATE_SLACK + SPRING_OVER * Math.abs(moved)
     const sides = [edge(to.x - from.left), edge(to.y - from.top), edge(to.x + to.width - from.right), edge(to.y + to.height - from.bottom)]
+    plateWait?.()
+    plateWait = null
     firmGround()
     sendPlate(box, sides, inset, 0)
     plateMove?.()
@@ -1205,12 +1213,16 @@
   // The ground as solid as DEEP_OP while the plate is not yet where the
   // island is (isl-firm), and back over ms.
   function firmGround() {
-    for (const a of island.getAnimations()) if (a.id === 'firm') a.cancel()
+    if (!body.classList.contains('dock-glass')) {
+      for (const a of island.getAnimations()) if (a.id === 'firm') a.cancel()
+    }
     body.classList.add('isl-firm')
   }
 
   function softenGround(ms) {
     if (!body.classList.contains('isl-firm')) return
+    // 玻璃底色由主题的 CSS 过渡负责，避免读取计算样式和创建无效的覆盖动画。
+    if (body.classList.contains('dock-glass')) return body.classList.remove('isl-firm')
     const firm = getComputedStyle(island).backgroundColor
     body.classList.remove('isl-firm')
     if (!stillMotion()) island.animate([{ offset: 0, backgroundColor: firm }], { id: 'firm', duration: ms, easing: 'ease' })
@@ -5045,7 +5057,9 @@
       island.classList.remove('ask-sizing')
       const resized = island.style.width !== `${want.width}px` || island.style.height !== `${want.height}px`
       // Where it is, for the plate under it to stay covered as it changes.
-      const from = resized && plateSent ? island.getBoundingClientRect() : null
+      // 展开壁纸会撤掉背板。收起首帧先恢复胶囊下面的玻璃，无需等动画结束再淡入。
+      const closing = was === 'expanded' && view === 'compact' && desktopIsland() && body.classList.contains('dock-glass')
+      const from = resized && (plateSent || (closing && plateWanted())) && !stillMotion() ? island.getBoundingClientRect() : null
       const fromRadius = from ? parseFloat(getComputedStyle(island).borderTopLeftRadius) : 0
       setSize(want)
       // 任务栏有时要先等背板淡出，到真正开始收起时才等尺寸过渡。

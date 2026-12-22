@@ -619,7 +619,9 @@ async function compactGlass({ evaluate, resize }) {
     window.pill = document.getElementById('island')
     window.box = () => pill.getBoundingClientRect().toJSON()
     window.glassPage = () => Fake.emit('pet:update', { ...Fake.payload(), dockPaperUrl: Fake.ASSETS + 'wall.jpg' })
-    window.resting = () => !document.body.classList.contains('isl-firm') && !pill.getAnimations().some(a => a.playState === 'running')
+    // 请求原生窗口增高时 data-view 先切换，尺寸过渡在下一帧才开始。
+    window.resting = () => (pill.dataset.view === 'compact' ? box().height === 36 : box().height > 36) &&
+      !document.body.classList.contains('isl-firm') && !pill.getAnimations().some(a => a.playState === 'running')
     glassPage()
     return document.fonts.ready.then(() => true)
   })()`)
@@ -848,5 +850,36 @@ test('穿透转发和真实鼠标重复移入只等一次，短暂掠过不重�
     assert.ok(result.during[0] > 0 && result.during[0] <= 100)
     assert.equal(result.after, 0)
     assert.equal(result.view, 'compact')
+  })
+})
+
+test('收起首帧就有完整胶囊背板，带壁纸和不带壁纸都不会露出边角', options, async () => {
+  await withPreview(async page => {
+    const { evaluate } = page
+    await compactGlass(page)
+    await evaluate(`(() => {
+      window.transitions = []
+      pill.addEventListener('transitionrun', e => {
+        if (e.target !== pill || e.propertyName !== 'height' || pill.dataset.view !== 'compact') return
+        const plate = Fake.called('island_plate').at(-1)?.args
+        transitions.push({ rect: plate?.rect, fade: plate?.fade, filter: getComputedStyle(pill).backdropFilter })
+      })
+    })()`)
+    for (const paper of [true, false]) {
+      if (!paper) await evaluate("Fake.emit('pet:update', { ...Fake.payload(), dockPaperUrl: '' })")
+      const original = await evaluate("Fake.called('island_plate').at(-1).args.rect")
+      await evaluate("Preview.hover('#island')")
+      await eventually(() => evaluate("pill.dataset.view === 'expanded' && resting()"))
+      assert.equal(await evaluate("document.body.classList.contains('plated')"), !paper)
+      await evaluate("pill.dispatchEvent(new MouseEvent('mouseleave'))")
+      await eventually(() => evaluate("pill.dataset.view === 'compact' && resting()"))
+      const first = await evaluate('transitions.shift()')
+      assert.ok(first?.rect, '收起开始时没有背板')
+      for (const key of ['width', 'height', 'x', 'y']) assert.ok(Math.abs(first.rect[key] - original[key]) < 0.1, key)
+      assert.equal(first.fade, 0)
+      assert.equal(first.filter, 'none')
+      const final = await evaluate("Fake.called('island_plate').at(-1).args.rect")
+      assert.deepEqual(final, original)
+    }
   })
 })
