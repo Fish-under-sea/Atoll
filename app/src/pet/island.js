@@ -92,11 +92,12 @@
   // the pointer has to rest on it before it opens (so passing by does not).
   const NUDGE_MS = 3600
   const NUDGE_READ_MS = 6500
-  const HOVER_OPEN_MS = 140
-  const HOVER_CLOSE_MS = 260
+  const HOVER = { open: 140, close: 260 }
+  const DESKTOP_HOVER = { open: 75, close: 145 }
   // Matches the springs in style.css: the window waits this long to shrink.
   const SPRING_MS = 560
   const MIN_W = 112
+  const COMPACT_H = 36
   // The compact island's width, as set (narrow, normal, wide): the same
   // whatever it holds, so it keeps its size while the words change and the
   // widgets take turns. Just her (MIN_W) when there is nothing to say.
@@ -297,7 +298,7 @@
   let spriteUrl = null
   let second = null
   let isHover = false
-  let hoverTimer
+  let pendingHover = null
   // Something just happened: { until, clip, text }. The island opens for a
   // moment, she plays clip, and text (a hello) replaces the mood's line.
   let nudge = null
@@ -350,7 +351,7 @@
   let quiet = false
   let herTimer
   let room = null
-  let roomTimer
+  let roomShrink = null
   // On the taskbar, what stands open up from the strip, as last told:
   // the island (open in any way), and the lists and flyouts over the strip
   // (watchPresses). Opening, her window is raised over any window come over
@@ -757,8 +758,16 @@
     }
   }
 
+  // 右端的固定读数可能比整个展开区更宽。展开后若移走指针下的区域，
+  // 浏览器会在指针静止时反复派发离开和进入事件。只让顶栏主岛保留原宽。
+  const desktopIsland = () => home() === 'island' && !screenTop
+  const openFloor = () => desktopIsland() ? compactWidth : 0
+
   // 小工具提醒独占展开区，未连接提示保留其他会话和小工具。
   function fillExpanded() {
+    const floor = openFloor()
+    const min = floor > (isHome() ? 320 : 300) ? floor + 'px' : ''
+    if (expanded.style.minWidth !== min) expanded.style.minWidth = min
     const detailed = isDetailed()
     const notice = isNudging() && nudge.widget
     const hint = isHinting() && !isNudging()
@@ -830,6 +839,17 @@
   // nobody is about (quiet), as the strip's carousels: each turn redraws
   // the closed island and its slide, which kept the renderer and the GPU
   // at about 80 wakes a second between them, against 18 held still.
+  // 读数或轮播变化时，复用胶囊现有节点。只有常驻项改变总宽度才需要
+  // 重新测量外壳、更新命中区和定位原生背板。
+  function refreshReadings() {
+    if (desktopIsland() && view === 'compact' && !pull && !isAbsorbing && !isReaching) {
+      const before = compactWidth
+      fillCompact()
+      if (compactWidth === before) return spin()
+    }
+    update()
+  }
+
   function spin() {
     const sec = Number(config.widgetSpin ?? 8)
     if (!(isQuiet() && !quiet && !document.hidden && widgets.length > 1 && sec > 0 && view === 'compact')) {
@@ -841,7 +861,7 @@
       spinTimer = setTimeout(() => {
         spinTimer = null
         widgetAt = (widgetAt + 1) % widgets.length
-        update()
+        refreshReadings()
       }, sec * 1000)
     }
   }
@@ -983,38 +1003,51 @@
     if (on && !was && isOn() && home() === 'taskbar') window.pet.raise()
   }
 
-  // Returns { grows, ready } when the window has to grow first.
+  function cancelRoomShrink() {
+    if (roomShrink) clearTimeout(roomShrink.timer)
+    roomShrink = null
+  }
+
+  // 增高先交给宿主。收回时保留一次延迟，以便中途折返复用窗口。
+  // 会话流式刷新反复请求相同高度时，不能不断重启计时器。
   function setRoom(next) {
-    const size = r => r || baseRoom()
-    clearTimeout(roomTimer)
-    if (JSON.stringify(next) === JSON.stringify(room)) return { grows: false, ready: null }
-    const grows = size(next).width > size(room).width || size(next).height > size(room).height
+    const same = (a, b) => a === b || (a && b && a.width === b.width && a.height === b.height)
+    if (roomShrink && same(roomShrink.target, next)) return { grows: false }
+    cancelRoomShrink()
+    if (same(room, next)) return { grows: false }
     const apply = () => {
+      roomShrink = null
       room = next
       return Promise.resolve(window.pet.panel(next))
     }
-    if (grows) return { grows: true, ready: apply() }
-    roomTimer = setTimeout(apply, SPRING_MS)
-    return { grows: false, ready: null }
+    const to = next || baseRoom()
+    const from = room || baseRoom()
+    if (to.width > from.width || to.height > from.height) return { grows: true, ready: apply() }
+    roomShrink = { target: next, timer: setTimeout(apply, SPRING_MS) }
+    return { grows: false }
   }
 
-  // fn once the island's size spring is over: its width's or height's
-  // transitionend, or a little after the spring's length should none come
-  // (the size unchanged, a spring cut short). Returns what calls it off.
-  function afterSpring(fn, late = 0) {
-    let timer
-    const stop = () => {
-      clearTimeout(timer)
-      island.removeEventListener('transitionend', done)
+  // 同一次开合的宽、高和圆角可能分帧结束。以真实动画为准，免得慢帧时
+  // 把途中的矩形留给 DWM。收回到屏幕边缘的位移则发生在上一层。
+  function afterSpring(fn) {
+    let stopped = false
+    const settle = () => {
+      if (stopped) return
+      const pending = island.getAnimations().filter(a =>
+        !a.effect?.pseudoElement && /^(width|height|border-.*-radius)$/.test(a.transitionProperty))
+      if (home() === 'island') {
+        for (const a of island.parentElement.getAnimations()) if (a.transitionProperty === 'transform') pending.push(a)
+      }
+      const moving = pending.filter(a => a.pending || a.playState === 'running')
+      if (!moving.length) return fn()
+      // 反向开合会取消原过渡。若等待未被撤销，再核对是否有接替的动画。
+      Promise.allSettled(moving.map(a => a.finished)).then(settle)
     }
-    const done = e => {
-      if (e && (e.target !== island || (e.propertyName !== 'width' && e.propertyName !== 'height'))) return
-      stop()
-      fn()
+    const frame = requestAnimationFrame(settle)
+    return () => {
+      stopped = true
+      cancelAnimationFrame(frame)
     }
-    island.addEventListener('transitionend', done)
-    timer = setTimeout(done, SPRING_MS + 50 + late)
-    return stop
   }
 
   // Collapsing on the taskbar, the open island's ground, edge and shadow
@@ -1026,11 +1059,11 @@
   let groundWait = null
   const stillMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  function holdGround(was, late) {
+  function holdGround(was) {
     if (home() === 'taskbar' && view === 'compact' && was && was !== 'compact') {
       groundWait?.()
       island.classList.add('shrinking')
-      groundWait = afterSpring(fadeGround, late)
+      groundWait = null
       return
     }
     if (view === 'compact' && home() === 'taskbar') return
@@ -1112,7 +1145,10 @@
   // After the island is laid out; resized: from its box and corners then
   // (from, fromRadius) to its new size.
   function placePlate(resized, from, fromRadius) {
-    if (!plateWanted()) return hidePlate(PLATE_OUT_MS)
+    if (!plateWanted()) {
+      const covered = desktopIsland() && view === 'expanded' && body.classList.contains('dock-has-paper')
+      return hidePlate(covered ? 0 : PLATE_OUT_MS)
+    }
     if (stillMotion()) {
       plateWait?.()
       plateMove?.()
@@ -1120,6 +1156,7 @@
       body.classList.toggle('isl-firm', false)
       return showPlate(0)
     }
+    if (resized && from) return movePlate(from, fromRadius)
     if (!plateSent) {
       if (resized || !plateWait) {
         plateWait?.()
@@ -1137,7 +1174,6 @@
       }
       return
     }
-    if (resized && from) return movePlate(from, fromRadius)
     if (!plateMove) showPlate(0)
   }
 
@@ -1166,8 +1202,13 @@
     const y = Math.max(from.top, to.y)
     const box = { x, y, width: Math.min(from.right, to.x + to.width) - x, height: Math.min(from.bottom, to.y + to.height) - y }
     const inset = plateInset(Math.max(fromRadius || 0, parseFloat(island.style.borderRadius) || 0))
-    const edge = moved => inset + PLATE_SLACK + SPRING_OVER * Math.abs(moved)
+    // 桌面开合沿同一个锚点单调变化，交集就是全程安全的背板范围。
+    // 保留任务栏、审批和圆角变化时为回弹预留的余量。
+    const steady = desktopIsland() && (view === 'compact' || view === 'expanded') && fromRadius === COMPACT_H / 2
+    const edge = moved => steady ? inset : inset + PLATE_SLACK + SPRING_OVER * Math.abs(moved)
     const sides = [edge(to.x - from.left), edge(to.y - from.top), edge(to.x + to.width - from.right), edge(to.y + to.height - from.bottom)]
+    plateWait?.()
+    plateWait = null
     firmGround()
     sendPlate(box, sides, inset, 0)
     plateMove?.()
@@ -1181,12 +1222,16 @@
   // The ground as solid as DEEP_OP while the plate is not yet where the
   // island is (isl-firm), and back over ms.
   function firmGround() {
-    for (const a of island.getAnimations()) if (a.id === 'firm') a.cancel()
+    if (!body.classList.contains('dock-glass')) {
+      for (const a of island.getAnimations()) if (a.id === 'firm') a.cancel()
+    }
     body.classList.add('isl-firm')
   }
 
   function softenGround(ms) {
     if (!body.classList.contains('isl-firm')) return
+    // 玻璃底色由主题的 CSS 过渡负责，避免读取计算样式和创建无效的覆盖动画。
+    if (body.classList.contains('dock-glass')) return body.classList.remove('isl-firm')
     const firm = getComputedStyle(island).backgroundColor
     body.classList.remove('isl-firm')
     if (!stillMotion()) island.animate([{ offset: 0, backgroundColor: firm }], { id: 'firm', duration: ms, easing: 'ease' })
@@ -1387,7 +1432,7 @@
         : screenTop
           ? // Hung from a Mac's screen top: square where it meets the edge.
             `0 0 ${view === 'compact' ? 12 : 30}px ${view === 'compact' ? 12 : 30}px`
-          : `${height > 60 ? 30 : height / 2}px`
+          : `${view === 'expanded' ? COMPACT_H / 2 : height > 60 ? 30 : height / 2}px`
   }
 
   // --- Deciding ---------------------------------------------------------------
@@ -1405,12 +1450,14 @@
       // As tall as what it says, never shorter than her.
       // 2.3.4（#88 H10）：插件浮窗登记了占位时，展开高度再让出 reserveExtra（GAP+barHeight+8），
       // 避免浮窗长条压住主岛内容。没有占位时 reserveExtra 恒为 0，高度与 2.2.3 逐像素一致。
-      return withHer
-        ? { width: Math.min(OPEN_MAX_W, Math.max(320, expanded.offsetWidth)), height: expandedReserveHeight(Math.max(OPEN_H, expanded.offsetHeight), reserveExtra) }
-        : { width: Math.min(OPEN_BARE_MAX_W, Math.max(300, expanded.offsetWidth)), height: expandedReserveHeight(Math.max(84, expanded.offsetHeight), reserveExtra) }
+      const min = withHer ? 320 : 300
+      const max = withHer ? OPEN_MAX_W : OPEN_BARE_MAX_W
+      const width = Math.max(openFloor(), Math.min(max, Math.max(min, expanded.offsetWidth)))
+      const height = expandedReserveHeight(Math.max(withHer ? OPEN_H : 84, expanded.offsetHeight), reserveExtra)
+      return { width, height }
     }
     if (isSide()) return sideCapsule(isHinting() || !!time())
-    return { width: compactWidth, height: home() === 'taskbar' ? taskCompactH() : screenTop ? screenTop.height : 36 }
+    return { width: compactWidth, height: home() === 'taskbar' ? taskCompactH() : screenTop ? screenTop.height : COMPACT_H }
   }
 
   // --- The taskbar's right part ---------------------------------------------------
@@ -4802,7 +4849,7 @@
     for (const [part, node] of Object.entries(PART_NODES)) node.dataset.label = t(lang, `taskbar.part.${part}`)
     // Closed, should it have been open under the pointer (its menu came
     // from it): it lets the pointer through now, and would hear no leaving.
-    clearTimeout(hoverTimer)
+    cancelHover()
     isHover = false
     body.classList.add('tb-editing')
     drawEditBar()
@@ -4979,7 +5026,7 @@
     }
     // Closing on the taskbar, the blur under it goes first, then it shrinks.
     const late = plateSent && home() === 'taskbar' && view === 'compact' && was !== 'compact' && !stillMotion() ? PLATE_OUT_MS : 0
-    holdGround(was, late)
+    holdGround(was)
     // The deeper ground at once as it opens; changing, over a moment.
     setDeep(was === view || view === 'compact')
     setInk()
@@ -5001,6 +5048,10 @@
     fillBar()
 
     const want = sizeOf(view)
+    if (view === 'expanded' && home() === 'island' && body.classList.contains('dock-has-paper')) {
+      island.style.setProperty('--paper-width', want.width + 'px')
+      island.style.setProperty('--paper-height', want.height + 'px')
+    }
     if (view === 'settings' && isSide()) placeSideSettings(want.height)
     // Reaching for her keeps the room to reach in; the picker and the
     // capsule's panel in the island's home want theirs (picker.js).
@@ -5015,9 +5066,13 @@
       island.classList.remove('ask-sizing')
       const resized = island.style.width !== `${want.width}px` || island.style.height !== `${want.height}px`
       // Where it is, for the plate under it to stay covered as it changes.
-      const from = resized && plateSent ? island.getBoundingClientRect() : null
+      // 展开壁纸会撤掉背板。收起首帧先恢复胶囊下面的玻璃，无需等动画结束再淡入。
+      const closing = was === 'expanded' && view === 'compact' && desktopIsland() && body.classList.contains('dock-glass')
+      const from = resized && (plateSent || (closing && plateWanted())) && !stillMotion() ? island.getBoundingClientRect() : null
       const fromRadius = from ? parseFloat(getComputedStyle(island).borderTopLeftRadius) : 0
       setSize(want)
+      // 任务栏有时要先等背板淡出，到真正开始收起时才等尺寸过渡。
+      if (island.classList.contains('shrinking') && !groundWait) groundWait = afterSpring(fadeGround)
       const snap = isHome() && !herShown
       if (snap) her.classList.add('snap')
       placeHer(want)
@@ -5194,7 +5249,7 @@
   // until it has left the island (mouseleave) and come back.
   function dismiss() {
     endNudge()
-    clearTimeout(hoverTimer)
+    cancelHover()
     isHover = false
     dismissed = true
     update()
@@ -5864,10 +5919,11 @@
     if (!isOn() && panel.parentElement !== stage) stage.prepend(panel)
     if (!isOn()) {
       hidePlate(0)
+      cancelHover()
       stopSessionClock()
       clearTimeout(herTimer)
       clearTimeout(dropTimer)
-      clearTimeout(roomTimer)
+      cancelRoomShrink()
       body.classList.remove('pulling', 'settling', 'reaching', 'has-her', 'compact-her')
       pull = null
       isReaching = false
@@ -5950,7 +6006,7 @@
       drawMonitor()
       drawEntries()
       spin()
-    } else update()
+    } else refreshReadings()
   })
 
   // Nobody at the keyboard or mouse for a while, or someone again: she
@@ -6004,11 +6060,28 @@
 
   // --- The pointer ----------------------------------------------------------------
 
+  function cancelHover() {
+    if (pendingHover) clearTimeout(pendingHover.timer)
+    pendingHover = null
+  }
+
+  function scheduleHover(action, apply) {
+    // 穿透转发后 WebView2 可能再次派发同向事件，沿用第一次的时间。
+    if (pendingHover?.action === action) return
+    cancelHover()
+    const delay = desktopIsland() && (view === 'compact' || view === 'expanded') ? DESKTOP_HOVER : HOVER
+    const timer = setTimeout(() => {
+      pendingHover = null
+      apply()
+    }, delay[action])
+    pendingHover = { action, timer }
+  }
+
   // Her leave (or a layer of hers outside her tree saying so): what happens a
   // beat after the pointer is off her.
   function hoverLeft() {
-    clearTimeout(hoverTimer)
-    hoverTimer = setTimeout(() => {
+    if (desktopIsland() && !isHover && view === 'compact' && !peek) return cancelHover()
+    scheduleHover('close', () => {
       // Open by itself, rested on and left: it has been seen (as Rust
       // counts it once the pointer leaves, island.rs hover), so it closes
       // now, not when its time is up. Only passed across, the hover never
@@ -6022,7 +6095,7 @@
       if (screenTop?.notch && isSetting() && !typing) window.Settings?.close('left')
       if (peek) setPeek(false)
       else update()
-    }, HOVER_CLOSE_MS)
+    })
   }
 
   // Her enter (or a layer of hers outside her tree saying so): open by itself
@@ -6031,12 +6104,12 @@
   function hoverEnter() {
     // Open by itself until seen: seen now.
     seenNudge()
-    clearTimeout(hoverTimer)
-    hoverTimer = setTimeout(() => {
+    if (isHover && view === 'expanded') return cancelHover()
+    scheduleHover('open', () => {
       if (dismissed) return
       isHover = true
       update()
-    }, HOVER_OPEN_MS)
+    })
   }
 
   for (const target of [island]) {

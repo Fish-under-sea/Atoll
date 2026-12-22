@@ -213,7 +213,9 @@ mod imp {
     // The accent set on a window, for Windows' mode: whether it took.
     fn accent(hwnd: Hwnd, dark: bool) -> bool {
         let Some(f) = set_composition() else { return false };
-        let policy = AccentPolicy { state: ACCENT_ENABLE_ACRYLICBLURBEHIND, flags: 2, gradient: if dark { TINT_DARK } else { TINT_LIGHT }, animation: 0 };
+        // 保留 DWM 对真实桌面的取样。Windows 11 上额外的 0x02 标志会让
+        // 这块分层窗口近乎只显示底色，页面再调透明度也透不出后面的窗口。
+        let policy = AccentPolicy { state: ACCENT_ENABLE_ACRYLICBLURBEHIND, flags: 0, gradient: if dark { TINT_DARK } else { TINT_LIGHT }, animation: 0 };
         let data = CompositionData { attribute: WCA_ACCENT_POLICY, data: &policy as *const AccentPolicy as *const c_void, size: std::mem::size_of::<AccentPolicy>() };
         // SAFETY: a window of ours and structs alive for the call.
         unsafe { f(hwnd, &data) != 0 }

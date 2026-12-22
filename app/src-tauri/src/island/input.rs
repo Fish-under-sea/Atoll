@@ -79,6 +79,38 @@ impl Drag {
 }
 
 impl Island {
+    pub(super) fn pointer_wait(
+        &self,
+        cursor: (i32, i32),
+        pill: Option<Rect>,
+        seen: &crate::pointer::Look,
+        held: bool,
+    ) -> u64 {
+        if self.drop_zone.is_some() {
+            return 40;
+        }
+        if held {
+            return 50;
+        }
+        // 系统会把鼠标事件穿透给底下的窗口，靠这里发现首次移入。
+        // 只在指针移动且有真实胶囊时加速，静止、拖放和任务栏仍走原节奏。
+        let normal = if self.ct.over {
+            50
+        } else if seen.forward || self.editing || !self.solid.is_empty() {
+            30
+        } else if seen.near {
+            80
+        } else {
+            200
+        };
+        let Some((x, y, w, h)) = pill.filter(|_| seen.moved) else {
+            return normal;
+        };
+        let approaching =
+            crate::pointer::within(cursor, (x, y), (w, h), (160.0 * self.sf()) as i32);
+        normal.min(if approaching || self.ct.over { 16 } else { 64 })
+    }
+
     pub(super) fn drag_zone(
         &mut self,
         cursor: (i32, i32),
@@ -167,6 +199,36 @@ impl DockEvents {
 mod tests {
     use super::*;
     use crate::pointer::ClickThrough;
+
+    #[test]
+    fn moving_towards_pill_is_fast_without_speeding_up_idle_or_drag() {
+        let mut isl = Island {
+            sf: 1.5,
+            ..Island::default()
+        };
+        let pill = Some((-1790, 12, 630, 54));
+        let mut seen = crate::pointer::Look {
+            ignore: None,
+            pointer: None,
+            near: false,
+            moved: true,
+            forward: false,
+        };
+        let approaching = (-1400, 260);
+        let far = (-1400, 900);
+        assert!(isl.pointer_wait(approaching, pill, &seen, false) <= 16);
+        assert!(isl.pointer_wait(far, pill, &seen, false) <= 64);
+        assert_eq!(isl.pointer_wait(approaching, None, &seen, false), 200);
+        assert_eq!(isl.pointer_wait(approaching, pill, &seen, true), 50);
+        seen.moved = false;
+        assert_eq!(isl.pointer_wait(approaching, pill, &seen, false), 200);
+        seen.forward = true;
+        assert_eq!(isl.pointer_wait(approaching, pill, &seen, false), 30);
+        seen.moved = true;
+        assert!(isl.pointer_wait(approaching, pill, &seen, false) <= 16);
+        isl.drop_zone = pill;
+        assert_eq!(isl.pointer_wait(approaching, pill, &seen, false), 40);
+    }
 
     #[test]
     fn no_drag_work_on_release_or_a_captured_press() {

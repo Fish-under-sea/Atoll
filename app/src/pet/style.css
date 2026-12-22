@@ -418,11 +418,11 @@ body {
   overflow: hidden;
   cursor: grab;
   transition:
-    left 0.56s cubic-bezier(0.3, 1.45, 0.5, 1),
-    top 0.56s cubic-bezier(0.3, 1.45, 0.5, 1),
-    width 0.56s cubic-bezier(0.3, 1.45, 0.5, 1),
-    height 0.56s cubic-bezier(0.3, 1.45, 0.5, 1),
-    border-radius 0.4s ease,
+    left var(--island-motion),
+    top var(--island-motion),
+    width var(--island-motion),
+    height var(--island-motion),
+    border-radius var(--island-round),
     opacity 0.12s ease;
 }
 
@@ -471,7 +471,7 @@ body {
 }
 
 #island-her .sheet {
-  transition: transform 0.56s cubic-bezier(0.3, 1.45, 0.5, 1);
+  transition: transform var(--island-motion);
 }
 
 /* Back in her home: put in her place at once (island.js herShown). */
@@ -560,6 +560,8 @@ body {
 /* Always black, light theme or dark: colour is only in the faces and clocks.
    The spring: a curve that overshoots, then settles. */
 #island {
+  --island-motion: 0.56s cubic-bezier(0.3, 1.45, 0.5, 1);
+  --island-round: 0.4s ease;
   position: relative;
   flex: none;
   width: 112px;
@@ -571,9 +573,9 @@ body {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07);
   cursor: pointer;
   transition:
-    width 0.56s cubic-bezier(0.3, 1.45, 0.5, 1),
-    height 0.56s cubic-bezier(0.3, 1.45, 0.5, 1),
-    border-radius 0.4s ease,
+    width var(--island-motion),
+    height var(--island-motion),
+    border-radius var(--island-round),
     background-color 0.36s ease,
     box-shadow 0.36s ease;
 }
@@ -675,6 +677,22 @@ body {
   opacity: 1;
   transform: none;
   transition-delay: 0.12s;
+}
+
+/* 桌面胶囊和头像同步到位，避免回弹穿过鼠标。任务栏与刘海保留原动效。 */
+.home-island:not(.at-top) #island:is([data-view='compact'], [data-view='expanded']) {
+  --island-motion: 0.22s cubic-bezier(0.22, 0.8, 0.32, 1);
+  --island-round: var(--island-motion);
+  transition-property: width, height, border-radius;
+}
+
+.home-island:not(.at-top) #island[data-view='compact'] #island-her::after {
+  transition: opacity 0.08s ease 0.14s;
+}
+
+.home-island:not(.at-top) #island[data-view='compact'] #island-compact,
+.home-island:not(.at-top) #island[data-view='expanded'] #island-expanded {
+  transition-delay: 0.05s;
 }
 
 /* The open island's rows take the pointer: a session there goes to its
@@ -3063,8 +3081,15 @@ body:not(.tb-light) #bar-rest .ticon[data-mono='dark'] img {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  #island,
+  #island::before,
+  #island #island-her,
+  #island #island-her::after,
+  #island #island-her .sheet,
+  #island #island-compact,
+  #island #island-expanded,
   .home-island #island-row {
-    transition: none;
+    transition: none !important;
   }
 
   .wswipe {
@@ -5897,6 +5922,7 @@ body.dock-glass #island[data-view='compact'] {
 
 /* Windows 背板和壁纸都有自己的采样层，外壳无需再次模糊。 */
 body.dock-glass.plated #island,
+body.dock-glass.isl-firm #island,
 body.dock-glass.dock-has-paper #island:is([data-view='settings'], [data-view='expanded']),
 body.dock-glass #island #panel {
   -webkit-backdrop-filter: none !important;
@@ -5905,6 +5931,16 @@ body.dock-glass #island #panel {
 
 body.dock-glass.isl-firm #island {
   --glass-opacity: max(0.9, var(--dock-glass-surface-op, 0.32));
+}
+
+/* 原生背板在开合时已经覆盖两种尺寸的交集，只需略微加深其余部分。
+   开合结束后单独恢复滑块底色，避免与尺寸变化一起反复重绘阴影。 */
+body.home-island:not(.at-top).dock-glass.isl-firm.plated #island:is([data-view='compact'], [data-view='expanded']) {
+  --glass-opacity: max(0.74, var(--dock-glass-surface-op, 0.32));
+}
+
+body.home-island:not(.at-top).dock-glass:not(.isl-firm) #island:is([data-view='compact'], [data-view='expanded']) {
+  transition: width var(--island-motion), height var(--island-motion), border-radius var(--island-round), background-color 0.1s ease-out;
 }
 
 /* 原生亚克力没有网页滤镜的亮度校正。在浅色窗口上压低透光，顶边留下细高光。 */
@@ -5929,6 +5965,23 @@ body.dock-glass.plated:not(.dock-clear) #island::before {
     inset 0 1px 0 var(--glass-glint),
     inset 0 0 2px calc(var(--rim, 4px) - 1px) var(--i-rim),
     inset 0 0 5px calc(var(--rim, 4px) + 1px) var(--i-rim-half);
+}
+
+/* 胶囊只采样一次桌面。沿曲面放两束静态反光，明暗随外壳滑块走，
+   不让展开页的卡片透明度改变收起后的边缘或叠加整圈深色描边。 */
+body.dock-glass.plated #island[data-view='compact'] {
+  --glass-shade: min(0.16, calc(0.32 * var(--dock-glass-surface-op, 0.32)));
+  --glass-sheen: linear-gradient(180deg, rgb(245 251 255 / 22%), rgb(234 246 255 / 4%) 15%,
+    rgb(5 13 28 / var(--glass-shade)) 35%, rgb(7 15 32 / var(--glass-shade)) 76%, rgb(207 231 255 / 10%));
+  --glass-edge: inset 0 1px 0 var(--glass-glint), inset 0 -1px 0 rgb(219 235 255 / 23%), inset 0 0 0 1px var(--glass-line);
+}
+
+body.dock-glass.plated #island[data-view='compact']::before {
+  background:
+    radial-gradient(ellipse 38% 24% at 18% 0%, rgb(243 252 255 / 31%), transparent),
+    radial-gradient(ellipse 32% 19% at 86% 100%, rgb(183 221 255 / 24%), transparent);
+  box-shadow: inset 0 0 4px var(--rim, 3px) rgb(9 20 38 / 16%);
+  transition: none;
 }
 
 body.dock-glass #island-expanded :is(.sub, .progress .item, .other .what, .wrow .wsec, .wrow .wd) {
@@ -6003,6 +6056,22 @@ body.dock-glass.dock-has-paper #island[data-view='settings']::after,
 body.dock-glass.dock-has-paper #island[data-view='expanded']::after {
   background: var(--glass-sheen), color-mix(in srgb, var(--glass-ground) calc(100% * var(--dock-wallpaper-dim, 0.58)), transparent);
   box-shadow: var(--glass-edge);
+}
+
+/* 壁纸按最终尺寸缩放一次，开合期间由主岛裁切，避免每帧重算 cover。
+   图片定位、缩放中心和用户的暗度仍由原来的壁纸设置控制。 */
+body.home-island.dock-has-paper #island[data-view='expanded']::before {
+  inset: 0 auto auto 0;
+  width: var(--paper-width, 100%);
+  height: var(--paper-height, 100%);
+  border-radius: 0;
+  transform: translateZ(0) scale(var(--dock-wallpaper-scale, 1));
+  transition: none;
+}
+
+/* 壁纸会遮住外壳内沿。外壳只投影，高光由上方的调暗层绘制一次。 */
+body.home-island.dock-glass.dock-has-paper #island[data-view='expanded'] {
+  box-shadow: var(--glass-lift) !important;
 }
 
 /* 选了背景图时，深色/浅色模式下的卡片也轻度半透明磨砂，让底图温柔透出且文字清晰 */
@@ -6092,6 +6161,11 @@ body.dock-glass #island-expanded .d,
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
     text-shadow: none !important;
+  }
+
+  /* 系统要求实色时立即撤掉半透明底，不再经过背景色渐变。 */
+  body.dock-glass #island {
+    transition-property: width, height, border-radius !important;
   }
 
   body.dock-glass #island::before,

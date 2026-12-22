@@ -1345,7 +1345,7 @@ pub fn poll(sh: &Shared, cursor: (i32, i32)) -> u64 {
             // looked at often wherever the pointer is, so they take the
             // mouse soon after the pointer comes onto them from afar (a
             // press at once went under the edit bar, #53).
-            let wait = if drag_on_island { 40 } else if held || isl.ct.over { 50 } else if seen.forward || isl.editing || !isl.solid.is_empty() { 30 } else if seen.near { 80 } else { 200 };
+            let wait = isl.pointer_wait(cursor, if passive { None } else { pill }, &seen, held);
             // Out of the way of a window: the pointer calling it down. And
             // the pointer just come near it: a window come under it since
             // the last look is looked for now, before a press reaches it.
