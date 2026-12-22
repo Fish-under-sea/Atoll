@@ -927,7 +927,14 @@ fn place_in(win: &WebviewWindow, rec: &Rec, screens: &crate::screen::Screens, sn
     let sf = win.scale_factor().unwrap_or(1.0).max(0.5);
     // H7：anchorBase=capsule 且胶囊暂时未知时保持上次位置，绝不回落整窗。
     let (x, y, width, height) = placement_h7(rec, screens, snap.window, snap.capsule, sf, rec.last_rect);
-    win.set_size(tauri::PhysicalSize::new(width as u32, height as u32)).map_err(|_| "插件窗口尺寸设置失败")?;
+    // 透明子岛跟随 OLED 或滑动时通常只改位置。确认客户区尺寸后跳过多余的调整。
+    let size = tauri::PhysicalSize::new(width as u32, height as u32);
+    let same_size = rec.transparent
+        && rec.rect.is_some_and(|(_, _, w, h)| (w, h) == (width, height))
+        && win.inner_size().ok() == Some(size);
+    if !same_size {
+        win.set_size(size).map_err(|_| "插件窗口尺寸设置失败")?;
+    }
     win.set_position(tauri::PhysicalPosition::new(x, y)).map_err(|_| "插件窗口位置设置失败")?;
     // set_size 指客户区；原生标题栏和边框也必须留在工作区。
     if let (Some(area), Ok(inner), Ok(outer)) = (screens.near(x + width / 2, y + height / 2), win.inner_size(), win.outer_size()) {
@@ -965,9 +972,36 @@ fn record_rect(handle: &str, rect: Option<(i32, i32, i32, i32)>) {
     }
 }
 
+#[derive(Clone, Copy)]
+enum GeometrySource {
+    Native,
+    Scale,
+    Layout,
+}
+
+struct GeometryUpdate {
+    notify: bool,
+    refresh_hit: bool,
+}
+
+impl Rec {
+    fn observe_geometry(&mut self, rect: (i32, i32, i32, i32), source: GeometrySource) -> GeometryUpdate {
+        if matches!(source, GeometrySource::Layout) {
+            self.last_rect = Some(rect);
+        }
+        // 宿主重排和系统移动事件的先后不确定。先到者负责通知，后到者只补充摆放记录。
+        let changed = self.rect.replace(rect) != Some(rect);
+        GeometryUpdate {
+            notify: changed,
+            refresh_hit: self.hit_test == HitTest::Opaque && (changed || matches!(source, GeometrySource::Scale)),
+        }
+    }
+}
+
 fn window_event(win: &WebviewWindow, event: &WindowEvent) {
     match event {
-        WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => geometry_changed(win),
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => geometry_changed(win, GeometrySource::Native),
+        WindowEvent::ScaleFactorChanged { .. } => geometry_changed(win, GeometrySource::Scale),
         // 2.2.2（E2）：本窗口的焦点变化，向上发给插件。「点窗口外部」收不到，
         // 用这个近似——文档里写明。
         WindowEvent::Focused(on) => focus_changed(win, *on),
@@ -1010,30 +1044,22 @@ pub(crate) fn outside_press_for_label(label: &str, point: (i32, i32)) {
     let _ = notify_backend(&rec.plugin, rec.generation, payload);
 }
 
-fn geometry_changed(win: &WebviewWindow) {
+fn geometry_changed(win: &WebviewWindow, source: GeometrySource) {
     let Some(rect) = geometry_of(win) else { return };
     let label = win.label();
-    let payload = {
+    let (refresh_hit, owner) = {
         let mut book = book();
-        match book.windows.values_mut().find(|rec| rec.label == label) {
-            None => return,
-            Some(rec) => {
-                if rec.rect == Some(rect) {
-                    return;
-                }
-                rec.rect = Some(rect);
-                json!({"event":"anchorChanged","handle":rec.handle,"x":rect.0,"y":rect.1,"width":rect.2,"height":rect.3})
-            }
-        }
+        let Some(rec) = book.windows.values_mut().find(|rec| rec.label == label) else { return };
+        let update = rec.observe_geometry(rect, source);
+        let owner = update.notify.then(|| (rec.plugin.clone(), rec.generation, rec.handle.clone()));
+        (update.refresh_hit, owner)
     };
-    let plugin = {
-        let book = book();
-        book.windows.values().find(|rec| rec.label == label).map(|rec| (rec.plugin.clone(), rec.generation))
-    };
-    // 2.2.3（B4）：命中测试要窗口外框与缩放；这里顺手喂给它，免得每帧再问窗口。
-    let scale = win.scale_factor().unwrap_or(1.0);
-    crate::plugin_hit::place(label, Some(rect), scale);
-    if let Some((plugin, generation)) = plugin {
+    // 穿透区依赖物理外框和缩放。普通窗口不查询缩放，重复移动不重复发消息。
+    if refresh_hit {
+        crate::plugin_hit::place(label, Some(rect), win.scale_factor().unwrap_or(1.0));
+    }
+    if let Some((plugin, generation, handle)) = owner {
+        let payload = json!({"event":"anchorChanged","handle":handle,"x":rect.0,"y":rect.1,"width":rect.2,"height":rect.3});
         emit(&plugin, generation, Some(label), payload.clone());
         let _ = notify_backend(&plugin, generation, payload);
     }
@@ -2086,7 +2112,9 @@ fn rearrange(change: Change) {
             };
             if let Some(rec) = current {
                 if let Some(win) = app.get_webview_window(&rec.label) {
-                    if place_in(&win, &rec, &screens, snap).is_ok() { record_rect(&rec.handle, geometry_of(&win)); }
+                    if place_in(&win, &rec, &screens, snap).is_ok() {
+                        geometry_changed(&win, GeometrySource::Layout);
+                    }
                 }
             }
         }
@@ -2829,6 +2857,28 @@ mod tests {
         let (fallback_x, fallback_y, _, _) = placement(&rec, &screens, window, None, 1.0);
         assert_eq!(fallback_x, 0, "没有胶囊时按窗口左缘算，再被工作区夹回左缘");
         assert_eq!(fallback_y, 48, "垂直按窗口 132 高中点 66 再减半高 18");
+    }
+
+    #[test]
+    fn placement_and_native_events_share_one_anchor_and_hit_update() {
+        use GeometrySource::{Layout, Native, Scale};
+        for order in [[Layout, Native], [Native, Layout]] {
+            let mut rec = pending_record("acme.notes", "ball");
+            rec.hit_test = HitTest::Opaque;
+            rec.rect = Some((774, 8, 36, 36));
+            let target = (776, 10, 36, 36);
+            let first = rec.observe_geometry(target, order[0]);
+            let second = rec.observe_geometry(target, order[1]);
+            assert!(first.notify && first.refresh_hit, "先到的真实外框必须同步插件和命中区");
+            assert!(!second.notify && !second.refresh_hit, "同一外框不可重复发事件");
+            assert_eq!(rec.last_rect, Some(target));
+            let dpi = rec.observe_geometry(target, Scale);
+            assert!(!dpi.notify && dpi.refresh_hit, "外框没动时也要采用新缩放");
+            rec.hit_test = HitTest::Window;
+            let next = rec.observe_geometry((772, 6, 36, 36), Native);
+            assert!(next.notify && !next.refresh_hit);
+            assert_eq!(rec.last_rect, Some(target), "只记住上次成功摆放的外框");
+        }
     }
 
     #[test]
