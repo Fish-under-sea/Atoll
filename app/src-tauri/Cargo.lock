@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "atoll"
-version = "3.0.2"
+version = "3.0.3"
 dependencies = [
  "agent-core",
  "base64 0.22.1",

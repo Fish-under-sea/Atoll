@@ -1,28 +1,28 @@
 <div align="center">
 <p>
-<a href="README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-zh-zh-dark-v302.png"><img src="assets/readme/key-zh-zh-light-v302.png" width="74" alt="中文"></picture></a>
-<a href="README.en.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-en-zh-dark-v302.png"><img src="assets/readme/key-en-zh-light-v302.png" width="108" alt="English"></picture></a>
-<a href="#install"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-start-en-dark-v302.png"><img src="assets/readme/key-start-en-light-v302.png" width="126" alt="Get started"></picture></a>
+<a href="README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-zh-zh-dark-v303.png"><img src="assets/readme/key-zh-zh-light-v303.png" width="74" alt="中文"></picture></a>
+<a href="README.en.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-en-zh-dark-v303.png"><img src="assets/readme/key-en-zh-light-v303.png" width="108" alt="English"></picture></a>
+<a href="#install"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-start-en-dark-v303.png"><img src="assets/readme/key-start-en-light-v303.png" width="126" alt="Get started"></picture></a>
 </p>
-<h1><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-en-dark-v302.png"><img src="assets/readme/hero-en-light-v302.png" width="1440" alt="Atoll: a quiet desktop island for AI sessions and plugins."></picture></h1>
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-en-dark-v303.png"><img src="assets/readme/hero-en-light-v303.png" width="1440" alt="Atoll: a quiet desktop island for AI sessions and plugins."></picture></h1>
 <p>
-<a href="https://github.com/Fish-under-sea/Atoll/releases/tag/v3.0.2"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-version-en-dark-v302.png"><img src="assets/readme/stat-version-en-light-v302.png" width="23%" alt="Current version v3.0.2"></picture></a>
-<a href="#install"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-desktop-en-dark-v302.png"><img src="assets/readme/stat-desktop-en-light-v302.png" width="23%" alt="Two docking modes: taskbar and island"></picture></a>
-<a href="#workspace"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-mail-en-dark-v302.png"><img src="assets/readme/stat-mail-en-light-v302.png" width="23%" alt="Mail management: combined inbox and mark all as read"></picture></a>
-<a href="https://github.com/Fish-under-sea/Atoll-Plugins"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-channels-en-dark-v302.png"><img src="assets/readme/stat-channels-en-light-v302.png" width="23%" alt="Three independent official plugins"></picture></a>
+<a href="https://github.com/Fish-under-sea/Atoll/releases/tag/v3.0.3"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-version-en-dark-v303.png"><img src="assets/readme/stat-version-en-light-v303.png" width="23%" alt="Current version v3.0.3"></picture></a>
+<a href="#install"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-desktop-en-dark-v303.png"><img src="assets/readme/stat-desktop-en-light-v303.png" width="23%" alt="Two docking modes: taskbar and island"></picture></a>
+<a href="#workspace"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-mail-en-dark-v303.png"><img src="assets/readme/stat-mail-en-light-v303.png" width="23%" alt="Mail management: combined inbox and mark all as read"></picture></a>
+<a href="https://github.com/Fish-under-sea/Atoll-Plugins"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-channels-en-dark-v303.png"><img src="assets/readme/stat-channels-en-light-v303.png" width="23%" alt="Three independent official plugins"></picture></a>
 </p>
 <p>
-<a href="https://github.com/Fish-under-sea/Atoll/releases/tag/v3.0.2"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-download-en-dark-v302.png"><img src="assets/readme/key-download-en-light-v302.png" width="168" alt="Downloads and Releases"></picture></a>
-<a href="docs/releases/release-3.0.2.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-release-en-dark-v302.png"><img src="assets/readme/key-release-en-light-v302.png" width="112" alt="Changelog"></picture></a>
-<a href="https://github.com/Fish-under-sea/Atoll/issues"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-issues-en-dark-v302.png"><img src="assets/readme/key-issues-en-light-v302.png" width="120" alt="Report an issue"></picture></a>
+<a href="https://github.com/Fish-under-sea/Atoll/releases/tag/v3.0.3"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-download-en-dark-v303.png"><img src="assets/readme/key-download-en-light-v303.png" width="168" alt="Downloads and Releases"></picture></a>
+<a href="docs/releases/release-3.0.3.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-release-en-dark-v303.png"><img src="assets/readme/key-release-en-light-v303.png" width="112" alt="Changelog"></picture></a>
+<a href="https://github.com/Fish-under-sea/Atoll/issues"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-issues-en-dark-v303.png"><img src="assets/readme/key-issues-en-light-v303.png" width="120" alt="Report an issue"></picture></a>
 </p>
 </div>
 
 <table>
 <tr>
 <td>
-<p><strong>3.0.2 · Windows 10/11 x64</strong> — a desktop island &amp; plugin workspace for Agent sessions, notifications, mail and independent plugins.</p>
-<p><a href="https://github.com/Fish-under-sea/Atoll/releases/tag/v3.0.2">Download</a> · <a href="README.md">中文</a> · <a href="https://github.com/Fish-under-sea/Atoll-Plugins">Official plugins</a> · <a href="docs/releases/release-3.0.2.md">Release notes</a></p>
+<p><strong>3.0.3 · Windows 10/11 x64</strong> — a desktop island &amp; plugin workspace for Agent sessions, notifications, mail and independent plugins.</p>
+<p><a href="https://github.com/Fish-under-sea/Atoll/releases/tag/v3.0.3">Download</a> · <a href="README.md">中文</a> · <a href="https://github.com/Fish-under-sea/Atoll-Plugins">Official plugins</a> · <a href="docs/releases/release-3.0.3.md">Release notes</a></p>
 </td>
 <td width="232" align="center" valign="middle">
 <picture>
@@ -63,6 +63,7 @@ This section is only about entry points and operations; capability detail is abo
 
 Business code, plugin packages and the store catalog are maintained in [Atoll-Plugins](https://github.com/Fish-under-sea/Atoll-Plugins); this repository owns the desktop host, SDK, installer and plugin management.
 
+- **3.0.3** · [Pi & Prismux](https://github.com/Fish-under-sea/Atoll/pull/104) · [OLED & Liquid Glass](https://github.com/Fish-under-sea/Atoll/pull/105) · [3.0.3](docs/releases/release-3.0.3.md)
 - **3.0.2**: adds `atoll:theme` delivery and live `plugin:theme-changed` broadcasting to external native plugin windows (#102) so child islands/floating windows follow liquid glass and transparency in real time; fixes silent in-app update relaunch (`/S /RELAUNCH` + `Quit::Wakeable`) and multi-source digest fallback; adds single-hop compatibility for 2.x `fish-dock/*` mail & backup formats and aligns the backup panel layout. [Full notes](docs/releases/release-3.0.2.md).
 - **3.0.1**: introduces concurrent pre-download probing (reachability, TTFB, Range throughput) with weighted endpoint ranking and per-read stall timeouts replacing the 30s global cutoff across updates and plugins; simplifies liquid glass to 3 collapsible zones (`Surfaces & cards`, `Overlays & sheets`, `Controls & pills`), tunes `clear` to 0% + 8px micro-blur with high-contrast default typography; bundles all 3.0.0 upgrade & data migration hotfixes. [Full notes](docs/releases/release-3.0.1.md).
 - **3.0.0**: complete rebranding & refactoring to **Atoll** (`Atoll.exe`, `com.fish.atoll`, `ATOLL_*`, `window.Atoll`, `.atoll-plugin`, `atoll.*` official plugin IDs, and `@fish-under-sea/atoll-plugin-*` npm packages), purging all legacy names; adds single-hop verified migration from 2.x FISH Dock to `%LOCALAPPDATA%\Atoll` and `%USERPROFILE%\.atoll` with SHA-256 verification and automatic silent cleanup. [Full notes](docs/releases/release-3.0.0.md).
@@ -71,11 +72,11 @@ See [release notes](docs/releases) or [GitHub Releases](https://github.com/Fish-
 
 ## Install
 
-**3.0.2 provides the unified Setup installer.** Download from the [v3.0.2 release](https://github.com/Fish-under-sea/Atoll/releases/tag/v3.0.2) and verify it with `SHA256SUMS.txt` / `.sha256` from that same release.
+**3.0.3 provides the unified Setup installer.** Download from the [v3.0.3 release](https://github.com/Fish-under-sea/Atoll/releases/tag/v3.0.3) and verify it with `Atoll-Setup-3.0.3.exe.sha256` from that same release.
 
 | Package | When to use it |
 | --- | --- |
-| `Atoll-Setup-3.0.2.exe` | First installation, repair, in-app update, and upgrading from 2.x; includes Node.js. **Requires the system Evergreen WebView2 Runtime.** If missing, Setup offers the official download page and exits without installing dependencies. |
+| `Atoll-Setup-3.0.3.exe` | First installation, repair, in-app update, and upgrading from 2.x; includes Node.js. **Requires the system Evergreen WebView2 Runtime.** If missing, Setup offers the official download page and exits without installing dependencies. |
 
 Exit the previous version from the tray before upgrading. The installer bundles Node.js 24.14.0 and uses the system Evergreen WebView2 runtime. When upgrading from 2.x FISH Dock, user data directories are copied and verified file-by-file via SHA-256 before old directories are silently removed; any failure leaves legacy data untouched. The installer is currently unsigned.
 
