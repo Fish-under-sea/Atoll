@@ -249,14 +249,18 @@ static SHOWN_MOOD: Mutex<String> = Mutex::new(String::new());
 
 // The face and the tooltip, on every change of mood.
 pub fn refresh(sh: &Shared) {
-    let Some(tray) = sh.app.tray_by_id(TRAY_ID) else { return };
     let details = sh.details();
     let now = sh.pet.lock().unwrap().get(now_ms(), details);
-    let mood = now["mood"].as_str().unwrap_or("idle").to_string();
+    refresh_with(sh, &now);
+}
+
+pub fn refresh_with(sh: &Shared, now: &serde_json::Value) {
+    let Some(tray) = sh.app.tray_by_id(TRAY_ID) else { return };
+    let mood = now["mood"].as_str().unwrap_or("idle");
     let lang = sh.lang();
     // Whose: the session's name, unless the specifics are kept off screen.
     let name: String = now["name"].as_str().unwrap_or("").chars().take(40).collect();
-    let project = if name.is_empty() || sh.setting("details") == false { now["project"].as_str().unwrap_or("") } else { &name };
+    let project = if name.is_empty() || !sh.details() { now["project"].as_str().unwrap_or("") } else { &name };
     let status = if sh.flag("dnd") {
         i18n::t(lang, "menu.dnd")
     } else if project.is_empty() {
@@ -274,9 +278,9 @@ pub fn refresh(sh: &Shared) {
     }
     let mut shown = SHOWN_MOOD.lock().unwrap();
     if *shown != mood {
-        if let Ok(image) = Image::from_bytes(face(&mood)) {
+        if let Ok(image) = Image::from_bytes(face(mood)) {
             let _ = tray.set_icon(Some(image));
-            *shown = mood;
+            *shown = mood.to_owned();
         }
     }
 }

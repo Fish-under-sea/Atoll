@@ -136,6 +136,7 @@ mod notch;
 mod notify;
 mod runtime;
 mod paper;
+mod pages;
 mod pet;
 mod pins;
 mod plugins;
@@ -250,7 +251,7 @@ pub struct Shared {
     own: Mutex<Vec<isize>>,
     // The window that had the keyboard before one of hers took it.
     prev_focus: Mutex<isize>,
-    push_pending: AtomicBool,
+    push_pending: Mutex<pages::SettingsPush>,
     // Until when (ms) a loss of focus is our own doing: showing a window of
     // hers makes it the active one, and that is no click elsewhere.
     pub shuffle_until: std::sync::atomic::AtomicU64,
@@ -273,7 +274,11 @@ impl Shared {
     // 2.0.4 T-J：「显示具体内容」开关（settings.rs 的 details，默认开）。
     // 关掉时后端的会话投影里就没有文件清单与最近步骤。
     pub fn details(&self) -> bool {
-        self.setting("details") != false
+        Self::details_of(&self.settings.lock().unwrap())
+    }
+
+    fn details_of(config: &Map<String, Value>) -> bool {
+        config.get("details") != Some(&Value::Bool(false))
     }
 
     // `/v1/sessions` 的快照：先持 pet 锁读接口投影，再在同一事件边界上取 epoch/seq/
@@ -344,7 +349,11 @@ impl Shared {
     }
 
     pub fn lang(&self) -> &'static str {
-        i18n::lang(self.setting("lang").as_str().unwrap_or("auto"))
+        Self::lang_of(&self.settings.lock().unwrap())
+    }
+
+    fn lang_of(config: &Map<String, Value>) -> &'static str {
+        i18n::lang(config.get("lang").and_then(Value::as_str).unwrap_or("auto"))
     }
 
     pub fn hold(&self) -> state::Hold {
@@ -440,7 +449,11 @@ impl Shared {
     // Her home: 'island', 'taskbar' or 'topbar' (home.rs, DEC-2). One place for
     // all three so no home handles the taskbar or a display change on its own.
     pub fn home(&self) -> &'static str {
-        home::Home::parse(self.setting("display").as_str()).as_setting()
+        Self::home_of(&self.settings.lock().unwrap())
+    }
+
+    fn home_of(config: &Map<String, Value>) -> &'static str {
+        home::Home::parse(config.get("display").and_then(Value::as_str)).as_setting()
     }
 
     // The display her home sits on (home.rs, DEC-4): the saved monitor if it is
@@ -505,91 +518,6 @@ impl Shared {
         }
     }
 
-    // Everything the pages draw from.
-    pub fn payload(&self) -> Value {
-        let details = self.details();
-        let mut now = self.pet.lock().unwrap().page(now_ms(), details);
-        let settings = self.settings.lock().unwrap().clone();
-        let id = settings.get("pet").and_then(Value::as_str).unwrap_or("");
-        let found = data::pets(&self.dir);
-        let sprite = found.iter().find(|p| p.id == id);
-        let (temp, settings_open) = {
-            let isl = self.island.lock().unwrap();
-            (isl.temp, isl.settings_open)
-        };
-        now["config"] = Value::Object(settings);
-        now["dockPaperUrl"] = json!(data::dock_paper_url(&self.dir, &self.setting("dockLook")));
-        now["lang"] = json!(self.lang());
-        now["sprite"] = sprite.map_or(Value::Null, |p| json!(data::asset_url(&p.sheet)));
-        now["spriteVersion"] = json!(sprite.map_or(2, |p| p.version));
-        // The island risen only for the settings, and whether they are open:
-        // then the island holds any prompt.
-        now["islandTemp"] = json!(temp);
-        now["settingsOpen"] = json!(settings_open);
-        now["quiet"] = json!(self.is_quiet());
-        // An app full screen on her display: no flow light's ring then, the
-        // dot alone (island.js cue; pet:full-screen as it changes).
-        now["fullScreen"] = json!(self.is_fullscreen());
-        // Whether a blur of what is behind the island can be put under it
-        // (backplate.rs): Windows 11, transparency effects on.
-        now["plate"] = json!(backplate::available());
-        // Windows' mode, for her island's look at the top of the screen (the
-        // taskbar hears it from taskbar.rs, taskbar:look).
-        if self.home() != "taskbar" {
-            now["winLight"] = json!(wallpaper::look().0);
-            // The side of the top of the screen her island's window is at
-            // (islandPos, zhoupengjie/Wakuwaku#59): the page lays it out there.
-            now["islandAt"] = json!(island::side(self).name());
-        }
-        // The widgets that have something to say: those on take their turns
-        // in the island while nothing needs you; any may be on the taskbar.
-        now["widgets"] = self.widgets_said();
-        // Nothing connected (Claude Code, Codex, Antigravity): the island
-        // says so, naming those on this computer, and a press on it opens
-        // the settings where they are (island.js).
-        let unconnected = !connection::seems_connected();
-        now["unconnected"] = json!(unconnected);
-        if unconnected {
-            now["tools"] = json!(connection::tools_here());
-        }
-        now
-    }
-
-    // Everything the pages draw from, for her window as it shows.
-    pub fn send_to_pet(&self) {
-        let _ = self.app.emit_to("pet", "pet:update", self.payload());
-    }
-
-    fn to_pages(&self, event: &str, payload: Value) {
-        // Her window hidden (she is home) hears no updates: it gets the
-        // whole state as it shows (pet.rs apply_visibility).
-        let pet_hears = event != "pet:update" || pet::is_up(self);
-        for label in ["pet", "island"] {
-            if label == "pet" && !pet_hears {
-                continue;
-            }
-            let _ = self.app.emit_to(label, event, payload.clone());
-        }
-    }
-
-    // The mood or the settings changed: the pages, the tray, the settings.
-    pub fn redraw(&self) {
-        self.to_pages("pet:update", self.payload());
-        tray::refresh(self);
-        self.push_settings();
-        // The desktop's widgets (desk.rs), their words.
-        desk::push_widgets(self);
-    }
-
-    // Only a widget's words changed (the monitor's readings every couple of
-    // seconds): the island's widgets alone, not the whole state to both
-    // pages, the tray and the settings.
-    pub fn redraw_widgets(&self) {
-        let _ = self.app.emit_to("island", "pet:widgets", json!({ "widgets": self.widgets_said() }));
-        self.push_settings();
-        desk::push_widgets(self);
-    }
-
     // What the prompt panel shows: the agents' prompts, external program
     // approvals (app_asks.rs), then codes and links come by mail (mail/codes.rs).
     pub fn asks_views(&self) -> Value {
@@ -624,19 +552,6 @@ impl Shared {
         } else if self.asks_seen() {
             island::show_asks(&shared(&self.app));
         }
-    }
-
-    // The open settings follow what happens, a few times a second at most.
-    pub fn push_settings(&self) {
-        if !self.island.lock().unwrap().settings_open || self.push_pending.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        let sh = shared(&self.app);
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(250));
-            sh.push_pending.store(false, Ordering::SeqCst);
-            let _ = sh.app.emit_to("island", "settings:changed", settings::snapshot(&sh));
-        });
     }
 
     // A message from the hooks (or a reaction of our own).
@@ -691,37 +606,29 @@ impl Shared {
 
     // --- Widgets ----------------------------------------------------------------------
 
-    fn list_setting(&self, key: &str) -> Vec<String> {
-        self.setting(key).as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect()
+    fn widget_on(config: &Map<String, Value>, id: &str) -> bool {
+        !config.get("widgetsOff").and_then(Value::as_array).is_some_and(|ids| ids.iter().any(|s| s == id))
     }
 
     pub fn is_widget_on(&self, id: &str) -> bool {
-        !self.list_setting("widgetsOff").iter().any(|o| o == id)
+        Self::widget_on(&self.settings.lock().unwrap(), id)
     }
 
-    // In the closed island: on, and not put on the desktop, nor on the
-    // taskbar while that is her home (a widget in one place, settings.rs
-    // is_placed_out).
     pub fn is_in_island(&self, id: &str) -> bool {
-        self.is_widget_on(id) && !settings::is_placed_out(&self.setting("deskLayout"), &self.setting("taskbarLayout"), self.home() == "taskbar", id)
+        let config = self.settings.lock().unwrap();
+        Self::widget_on(&config, id) && !settings::is_placed_out(
+            config.get("deskLayout").unwrap_or(&Value::Null),
+            config.get("taskbarLayout").unwrap_or(&Value::Null),
+            Self::home_of(&config) == "taskbar",
+            id,
+        )
     }
 
-    // On in the island, put on the taskbar (taskbarLayout) while she is the
-    // taskbar, or on the desktop (deskLayout): a built-in one is worked out then.
     pub fn is_widget_wanted(&self, id: &str) -> bool {
-        self.is_widget_on(id) || (self.setting("display") == "taskbar" && settings::is_on_taskbar(&self.setting("taskbarLayout"), id)) || (cfg!(windows) && settings::is_on_desk(&self.setting("deskLayout"), id))
-    }
-
-    // The widgets with something to say, each saying whether it is on.
-    fn widgets_said(&self) -> Value {
-        let (off, order) = (self.list_setting("widgetsOff"), self.list_setting("widgetOrder"));
-        self.widgets.lock().unwrap().said(now_ms(), &off, &order, &plugins::owner_of)
-    }
-
-    // Every widget, in the person's order, on or off.
-    pub fn widgets_view(&self) -> Value {
-        let (off, order) = (self.list_setting("widgetsOff"), self.list_setting("widgetOrder"));
-        self.widgets.lock().unwrap().view(now_ms(), &off, &order, &plugins::owner_of)
+        let config = self.settings.lock().unwrap();
+        Self::widget_on(&config, id)
+            || (Self::home_of(&config) == "taskbar" && config.get("taskbarLayout").is_some_and(|layout| settings::is_on_taskbar(layout, id)))
+            || (cfg!(windows) && config.get("deskLayout").is_some_and(|layout| settings::is_on_desk(layout, id)))
     }
 
     // A widget from a script: there it is, and it may open the island for itself.
@@ -2325,7 +2232,7 @@ fn main() {
                 claude_seen: std::sync::atomic::AtomicU64::new(0),
                 own: Mutex::new(Vec::new()),
                 prev_focus: Mutex::new(0),
-                push_pending: AtomicBool::new(false),
+                push_pending: Mutex::default(),
                 shuffle_until: std::sync::atomic::AtomicU64::new(0),
                 agy_turbo_sessions: Mutex::new(std::collections::HashSet::new()),
                 agy_sync_notes: Mutex::new(std::collections::HashMap::new()),

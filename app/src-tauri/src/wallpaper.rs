@@ -28,12 +28,21 @@ pub fn accent_of(palette: &[u8]) -> Option<Accent> {
     Some(Accent { base: at(3)?, light: at(1)?, dark: at(4)? })
 }
 
+#[cfg(windows)]
+pub fn system_light() -> bool {
+    let user = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+    user.open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize").and_then(|k| k.get_value::<u32, _>("SystemUsesLightTheme")).is_ok_and(|v| v != 0)
+}
+
+#[cfg(not(windows))]
+pub fn system_light() -> bool { false }
+
 // Windows' mode for its own taskbar and Start (Settings' "Windows mode"),
 // light or not; and its accent colour.
 #[cfg(windows)]
 pub fn look() -> (bool, Option<Accent>) {
     let user = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
-    let light = user.open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize").and_then(|k| k.get_value::<u32, _>("SystemUsesLightTheme")).is_ok_and(|v| v != 0);
+    let light = system_light();
     let accent = user.open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent").ok().and_then(|k| k.get_raw_value("AccentPalette").ok()).and_then(|v| accent_of(&v.bytes));
     (light, accent)
 }
