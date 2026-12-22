@@ -814,3 +814,39 @@ test('轮播和固定读数刷新不重测整座主岛，固定内容变宽时�
     })()`))
   })
 })
+
+test('穿透转发和真实鼠标重复移入只等一次，短暂掠过不重测主岛', options, async () => {
+  await withPreview(async page => {
+    const { evaluate } = page
+    await compactGlass(page)
+    const result = await evaluate(`(() => {
+      const set = window.setTimeout, clear = window.clearTimeout
+      const counts = []
+      const timers = new Map()
+      let next = -1
+      // 只接管本轮同步投递的悬停计时，模拟穿透切换到 WebView2 后的第二次进入。
+      window.setTimeout = (fn, ms) => {
+        counts.push(ms)
+        timers.set(--next, fn)
+        return next
+      }
+      window.clearTimeout = id => id < 0 ? timers.delete(id) : clear(id)
+      const enter = () => pill.dispatchEvent(new MouseEvent('mouseenter'))
+      const leave = () => pill.dispatchEvent(new MouseEvent('mouseleave'))
+      try {
+        enter()
+        enter()
+        const during = counts.slice()
+        leave()
+        return { during, after: timers.size, view: pill.dataset.view }
+      } finally {
+        window.setTimeout = set
+        window.clearTimeout = clear
+      }
+    })()`)
+    assert.equal(result.during.length, 1)
+    assert.ok(result.during[0] > 0 && result.during[0] <= 100)
+    assert.equal(result.after, 0)
+    assert.equal(result.view, 'compact')
+  })
+})

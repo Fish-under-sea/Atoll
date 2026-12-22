@@ -298,7 +298,7 @@
   let spriteUrl = null
   let second = null
   let isHover = false
-  let hoverTimer
+  let pendingHover = null
   // Something just happened: { until, clip, text }. The island opens for a
   // moment, she plays clip, and text (a hello) replaces the mood's line.
   let nudge = null
@@ -4828,7 +4828,7 @@
     for (const [part, node] of Object.entries(PART_NODES)) node.dataset.label = t(lang, `taskbar.part.${part}`)
     // Closed, should it have been open under the pointer (its menu came
     // from it): it lets the pointer through now, and would hear no leaving.
-    clearTimeout(hoverTimer)
+    cancelHover()
     isHover = false
     body.classList.add('tb-editing')
     drawEditBar()
@@ -5226,7 +5226,7 @@
   // until it has left the island (mouseleave) and come back.
   function dismiss() {
     endNudge()
-    clearTimeout(hoverTimer)
+    cancelHover()
     isHover = false
     dismissed = true
     update()
@@ -5896,6 +5896,7 @@
     if (!isOn() && panel.parentElement !== stage) stage.prepend(panel)
     if (!isOn()) {
       hidePlate(0)
+      cancelHover()
       stopSessionClock()
       clearTimeout(herTimer)
       clearTimeout(dropTimer)
@@ -6036,13 +6037,28 @@
 
   // --- The pointer ----------------------------------------------------------------
 
-  const hoverDelay = () => desktopIsland() && (view === 'compact' || view === 'expanded') ? DESKTOP_HOVER : HOVER
+  function cancelHover() {
+    if (pendingHover) clearTimeout(pendingHover.timer)
+    pendingHover = null
+  }
+
+  function scheduleHover(action, apply) {
+    // 穿透转发后 WebView2 可能再次派发同向事件，沿用第一次的时间。
+    if (pendingHover?.action === action) return
+    cancelHover()
+    const delay = desktopIsland() && (view === 'compact' || view === 'expanded') ? DESKTOP_HOVER : HOVER
+    const timer = setTimeout(() => {
+      pendingHover = null
+      apply()
+    }, delay[action])
+    pendingHover = { action, timer }
+  }
 
   // Her leave (or a layer of hers outside her tree saying so): what happens a
   // beat after the pointer is off her.
   function hoverLeft() {
-    clearTimeout(hoverTimer)
-    hoverTimer = setTimeout(() => {
+    if (desktopIsland() && !isHover && view === 'compact' && !peek) return cancelHover()
+    scheduleHover('close', () => {
       // Open by itself, rested on and left: it has been seen (as Rust
       // counts it once the pointer leaves, island.rs hover), so it closes
       // now, not when its time is up. Only passed across, the hover never
@@ -6056,7 +6072,7 @@
       if (screenTop?.notch && isSetting() && !typing) window.Settings?.close('left')
       if (peek) setPeek(false)
       else update()
-    }, hoverDelay().close)
+    })
   }
 
   // Her enter (or a layer of hers outside her tree saying so): open by itself
@@ -6065,12 +6081,12 @@
   function hoverEnter() {
     // Open by itself until seen: seen now.
     seenNudge()
-    clearTimeout(hoverTimer)
-    hoverTimer = setTimeout(() => {
+    if (isHover && view === 'expanded') return cancelHover()
+    scheduleHover('open', () => {
       if (dismissed) return
       isHover = true
       update()
-    }, hoverDelay().open)
+    })
   }
 
   for (const target of [island]) {
