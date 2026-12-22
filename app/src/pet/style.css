@@ -5921,6 +5921,16 @@ body.dock-glass.plated #island::before {
   opacity: 1;
 }
 
+/* 沿用背板内缩量，模糊交界处的明暗落差，顶边保留一条细高光。 */
+body.dock-glass.plated:not(.dock-clear) #island::before {
+  --glass-band: color-mix(in srgb, var(--glass-ground) 91%, #d9ecff);
+  --i-rim: color-mix(in srgb, var(--glass-band) 43%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--glass-glint),
+    inset 0 0 2px calc(var(--rim, 4px) - 1px) var(--i-rim),
+    inset 0 0 5px calc(var(--rim, 4px) + 1px) var(--i-rim-half);
+}
+
 body.dock-glass #island-expanded :is(.sub, .progress .item, .other .what, .wrow .wsec, .wrow .wd) {
   color: var(--glass-secondary);
 }
