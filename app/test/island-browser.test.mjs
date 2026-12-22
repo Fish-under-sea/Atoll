@@ -61,3 +61,34 @@ test('#103 胶囊上报与实际 OLED 位移同步，定时换步、换屏和关
     assert.equal(off.y, 0)
   })
 })
+
+test('会话变化不重写外观，切换明暗和清空自定义颜色不残留样式', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`Fake.set({ home: 'island', reducedMotion: true, sessions: [Fixtures.session('working')], config: {
+      dockLook: { mode: 'glass', accentMode: 'custom', accent: '#AABBCC', textColor: '#bfaaaa',
+        mutedColor: '#123456', glass: { surfaceOp: 8, surfaceBlur: 11 } } } })
+      Fake.push()`)
+    await eventually(() => evaluate("document.body.classList.contains('dock-clear')"))
+    const result = await evaluate(`(() => {
+      const root = document.documentElement
+      const layer = document.getElementById('island-settings')
+      const data = Fake.payload()
+      const style = () => [root.dataset.dockMode, document.body.dataset.dockClear, root.style.getPropertyValue('--dock-accent'),
+        layer.style.getPropertyValue('--g4'), root.style.getPropertyValue('--dock-fg'), root.style.getPropertyValue('--dock-glass-card-blur')]
+      const before = style()
+      const observer = new MutationObserver(() => {})
+      for (const node of [root, document.body]) observer.observe(node, { attributes: true, attributeFilter: ['data-dock-mode','data-dock-glass','data-dock-clear','class'] })
+      data.step.vars.file = 'changing.md'
+      Fake.emit('pet:update', data)
+      const rewrites = observer.takeRecords().map(m => m.attributeName)
+      observer.disconnect()
+      data.config.dockLook = { mode: 'light', accentMode: 'custom', accent: '' }
+      Fake.emit('pet:update', data)
+      return { before, rewrites, after: style(), tint: root.style.getPropertyValue('--dock-glass-tint-rim') }
+    })()`)
+    assert.deepEqual(result.before, ['glass', '1', '#aabbcc', '#123456', '#bfaaaa', '11px'])
+    assert.deepEqual(result.after, ['light', '0', '#005fb8', '', '', '18px'])
+    assert.equal(result.tint, '0%')
+    assert.deepEqual(result.rewrites, [])
+  })
+})

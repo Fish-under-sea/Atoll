@@ -1310,7 +1310,7 @@
     const [left, top, right, bottom] = [sides[0] * across, sides[1] * down, sides[2] * across, sides[3] * down]
     const rect = { x: box.x + left, y: box.y + top, width: box.width - left - right, height: box.height - top - bottom, vw: innerWidth, vh: innerHeight, dark: modeNow() !== 'light' }
     island.style.setProperty('--rim', `${rim.toFixed(2)}px`)
-    body.classList.add('plated')
+    body.classList.toggle('plated', true)
     const sent = JSON.stringify(rect)
     if (sent === plateSent) return
     const first = !plateSent
@@ -1323,7 +1323,8 @@
     plateWait = null
     plateMove?.()
     plateMove = null
-    body.classList.remove('plated', 'isl-firm')
+    body.classList.toggle('plated', false)
+    body.classList.toggle('isl-firm', false)
     if (!plateSent) return
     plateSent = ''
     window.pet.plate(null, stillMotion() ? 0 : fade)
@@ -4032,11 +4033,8 @@
   let paper = null
 
   function drawMica() {
-    const { mode } = dockLookInfo()
-    const light = mode === 'light'
     const clearMica = isClear() && clearWhen() === 'mica'
     body.classList.toggle('tb-mica', isMica())
-    body.classList.toggle('tb-light', light || (isLight() && view !== 'settings'))
     applyDockLook()
     body.classList.toggle('tb-capsule', isCapsule())
     body.classList.toggle('tb-clear', isClear())
@@ -4117,143 +4115,19 @@
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
   }
 
-  // Her island's words dark (style.css isl-light, hue, ink) on a light
-  // ground: Windows' light mode's, or a light one of the settings' own
-  // (groundLight; null: none given); in the settings, theirs, as Windows'
-  // mode.
-  function dockLookInfo() {
-    const dl = config.dockLook || {}
-    const mode = ['light', 'dark', 'glass'].includes(dl.mode) ? dl.mode : 'dark'
-    const g = dl.glass || {}
-    return { dl, mode, g }
-  }
-
-  const dockPaperMetaCache = new Map()
-  function resolveDockPaperFrame(dl, url) {
-    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)))
-    if (dl.wallpaperFit === 'custom') {
-      return {
-        fit: 'custom',
-        x: clamp(dl.wallpaperPosX ?? 50, 0, 100),
-        y: clamp(dl.wallpaperPosY ?? 50, 0, 100),
-        zoom: clamp(dl.wallpaperZoom ?? 100, 100, 250),
-      }
-    }
-    const meta = url ? dockPaperMetaCache.get(url) : null
-    if (meta && meta.w > 0 && meta.h > 0) {
-      const ratio = meta.h / meta.w
-      if (ratio > 1.08) {
-        const smartY = Math.round(Math.max(16, Math.min(30, 34 - (ratio - 1.08) * 22)))
-        return { fit: 'auto', x: 50, y: smartY, zoom: 100 }
-      }
-    }
-    return { fit: 'auto', x: 50, y: 50, zoom: 100 }
-  }
-  function probeDockPaperMeta(url) {
-    if (!url || dockPaperMetaCache.has(url)) return
-    dockPaperMetaCache.set(url, null)
-    const img = new Image()
-    img.onload = () => {
-      dockPaperMetaCache.set(url, { w: img.naturalWidth || 0, h: img.naturalHeight || 0 })
-      applyDockLook()
-    }
-    img.onerror = () => {
-      dockPaperMetaCache.delete(url)
-    }
-    img.src = url
+  function paperReady(url) {
+    if (url === now.dockPaperUrl && !isSetting()) applyDockLook()
   }
 
   function applyDockLook() {
-    const { dl, mode, g } = dockLookInfo()
-    const light = mode === 'light'
-    const glassOn = mode === 'glass'
-    const surfOp = Number(g.surfaceOp ?? 32)
-    const cardOp = Number(g.cardOp ?? surfOp)
-    const isClearGlass = glassOn && (g.preset === 'clear' || Math.min(surfOp, cardOp) <= 15)
-    const rootEl = document.documentElement
-    const root = rootEl.style
-    body.classList.toggle('dock-light', light)
-    body.classList.toggle('dock-glass', glassOn)
-    body.classList.toggle('dock-clear', isClearGlass)
-    body.classList.toggle('tb-light', light || (isLight() && view !== 'settings'))
-    body.dataset.dockMode = mode
-    body.dataset.dockGlass = glassOn ? '1' : '0'
-    body.dataset.dockClear = isClearGlass ? '1' : '0'
-    if (rootEl.dataset) {
-      rootEl.dataset.dockMode = mode
-      rootEl.dataset.dockGlass = glassOn ? '1' : '0'
-      rootEl.dataset.dockClear = isClearGlass ? '1' : '0'
-    }
-    const sysAccent = (look.mode === 'light' ? look.accent?.dark : look.accent?.light) || ''
-    const glassTinted = dl.accentMode === 'system' || /^#[0-9a-f]{6}$/i.test(dl.accent || '')
-    const accent = dl.accentMode === 'custom'
-      ? (/^#[0-9a-f]{6}$/i.test(dl.accent || '') ? dl.accent.toLowerCase() : (light ? '#005fb8' : '#5e9bff'))
-      : (/^#[0-9a-f]{6}$/i.test(sysAccent) ? sysAccent : (light ? '#005fb8' : '#5e9bff'))
-    root.setProperty('--sys-accent', accent)
-    root.setProperty('--dock-accent', accent)
-    root.setProperty('--dock-glass-tint-surface', glassTinted ? '14%' : '0%')
-    root.setProperty('--dock-glass-tint-card', glassTinted ? '10%' : '0%')
-    root.setProperty('--dock-glass-tint-overlay', glassTinted ? '12%' : '0%')
-    root.setProperty('--dock-glass-tint-rim', glassTinted ? '26%' : '0%')
-    const settingsEl = document.getElementById('island-settings')
-    const optHead = isClearGlass ? '#ffffff' : ''
-    const optText = isClearGlass ? '#f8fafc' : ''
-    const optMuted = isClearGlass ? '#cbd5e1' : ''
-    const effHeading = (dl.headingColor && /^#[0-9a-f]{6}$/i.test(dl.headingColor)) ? dl.headingColor : optHead
-    const effText = (dl.textColor && /^#[0-9a-f]{6}$/i.test(dl.textColor)) ? dl.textColor : optText
-    const effMuted = (dl.mutedColor && /^#[0-9a-f]{6}$/i.test(dl.mutedColor)) ? dl.mutedColor : optMuted
-    if (effHeading) {
-      root.setProperty('--dock-heading', effHeading)
-      settingsEl?.style.setProperty('--dock-heading', effHeading)
-    } else {
-      root.removeProperty('--dock-heading')
-      settingsEl?.style.removeProperty('--dock-heading')
-    }
-    if (effText) {
-      root.setProperty('--dock-fg', effText)
-      settingsEl?.style.setProperty('--dock-fg', effText)
-      settingsEl?.style.setProperty('--fg', effText)
-    } else {
-      root.removeProperty('--dock-fg')
-      settingsEl?.style.removeProperty('--dock-fg')
-      settingsEl?.style.removeProperty('--fg')
-    }
-    if (effMuted) {
-      root.setProperty('--dock-muted', effMuted)
-      settingsEl?.style.setProperty('--dock-muted', effMuted)
-      settingsEl?.style.setProperty('--g4', effMuted)
-      settingsEl?.style.setProperty('--g5', effMuted)
-    } else {
-      root.removeProperty('--dock-muted')
-      settingsEl?.style.removeProperty('--dock-muted')
-      settingsEl?.style.removeProperty('--g4')
-      settingsEl?.style.removeProperty('--g5')
-    }
-    root.setProperty('--dock-glass-surface-op', String(surfOp / 100))
-    root.setProperty('--dock-glass-surface-blur', `${g.surfaceBlur ?? 18}px`)
-    root.setProperty('--dock-glass-card-op', String(cardOp / 100))
-    root.setProperty('--dock-glass-card-blur', `${g.cardBlur ?? (g.surfaceBlur ?? 18)}px`)
-    root.setProperty('--dock-glass-overlay-op', String((g.overlayOp ?? 84) / 100))
-    root.setProperty('--dock-glass-overlay-blur', `${g.overlayBlur ?? 22}px`)
-    root.setProperty('--dock-glass-control-op', String((g.controlOp ?? 26) / 100))
-    root.setProperty('--dock-glass-control-blur', `${g.controlBlur ?? 10}px`)
-    const paperUrl = now.dockPaperUrl || ''
-    body.classList.toggle('dock-has-paper', !!paperUrl)
-    if (paperUrl) {
-      root.setProperty('--dock-wallpaper-url', `url("${paperUrl}")`)
-      probeDockPaperMeta(paperUrl)
-    } else {
-      root.removeProperty('--dock-wallpaper-url')
-    }
-    const wp = resolveDockPaperFrame(dl, paperUrl)
-    root.setProperty('--dock-wallpaper-dim', String((dl.wallpaperDim ?? 58) / 100))
-    root.setProperty('--dock-wallpaper-pos-x', `${wp.x}%`)
-    root.setProperty('--dock-wallpaper-pos-y', `${wp.y}%`)
-    root.setProperty('--dock-wallpaper-scale', (wp.zoom / 100).toFixed(3))
+    const accent = look.mode === 'light' ? look.accent?.dark : look.accent?.light
+    const info = DockAppearance.resolve(config.dockLook, accent, now.dockPaperUrl || '')
+    DockAppearance.apply(info, { taskbarLight: isLight() && view !== 'settings' })
+    if (info.wallpaper.url) DockAppearance.probe(info.wallpaper.url, paperReady)
   }
 
   function setInk() {
-    const { mode } = dockLookInfo()
+    const mode = DockAppearance.modeOf(config.dockLook)
     const own = view === 'settings' ? null : groundLight
     inkLight = mode === 'light' ? true : mode === 'dark' || mode === 'glass' ? (own === null ? false : own) : (own === null ? isLight() : own)
     body.classList.toggle('isl-light', inkLight)
@@ -5154,7 +5028,7 @@
       settingsUsed = false
       settingsFrom = null
     }
-    island.dataset.view = view
+    if (island.dataset.view !== view) island.dataset.view = view
     // 2.2.2：视图形态上报给宿主，供外部窗口 Hook 的 dock.rect() 读。
     // 只有宿主说有插件在听时才发（watchDock），且只在真的变化时发一次——
     // update() 有几十处调用点，去重后实际 IPC 次数等于视图切换次数。
@@ -6023,8 +5897,8 @@
 
   function place() {
     body.classList.toggle('island', isOn())
-    body.classList.remove('home-island', 'home-taskbar')
-    if (isOn()) body.classList.add(`home-${home()}`)
+    body.classList.toggle('home-island', isOn() && home() === 'island')
+    body.classList.toggle('home-taskbar', isOn() && home() === 'taskbar')
     placeAnchor()
     drawMica()
     seatPanel()
@@ -6055,7 +5929,6 @@
       oledOn = isOn() && !!config.oledShift
       oledShift()
     }
-    applyDockLook()
     if (config.out !== true) isComingHome = false
     spriteUrl = data.sprite
     second = data.second || null

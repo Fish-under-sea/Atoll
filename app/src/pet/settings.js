@@ -787,37 +787,7 @@
     return `<div class="ilook-pv ${mode}${inkDark ? ' ink-dark' : ''}${look.bare ? ' bare' : ''}${big ? ' big' : ''}${plate ? ' plate' : ''}${top ? ' top' : ''}" style="${style}"><span class="cap"><span class="top"><i class="face"></i><span class="w">${esc(T('s.ilookSample'))}</span><span class="t">1:42</span></span>${more}</span></div>`
   }
 
-  const DOCK_LOOK_DEFAULT = {
-    mode: 'dark',
-    accentMode: 'system',
-    accent: '#0078d4',
-    wallpaper: '',
-    wallpaperDim: 58,
-    wallpaperFit: 'auto',
-    wallpaperPosX: 50,
-    wallpaperPosY: 50,
-    wallpaperZoom: 100,
-    glass: {
-      preset: 'balanced',
-      surfaceOp: 32,
-      surfaceBlur: 18,
-      cardOp: 32,
-      cardBlur: 18,
-      overlayOp: 84,
-      overlayBlur: 22,
-      controlOp: 26,
-      controlBlur: 10,
-    },
-    headingColor: '',
-    textColor: '',
-    mutedColor: '',
-  }
-  const GLASS_PRESETS = {
-    off: { surfaceOp: 100, surfaceBlur: 0, cardOp: 100, cardBlur: 0, overlayOp: 100, overlayBlur: 0, controlOp: 100, controlBlur: 0 },
-    light: { surfaceOp: 56, surfaceBlur: 12, cardOp: 56, cardBlur: 12, overlayOp: 86, overlayBlur: 20, controlOp: 48, controlBlur: 8 },
-    balanced: { surfaceOp: 32, surfaceBlur: 18, cardOp: 32, cardBlur: 18, overlayOp: 84, overlayBlur: 22, controlOp: 26, controlBlur: 10 },
-    clear: { surfaceOp: 0, surfaceBlur: 8, cardOp: 0, cardBlur: 8, overlayOp: 84, overlayBlur: 24, controlOp: 14, controlBlur: 6 },
-  }
+  const { defaults: DOCK_LOOK_DEFAULT, presets: GLASS_PRESETS, palette: defaultTypoPalette, frame: resolveWallpaperFrame } = DockAppearance
   let widgetsFoldOpen = false
   let glassZonesOpen = false
   let cpState = null
@@ -839,42 +809,16 @@
     </div>`
   layer.appendChild(colorPop)
 
-  const wpMetaCache = new Map()
   let wpWheelSaveTimer = 0
-  function resolveWallpaperFrame(dl, url) {
-    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)))
-    if (dl.wallpaperFit === 'custom') {
-      return {
-        fit: 'custom',
-        x: clamp(dl.wallpaperPosX ?? 50, 0, 100),
-        y: clamp(dl.wallpaperPosY ?? 50, 0, 100),
-        zoom: clamp(dl.wallpaperZoom ?? 100, 100, 250),
-      }
-    }
-    const meta = url ? wpMetaCache.get(url) : null
-    if (meta && meta.w > 0 && meta.h > 0) {
-      const ratio = meta.h / meta.w
-      if (ratio > 1.08) {
-        const smartY = Math.round(Math.max(16, Math.min(30, 34 - (ratio - 1.08) * 22)))
-        return { fit: 'auto', x: 50, y: smartY, zoom: 100 }
-      }
-    }
-    return { fit: 'auto', x: 50, y: 50, zoom: 100 }
+  function paperReady(url) {
+    if (!isOpen || url !== snap?.dockPaperUrl) return
+    applyDockThemeVars()
+    syncDockLookDOM()
+    if (!wpModal.hidden) syncWpModalUI()
+    extensionPage.refreshTheme?.()
   }
   function probeWallpaperMeta(url) {
-    if (!url || wpMetaCache.has(url)) return
-    wpMetaCache.set(url, null)
-    const img = new Image()
-    img.onload = () => {
-      wpMetaCache.set(url, { w: img.naturalWidth || 0, h: img.naturalHeight || 0 })
-      applyDockThemeVars()
-      syncDockLookDOM()
-      if (!wpModal.hidden) syncWpModalUI()
-    }
-    img.onerror = () => {
-      wpMetaCache.delete(url)
-    }
-    img.src = url
+    if (url) DockAppearance.probe(url, paperReady)
   }
 
   const wpModal = document.createElement('div')
@@ -1039,7 +983,7 @@
       const dl = dockLookOf()
       const frame = resolveWallpaperFrame(dl, snap.dockPaperUrl)
       const rect = stage.getBoundingClientRect()
-      const meta = wpMetaCache.get(snap.dockPaperUrl)
+      const meta = DockAppearance.metadata(snap.dockPaperUrl)
       const scale = frame.zoom / 100
       let panX = 0, panY = 0
       if (meta && meta.w > 0 && meta.h > 0) {
@@ -1191,21 +1135,6 @@
     if (gIn && document.activeElement !== gIn) gIn.value = String(g)
     if (bIn && document.activeElement !== bIn) bIn.value = String(b)
   }
-  function isClearGlassState(dl) {
-    const g = dl?.glass || DOCK_LOOK_DEFAULT.glass
-    const surfOp = Number(g.surfaceOp ?? 32)
-    const cardOp = Number(g.cardOp ?? surfOp)
-    return dl?.mode === 'glass' && (g.preset === 'clear' || Math.min(surfOp, cardOp) <= 15)
-  }
-  function defaultTypoPalette(dl) {
-    if (dl?.mode === 'light') {
-      return { headingColor: '#0f172a', textColor: '#1e293b', mutedColor: '#475569' }
-    }
-    if (isClearGlassState(dl)) {
-      return { headingColor: '#ffffff', textColor: '#f8fafc', mutedColor: '#cbd5e1' }
-    }
-    return { headingColor: '#ffffff', textColor: '#f5f5f7', mutedColor: '#a1a1a6' }
-  }
   function openColorPop(key, anchorEl) {
     if (!colorPop.hidden && cpState?.key === key) {
       closeColorPop()
@@ -1331,49 +1260,10 @@
     applyTypoColorLive(cpState.key, raw, keep)
   }
   body.addEventListener('scroll', closeColorPop)
-  const dockLookOf = () => {
-    const raw = snap?.settings?.dockLook || {}
-    return {
-      ...DOCK_LOOK_DEFAULT,
-      ...raw,
-      glass: { ...DOCK_LOOK_DEFAULT.glass, ...(raw.glass || {}) },
-    }
-  }
+  const dockLookOf = () => DockAppearance.normalize(snap?.settings?.dockLook)
   function buildAppearancePayload() {
     if (!snap?.settings) return null
-    const dl = dockLookOf()
-    const mode = ['light', 'dark', 'glass'].includes(dl.mode) ? dl.mode : 'dark'
-    const light = mode === 'light'
-    const sysAccent = String(snap?.winLook?.accent || '').toLowerCase()
-    const glassTinted = dl.accentMode === 'system' || /^#[0-9a-f]{6}$/i.test(dl.accent || '')
-    const accent = dl.accentMode === 'custom'
-      ? (/^#[0-9a-f]{6}$/i.test(dl.accent || '') ? dl.accent.toLowerCase() : (light ? '#005fb8' : '#5e9bff'))
-      : (/^#[0-9a-f]{6}$/i.test(sysAccent) ? sysAccent : (light ? '#005fb8' : '#5e9bff'))
-    const g = dl.glass || DOCK_LOOK_DEFAULT.glass
-    const wp = resolveWallpaperFrame(dl, snap.dockPaperUrl || '')
-    const clearGlass = isClearGlassState(dl)
-    const defaults = defaultTypoPalette(dl)
-    return {
-      mode,
-      baseMode: light ? 'light' : 'dark',
-      accent,
-      glassTinted,
-      clearGlass,
-      glass: { enabled: mode === 'glass', ...g },
-      wallpaper: {
-        url: snap.dockPaperUrl || '',
-        dim: dl.wallpaperDim ?? 58,
-        fit: wp.fit,
-        posX: wp.x,
-        posY: wp.y,
-        zoom: wp.zoom,
-      },
-      typography: {
-        headingColor: dl.headingColor || (clearGlass ? defaults.headingColor : ''),
-        textColor: dl.textColor || (clearGlass ? defaults.textColor : ''),
-        mutedColor: dl.mutedColor || (clearGlass ? defaults.mutedColor : ''),
-      },
-    }
+    return DockAppearance.resolve(dockLookOf(), snap.winLook?.accent, snap.dockPaperUrl || '')
   }
   function syncDockLookDOM() {
     const track = body.querySelector('.dtp-track')
@@ -1561,79 +1451,8 @@
   function applyDockThemeVars() {
     const info = buildAppearancePayload()
     if (!info) return
-    const dl = dockLookOf()
-    const rootEl = document.documentElement
-    const root = rootEl.style
-    const light = info.mode === 'light'
-    const glassOn = info.glass.enabled
-    const clearGlass = !!info.clearGlass
-    document.body.classList.toggle('dock-light', light)
-    document.body.classList.toggle('dock-glass', glassOn)
-    document.body.classList.toggle('dock-clear', clearGlass)
-    if (light) document.body.classList.add('tb-light')
-    else document.body.classList.remove('tb-light')
-    document.body.dataset.dockMode = info.mode
-    document.body.dataset.dockGlass = glassOn ? '1' : '0'
-    document.body.dataset.dockClear = clearGlass ? '1' : '0'
-    if (rootEl.dataset) {
-      rootEl.dataset.dockMode = info.mode
-      rootEl.dataset.dockGlass = glassOn ? '1' : '0'
-      rootEl.dataset.dockClear = clearGlass ? '1' : '0'
-    }
-    layer.style.setProperty('--sys-accent', info.accent)
-    root.setProperty('--sys-accent', info.accent)
-    root.setProperty('--dock-accent', info.accent)
-    root.setProperty('--dock-glass-tint-surface', info.glassTinted ? '14%' : '0%')
-    root.setProperty('--dock-glass-tint-card', info.glassTinted ? '10%' : '0%')
-    root.setProperty('--dock-glass-tint-overlay', info.glassTinted ? '12%' : '0%')
-    root.setProperty('--dock-glass-tint-rim', info.glassTinted ? '26%' : '0%')
-    if (info.typography.headingColor && /^#[0-9a-f]{6}$/i.test(info.typography.headingColor)) {
-      root.setProperty('--dock-heading', info.typography.headingColor)
-      layer.style.setProperty('--dock-heading', info.typography.headingColor)
-    } else {
-      root.removeProperty('--dock-heading')
-      layer.style.removeProperty('--dock-heading')
-    }
-    if (info.typography.textColor && /^#[0-9a-f]{6}$/i.test(info.typography.textColor)) {
-      root.setProperty('--dock-fg', info.typography.textColor)
-      layer.style.setProperty('--dock-fg', info.typography.textColor)
-      layer.style.setProperty('--fg', info.typography.textColor)
-    } else {
-      root.removeProperty('--dock-fg')
-      layer.style.removeProperty('--dock-fg')
-      layer.style.removeProperty('--fg')
-    }
-    if (info.typography.mutedColor && /^#[0-9a-f]{6}$/i.test(info.typography.mutedColor)) {
-      root.setProperty('--dock-muted', info.typography.mutedColor)
-      layer.style.setProperty('--dock-muted', info.typography.mutedColor)
-      layer.style.setProperty('--g4', info.typography.mutedColor)
-      layer.style.setProperty('--g5', info.typography.mutedColor)
-    } else {
-      root.removeProperty('--dock-muted')
-      layer.style.removeProperty('--dock-muted')
-      layer.style.removeProperty('--g4')
-      layer.style.removeProperty('--g5')
-    }
-    const g = info.glass
-    root.setProperty('--dock-glass-surface-op', String((g.surfaceOp ?? 32) / 100))
-    root.setProperty('--dock-glass-surface-blur', `${g.surfaceBlur ?? 18}px`)
-    root.setProperty('--dock-glass-card-op', String((g.cardOp ?? g.surfaceOp ?? 32) / 100))
-    root.setProperty('--dock-glass-card-blur', `${g.cardBlur ?? g.surfaceBlur ?? 18}px`)
-    root.setProperty('--dock-glass-overlay-op', String((g.overlayOp ?? 84) / 100))
-    root.setProperty('--dock-glass-overlay-blur', `${g.overlayBlur ?? 22}px`)
-    root.setProperty('--dock-glass-control-op', String((g.controlOp ?? 26) / 100))
-    root.setProperty('--dock-glass-control-blur', `${g.controlBlur ?? 10}px`)
-    document.body.classList.toggle('dock-has-paper', !!info.wallpaper.url)
-    if (info.wallpaper.url) {
-      root.setProperty('--dock-wallpaper-url', `url("${info.wallpaper.url}")`)
-      probeWallpaperMeta(info.wallpaper.url)
-    } else {
-      root.removeProperty('--dock-wallpaper-url')
-    }
-    root.setProperty('--dock-wallpaper-dim', String((dl.wallpaperDim ?? 58) / 100))
-    root.setProperty('--dock-wallpaper-pos-x', `${info.wallpaper.posX ?? 50}%`)
-    root.setProperty('--dock-wallpaper-pos-y', `${info.wallpaper.posY ?? 50}%`)
-    root.setProperty('--dock-wallpaper-scale', ((info.wallpaper.zoom ?? 100) / 100).toFixed(3))
+    DockAppearance.apply(info, { layer })
+    probeWallpaperMeta(info.wallpaper.url)
   }
 
   function themeHeroCard() {
