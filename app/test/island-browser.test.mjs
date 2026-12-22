@@ -781,3 +781,36 @@ test('系统关闭动效后主岛和头像直接到位，背板与胶囊同帧�
     assert.ok(Math.abs(result.offset) < 0.1)
   })
 })
+
+test('轮播和固定读数刷新不重测整座主岛，固定内容变宽时仍更新命中区和背板', options, async () => {
+  await withPreview(async page => {
+    const { evaluate } = page
+    await compactGlass(page)
+    const reads = await evaluate(`(() => {
+      const initial = box().width
+      const count = Fake.called('island_plate').length
+      const read = pill.getBoundingClientRect
+      let measures = 0
+      pill.getBoundingClientRect = function () { measures++; return read.call(this) }
+      const widgets = structuredClone(Fake.payload().widgets)
+      const publish = () => Fake.emit('pet:widgets', { widgets })
+      for (let i = 1; i <= 20; i++) {
+        widgets.find(w => w.id === 'today').value.vars.turns = String(60 + i)
+        publish()
+      }
+      const repeated = { measures, plate: Fake.called('island_plate').length - count }
+      delete pill.getBoundingClientRect
+      const label = document.getElementById('island-compact').textContent
+      widgets.find(w => w.id === 'ci').value = '所有检查已通过'
+      publish()
+      return { repeated, initial, label }
+    })()`)
+    assert.match(reads.label, /80/)
+    assert.deepEqual(reads.repeated, { measures: 0, plate: 0 })
+    await eventually(() => evaluate('box().width > ' + reads.initial + ' && resting()'))
+    assert.ok(await evaluate(`(() => {
+      const p = Fake.called('island_plate').at(-1).args.rect
+      return Math.abs(p.x + p.width / 2 - box().x - box().width / 2) < 0.1
+    })()`))
+  })
+})

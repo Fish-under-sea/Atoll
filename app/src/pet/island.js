@@ -839,6 +839,17 @@
   // nobody is about (quiet), as the strip's carousels: each turn redraws
   // the closed island and its slide, which kept the renderer and the GPU
   // at about 80 wakes a second between them, against 18 held still.
+  // 读数或轮播变化时，复用胶囊现有节点。只有常驻项改变总宽度才需要
+  // 重新测量外壳、更新命中区和定位原生背板。
+  function refreshReadings() {
+    if (desktopIsland() && view === 'compact' && !pull && !isAbsorbing && !isReaching) {
+      const before = compactWidth
+      fillCompact()
+      if (compactWidth === before) return spin()
+    }
+    update()
+  }
+
   function spin() {
     const sec = Number(config.widgetSpin ?? 8)
     if (!(isQuiet() && !quiet && !document.hidden && widgets.length > 1 && sec > 0 && view === 'compact')) {
@@ -850,7 +861,7 @@
       spinTimer = setTimeout(() => {
         spinTimer = null
         widgetAt = (widgetAt + 1) % widgets.length
-        update()
+        refreshReadings()
       }, sec * 1000)
     }
   }
@@ -5971,7 +5982,7 @@
       drawMonitor()
       drawEntries()
       spin()
-    } else update()
+    } else refreshReadings()
   })
 
   // Nobody at the keyboard or mouse for a while, or someone again: she
