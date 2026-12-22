@@ -274,6 +274,7 @@
       // Our plugin in OpenCode's plugin folder: install, remove.
       opencode: action => invoke('settings_opencode', { action }),
       // omp's extension, in each of its agent folders: 'install', 'remove'.
+      piHooks: action => invoke('settings_pi_hooks', { action }),
       ompHooks: action => invoke('settings_omp_hooks', { action }),
       zcodeHooks: action => invoke('settings_zcode_hooks', { action }),
       dshHooks: action => invoke('settings_dsh_hooks', { action }),

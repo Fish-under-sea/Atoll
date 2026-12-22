@@ -93,6 +93,26 @@ fn after_review(choice: &str) -> Value {
     }
 }
 
+// 只有在面板批准后签名。冒号分隔的域与 /v1/info 允许的 nonce 严格分开。
+pub fn approval_challenge(e: &Value) -> Option<String> {
+    let nonce = e["pi_nonce"].as_str()?;
+    if nonce.len() != 32 || !nonce.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let tool = e["tool_name"].as_str()?;
+    let input = &e["tool_input"];
+    let target = match tool {
+        "Bash" => input["command"].as_str()?,
+        "Write" | "Edit" => input["file_path"].as_str()?,
+        _ => return None,
+    };
+    if target.is_empty() || target.chars().count() > 400 || target.chars().any(char::is_control) {
+        return None;
+    }
+    let fields = json!([nonce, e["session_id"].as_str()?, e["tool_use_id"].as_str()?, tool, target]);
+    Some(format!("pi-approval:{fields}"))
+}
+
 // The message for an event, or None for one that changes nothing.
 pub fn to_message(e: &Value) -> Option<Value> {
     if !e.is_object() {
@@ -120,7 +140,7 @@ pub fn to_message(e: &Value) -> Option<Value> {
             m
         }
     };
-    message["agent"] = json!("omp");
+    message["agent"] = json!(if e["agent"] == "pi" { "pi" } else { "omp" });
     if !s(e, "session_id").is_empty() {
         message["session"] = json!(s(e, "session_id"));
     }
@@ -148,6 +168,17 @@ mod tests {
 
     fn tool(name: &str, args: Value, intent: &str) -> Value {
         to_message(&event("PreToolUse", json!({ "tool_name": name, "tool_input": args, "tool_use_id": "call_1", "intent": intent }))).unwrap()
+    }
+
+    #[test]
+    fn pi_keeps_its_identity_across_translated_events() {
+        let mut e = json!({"agent":"pi","session_id":"pi-id","hook_event_name":"SessionStart","source":"startup"});
+        let start = to_message(&e).unwrap();
+        assert_eq!(start["agent"], "pi");
+        assert_eq!(start["session"], "pi-id");
+        e["hook_event_name"] = json!("Stop");
+        e["last_assistant_message"] = json!("完成");
+        assert_eq!(to_message(&e).unwrap()["agent"], "pi");
     }
 
     #[test]

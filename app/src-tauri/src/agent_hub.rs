@@ -478,7 +478,7 @@ fn token_dir(dir: &Path) -> PathBuf {
     dir.join(TOKEN_DIR)
 }
 
-fn token_path(dir: &Path) -> PathBuf {
+pub(crate) fn token_path(dir: &Path) -> PathBuf {
     token_dir(dir).join(TOKEN_FILE)
 }
 

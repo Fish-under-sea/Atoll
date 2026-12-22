@@ -52,6 +52,7 @@ fn agent_of(url: &str) -> Option<&'static str> {
         "agent=agy" => Some("agy"),
         "agent=opencode" => Some("opencode"),
         "agent=omp" => Some("omp"),
+        "agent=pi" => Some("pi"),
         "agent=zcode" => Some("zcode"),
         "agent=dsh" => Some("dsh"),
         "agent=reasonix" => Some("reasonix"),
@@ -273,6 +274,7 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                 Some("agy") => &sh.agy_seen,
                 Some("opencode") => &sh.opencode_seen,
                 Some("omp") => &sh.omp_seen,
+                Some("pi") => &sh.pi_seen,
                 Some("zcode") => &sh.zcode_seen,
                 Some("reasonix") => &sh.reasonix_seen,
                 Some("dsh") => &sh.dsh_seen,
@@ -283,6 +285,10 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                 seen.store(now_ms(), std::sync::atomic::Ordering::SeqCst);
             }
             let is_codex = agent == Some("codex");
+            if agent == Some("pi") && event["hook_event_name"] == "PermissionRequest"
+                && sh.setting("piToolApprovals") != true {
+                return reply(req, 200, json!({}));
+            }
             // A prompt held for the person's answer on her (below): known
             // before its message, which for DSH's says where it is answered.
             // Out of sight (her taskbar on another display counts: main.rs
@@ -341,7 +347,7 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                     }
                 }
                 Some("opencode") => events_opencode::to_message(&event),
-                Some("omp") => events_omp::to_message(&event),
+                Some("omp" | "pi") => events_omp::to_message(&event),
                 Some("zcode") => events_zcode::to_message(&event),
                 Some("reasonix") => events_reasonix::to_message(&event),
                 Some("dsh") => events_dsh::to_message(&event, &crate::connection::dsh_home()),
@@ -381,8 +387,19 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                 sh.log("a Codex request to approve left to Codex (Approve for me)");
             }
             if holds {
+                let pi_proof = (agent == Some("pi")).then(|| events_omp::approval_challenge(&event)).flatten()
+                    .map(|challenge| (sh.agent_api.clone(), challenge));
                 let respond: Responder = Box::new(move |out: Option<Value>| match out {
-                    Some(out) => reply(req, 200, if out.is_object() { out } else { json!({}) }),
+                    Some(mut out) => {
+                        if let Some((api, challenge)) = pi_proof {
+                            if out["hookSpecificOutput"]["decision"]["behavior"] == "allow" {
+                                if let Ok(proof) = api.proof(&challenge) {
+                                    out["proof"] = json!(proof);
+                                }
+                            }
+                        }
+                        reply(req, 200, if out.is_object() { out } else { json!({}) })
+                    }
                     None => drop(req),
                 });
                 let mut wait = sh.setting("promptWaitSec").as_u64().unwrap_or(290) * 1000;
@@ -416,6 +433,8 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
             }
             let extra = if agent == Some("agy") && event["hook_event_name"] == "PreInvocation" {
                 sh.take_agy_sync_inject(&agy_cid)
+            } else if agent == Some("pi") && matches!(event["hook_event_name"].as_str(), Some("SessionStart" | "UserPromptSubmit")) {
+                Some(json!({"piToolApprovals": sh.setting("piToolApprovals") == true}))
             } else {
                 None
             };
@@ -598,6 +617,8 @@ mod tests {
         assert_eq!(agent_of("/hook?from=wakuwaku&agent=agy"), Some("agy"));
         assert_eq!(agent_of("/hook?from=wakuwaku&agent=opencode"), Some("opencode"));
         assert_eq!(agent_of("/hook?from=wakuwaku&agent=omp"), Some("omp"));
+        assert_eq!(agent_of("/hook?from=atoll&agent=pi"), Some("pi"));
+        assert_eq!(agent_of("/hook?agent=pilot"), None);
         assert_eq!(agent_of("/hook?from=wakuwaku&agent=zcode"), Some("zcode"));
         assert_eq!(agent_of("/hook?from=wakuwaku&agent=dsh"), Some("dsh"));
         assert_eq!(agent_of("/hook?from=wakuwaku&agent=reasonix"), Some("reasonix"));

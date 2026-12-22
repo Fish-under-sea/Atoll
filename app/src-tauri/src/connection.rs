@@ -764,7 +764,7 @@ pub fn note_connected(connected: bool) -> bool {
 // and the plugin's word. One list for both who look (the start, the
 // settings snapshot): they must name the same agents.
 pub fn any_connected(port: u16) -> bool {
-    connection(port) != "none" || is_codex_connected() || is_agy_connected() || is_opencode_connected(port) || is_omp_connected(port) || is_zcode_connected() || is_dsh_connected(port) || is_reasonix_connected()
+    connection(port) != "none" || is_codex_connected() || is_agy_connected() || is_opencode_connected(port) || is_pi_connected() || is_omp_connected(port) || is_zcode_connected() || is_dsh_connected(port) || is_reasonix_connected()
 }
 
 pub fn look_connected(port: u16) -> bool {
@@ -934,7 +934,7 @@ pub fn agy_hooks_status() -> &'static str {
 // theirs; none found, all but omp, ZCode, DeepSeek Harness and Reasonix
 // (it can not be told).
 pub fn tools_here() -> Vec<&'static str> {
-    let here: Vec<&str> = [("Claude Code", claude_here()), ("Codex", codex_home().is_dir()), ("Antigravity", agy_here()), ("OpenCode", opencode_here()), ("omp", omp_here()), ("ZCode", zcode_here()), ("DeepSeek Harness", dsh_here()), ("Reasonix", reasonix_here())]
+    let here: Vec<&str> = [("Claude Code", claude_here()), ("Codex", codex_home().is_dir()), ("Antigravity", agy_here()), ("OpenCode", opencode_here()), ("Pi", pi_here()), ("omp", omp_here()), ("ZCode", zcode_here()), ("DeepSeek Harness", dsh_here()), ("Reasonix", reasonix_here())]
         .into_iter()
         .filter(|(_, is)| *is)
         .map(|(name, _)| name)
@@ -1170,7 +1170,7 @@ pub fn omp_legacy_files() -> Vec<PathBuf> {
 
 // omp 扩展没有首行标记：按内容判定是不是本产品写的（报告路径 + 产品名）。
 fn is_our_omp(text: &str) -> bool {
-    text.contains("agent=omp") && (text.contains("atoll") || text.contains("fish-dock") || text.contains("FISH_DOCK"))
+    !text.starts_with(PI_MARK) && text.contains("agent=omp") && (text.contains("atoll") || text.contains("fish-dock") || text.contains("FISH_DOCK"))
 }
 
 fn retire_omp_legacy() -> Result<(), String> {
@@ -1194,8 +1194,14 @@ pub fn omp_here() -> bool {
 // 这里两套都填。旧名不能删——已经发出去的 2.0.0 插件副本只认旧字面量，删了它们
 // 读到的就是未填的占位符；读取侧也两套都认（模板里的 choose）。
 pub fn omp_extension(port: u16, exe: &str, data: &str) -> String {
+    agent_extension(port, exe, data, "omp", "")
+}
+
+fn agent_extension(port: u16, exe: &str, data: &str, agent: &str, token_path: &str) -> String {
     let filled = |source: String| {
         source
+            .replace("\"__ATOLL_AGENT__\"", &json!(agent).to_string())
+            .replace("\"__ATOLL_TOKEN_PATH__\"", &json!(token_path).to_string())
             .replace("\"__ATOLL_PORT__\"", &format!("\"{port}\""))
             .replace("\"__FISH_DOCK_PORT__\"", &format!("\"{port}\""))
             .replace("\"__ATOLL_EXE__\"", &json!(exe).to_string())
@@ -1284,6 +1290,100 @@ fn write_omp_files(files: &[PathBuf], action: &str, want: &str) -> Result<(), St
             Ok(())
         }
         _ => Err(format!("unknown action {action}")),
+    }
+}
+
+// Pi 与 omp 共享一个事件模板，各自维护入口和连接状态。仅写入令牌路径。
+const PI_MARK: &str = "// Atoll Pi v1 ";
+
+pub fn pi_agent_dir() -> PathBuf {
+    env_dir("PI_CODING_AGENT_DIR").unwrap_or_else(|| home_dir().join(".pi").join("agent"))
+}
+
+pub fn pi_file() -> PathBuf {
+    pi_agent_dir().join("extensions").join("atoll-pi.ts")
+}
+
+pub fn pi_here() -> bool {
+    pi_agent_dir().is_dir() || env_dir("APPDATA").is_some_and(|dir| dir.join("npm").join("pi.cmd").is_file())
+}
+
+fn pi_wanted(port: u16, dir: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let data = crate::config::user_data_override().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let file = crate::agent_hub::token_path(dir);
+    let source = agent_extension(port, &launch_command(), &data, "pi", &file.to_string_lossy());
+    format!("{PI_MARK}{:x}\n{source}", Sha256::digest(&source))
+}
+
+fn pi_installed(file: &Path) -> Result<Option<String>, String> {
+    use sha2::{Digest, Sha256};
+    let refuse = || format!("{} 已存在且不属于 Atoll，或内容已被修改，已保留原文件", file.display());
+    let meta = match fs::symlink_metadata(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+        Ok(meta) => meta,
+    };
+    if !meta.is_file() || meta.len() > 1024 * 1024 {
+        return Err(refuse());
+    }
+    let text = fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let (header, source) = text.split_once('\n').ok_or_else(refuse)?;
+    if header != format!("{PI_MARK}{:x}", Sha256::digest(source)) {
+        return Err(refuse());
+    }
+    Ok(Some(text))
+}
+
+fn is_pi_connected() -> bool {
+    pi_installed(&pi_file()).is_ok_and(|installed| installed.is_some())
+}
+
+pub fn pi_hooks_status(port: u16, dir: &Path) -> &'static str {
+    if !pi_here() {
+        return "absent";
+    }
+    match pi_installed(&pi_file()) {
+        Err(_) => "unreadable",
+        Ok(None) => "missing",
+        Ok(Some(text)) if text == pi_wanted(port, dir) => "ok",
+        Ok(Some(_)) => "stale",
+    }
+}
+
+pub fn write_pi_hooks(action: &str, port: u16, dir: &Path) -> Result<(), String> {
+    write_pi_file(&pi_file(), action, &pi_wanted(port, dir))
+}
+
+fn write_pi_file(file: &Path, action: &str, want: &str) -> Result<(), String> {
+    use std::io::Write;
+    let previous = pi_installed(file)?;
+    match action {
+        "remove" if previous.is_none() => Ok(()),
+        "remove" => fs::remove_file(file).map_err(|e| e.to_string()),
+        "install" => {
+            if previous.as_deref() == Some(want) {
+                return Ok(());
+            }
+            let dir = file.parent().ok_or("Pi 扩展目录无效")?;
+            fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            if fs::symlink_metadata(dir).map_err(|e| e.to_string())?.is_symlink() {
+                return Err("Pi 扩展目录是符号链接，未写入".into());
+            }
+            let staging = dir.join(format!(".atoll-pi-{}-{}.tmp", std::process::id(), crate::now_ms()));
+            let mut out = fs::File::create_new(&staging).map_err(|e| e.to_string())?;
+            let result = out.write_all(want.as_bytes()).and_then(|_| out.sync_all()).and_then(|_| {
+                drop(out);
+                if previous.is_some() {
+                    fs::rename(&staging, file)
+                } else {
+                    fs::hard_link(&staging, file)
+                }
+            });
+            let _ = fs::remove_file(&staging);
+            result.map_err(|e| e.to_string())
+        }
+        _ => Err("未知的 Pi 扩展操作".into()),
     }
 }
 
@@ -3493,6 +3593,27 @@ mod tests {
                 std::env::set_var(key, value);
             }
         }
+    }
+
+    #[test]
+    fn pi_owns_only_its_generated_extension() {
+        let root = std::env::temp_dir().join(format!("atoll-pi-test-{}-{}", std::process::id(), crate::now_ms()));
+        let file = root.join("extensions").join("atoll-pi.ts");
+        let want = pi_wanted(47214, &root);
+        assert!(want.contains(r#"filled("pi")"#));
+        assert!(!want.contains("__ATOLL_"));
+        assert!(!is_our_omp(&want));
+        write_pi_file(&file, "install", &want).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), want);
+        write_pi_file(&file, "install", &pi_wanted(47215, &root)).unwrap();
+        write_pi_file(&file, "remove", "").unwrap();
+        assert!(!file.exists());
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "export default function personal() {}").unwrap();
+        assert!(write_pi_file(&file, "install", &want).is_err());
+        assert!(write_pi_file(&file, "remove", "").is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "export default function personal() {}");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -147,6 +147,25 @@
       },
     },
     {
+      id: 'pi',
+      name: 'Pi',
+      aka: 'pi-coding-agent',
+      via: 'extension',
+      call: 'piHooks',
+      site: 'agent:pi',
+      read: block('pi'),
+      in: ['ok', 'stale'],
+      good: ['ok'],
+      words: { stale: 's.ompStale', unreadable: 's.piUnreadable' },
+      caps: {
+        status: ['yes', 'ag.cap.status.pi'],
+        approve: ['part', 'ag.cap.approve.pi'],
+        choose: ['no', 'ag.cap.choose.pi'],
+        stats: ['part', 'ag.cap.stats.pi'],
+        mail: ['no', 'ag.cap.mail.no'],
+      },
+    },
+    {
       id: 'omp',
       name: 'omp',
       // Its project's name, beside its command's.

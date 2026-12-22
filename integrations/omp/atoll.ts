@@ -35,6 +35,8 @@
 // HTTP_PROXY too (tried with omp 18.11.1, Bun 1.4.3), where it fails or comes
 // to her from the proxy's process (no window to go to).
 import { spawn } from 'node:child_process'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import http from 'node:http'
 
 // Filled in as she writes the file (connection.rs omp_extension).
@@ -43,7 +45,9 @@ const PORT = Number(filled("__ATOLL_PORT__")) || 47213
 const EXE = filled("__ATOLL_EXE__")
 const DATA = filled("__ATOLL_DATA__")
 
-const PATH = '/hook?from=atoll&agent=omp'
+const PI = filled("__ATOLL_AGENT__") === 'pi'
+const TOKEN_PATH = filled("__ATOLL_TOKEN_PATH__")
+const PATH = PI ? '/hook?from=atoll&agent=pi' : '/hook?from=atoll&agent=omp'
 const ENSURE_FLAG = '--atoll-ensure-running'
 // How long a word to her may take, and the last one as omp exits.
 const POST_MS = 1500
@@ -59,7 +63,7 @@ const MAX_PLAN = 60 * 1000
 const MAX_TOOLS = 200
 
 // What every copy of this module shares in the process.
-const S = (globalThis.__atollOmp1 ??= {
+const S = (globalThis[PI ? '__atollPi1' : '__atollOmp1'] ??= {
   queue: Promise.resolve(),
   // Answered once (her up), and nothing tried until then (her not up).
   up: false,
@@ -67,6 +71,7 @@ const S = (globalThis.__atollOmp1 ??= {
   started: false,
   // The main session now: the one before ends as another begins.
   session: '',
+  approvals: false,
   // Each tool running: its name and arguments, for its end.
   tools: new Map(),
   // Each plan review she was asked: what she was shown.
@@ -113,6 +118,8 @@ function where(ctx) {
   const sm = ctx?.sessionManager
   const out = { session_id: call(sm, 'getSessionId') || '', cwd: call(sm, 'getCwd') || ctx?.cwd || '' }
   const title = call(sm, 'getSessionName')
+  const file = PI && call(sm, 'getSessionFile')
+  if (typeof file === 'string' && file) out.session_key = createHash('sha256').update(file.replace(/\\/g, '/')).digest('hex')
   if (typeof title === 'string' && title.trim()) out.session_title = clip(title, 200)
   return out
 }
@@ -124,16 +131,17 @@ function down() {
 
 // One event to her port: the text of her answer, or a rejection (not up,
 // not answering within ms, the connection dropped).
-function request(body, ms) {
+function request(body, ms, signal) {
   return new Promise((resolve, reject) => {
     const headers = { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }
-    const req = http.request({ host: '127.0.0.1', port: PORT, path: PATH, method: 'POST', headers, timeout: ms, agent: false }, res => {
+    const req = http.request({ host: '127.0.0.1', port: PORT, path: PATH, method: 'POST', headers, timeout: ms, agent: false, signal }, res => {
       let text = ''
       res.setEncoding('utf8')
       res.on('data', chunk => {
         text += chunk
+        if (text.length > 64 * 1024) res.destroy(new Error('响应过长'))
       })
-      res.on('end', () => resolve(text))
+      res.on('end', () => res.statusCode === 200 ? resolve(text) : reject(new Error('接入失败')))
       res.on('error', reject)
     })
     req.on('error', reject)
@@ -155,8 +163,12 @@ function post(event) {
   }
   const send = () => {
     if (Date.now() < S.downUntil) return undefined
-    return request(body, POST_MS).then(() => {
+    return request(body, POST_MS).then(text => {
       S.up = true
+      if (PI && S.session === event.session_id && ['SessionStart', 'UserPromptSubmit'].includes(event.hook_event_name)) {
+        const enabled = JSON.parse(text || '{}').piToolApprovals
+        if (typeof enabled === 'boolean') S.approvals = enabled
+      }
     }, down)
   }
   S.queue = S.queue.then(send, send).catch(() => {})
@@ -177,7 +189,7 @@ function startHer(source) {
   try {
     const env = { ...process.env, ATOLL_PORT: String(PORT) }
     if (filled(DATA)) env.ATOLL_DATA = filled(DATA)
-    const child = spawn(exe, [ENSURE_FLAG, 'omp', source], { detached: true, stdio: 'ignore', windowsHide: true, env })
+    const child = spawn(exe, [ENSURE_FLAG, PI ? 'pi' : 'omp', source], { detached: true, stdio: 'ignore', windowsHide: true, env })
     child.on('error', () => {})
     child.unref()
     // Up in a second or two: tried again soon.
@@ -188,6 +200,7 @@ function startHer(source) {
 function begin(ctx, source) {
   const here = where(ctx)
   if (S.session && S.session !== here.session_id) post({ hook_event_name: 'SessionEnd', session_id: S.session, cwd: here.cwd, reason: 'other' })
+  if (PI && S.session !== here.session_id) S.tools.clear()
   S.session = here.session_id
   post({ ...here, hook_event_name: 'SessionStart', source }).then(() => {
     if (!S.up) startHer(source)
@@ -240,7 +253,62 @@ function askPlan(e, ctx) {
     .catch(() => {})
 }
 
+// Pi 的 tool_call 能直接阻止执行。文件正文、替换文本和敏感命令不离开进程。
+const privateCommand = /(?:password|passwd|authorization|bearer|api[-_]?key|access[-_]?token|secret|private[-_]?key|sk-[a-z0-9_-]{12}|gh[pousr]_|github_pat_)/i
+const piTool = { bash: 'Bash', edit: 'Edit', write: 'Write' }
+function piFields(name, input) {
+  const fields = {}
+  if (typeof input?.path === 'string') fields.path = clip(input.path, 400)
+  if (typeof input?.command === 'string' && !privateCommand.test(input.command)) fields.command = clip(input.command, 400)
+  if (name === 'grep' && typeof input?.pattern === 'string') fields.pattern = clip(input.pattern, 200)
+  return fields
+}
+
+async function piApproval(e, ctx) {
+  if (!Object.hasOwn(piTool, e.toolName)) return
+  // Prismux 自己注入的 tool_call 负责计划模式、免审和确认，不能在它之前弹第二次。
+  const extension = process.env.PRISMUX_PI_MCP_EXTENSION_PATH
+  if (process.env.PRISMUX_THREAD_ID && extension && process.argv.includes(extension)) return
+  const here = where(ctx)
+  const blocked = { block: true, reason: 'Pi 工具操作未获批准。' }
+  const current = () => !ctx.signal?.aborted && S.session === here.session_id
+  await S.queue
+  if (!S.approvals) return
+  if (!current()) return blocked
+  const command = e.toolName === 'bash'
+  const target = command ? e.input?.command : e.input?.path
+  if (typeof target !== 'string' || !target.trim()) return blocked
+  const tool = piTool[e.toolName]
+  const id = e.toolCallId || ''
+  if (S.up && target.length <= 400 && !privateCommand.test(target) && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(target)) {
+    const nonce = randomBytes(16).toString('hex')
+    const event = { ...here, hook_event_name: 'PermissionRequest', tool_name: tool, tool_use_id: id, pi_nonce: nonce,
+      tool_input: command ? { command: target } : { file_path: target } }
+    try {
+      const result = JSON.parse(await request(JSON.stringify(event), ASK_MS, ctx.signal))
+      const behavior = result?.hookSpecificOutput?.decision?.behavior
+      if (behavior === 'deny' || !current()) return blocked
+      if (behavior === 'allow' && TOKEN_PATH && /^[0-9a-f]{64}$/.test(result.proof)) {
+        const token = (await readFile(TOKEN_PATH, 'utf8')).trim()
+        if (!/^[a-f0-9]{32,128}$/i.test(token)) return blocked
+        const fields = [nonce, here.session_id, id, tool, target]
+        const expected = createHmac('sha256', token).update('pi-approval:' + JSON.stringify(fields)).digest()
+        return timingSafeEqual(expected, Buffer.from(result.proof, 'hex')) && current() ? undefined : blocked
+      }
+    } catch {}
+  }
+  // 断联、交回、复杂命令由当前宿主的原生界面确认。无界面时不放行。
+  try {
+    if (current() && ctx.hasUI && await ctx.ui.confirm('Pi · ' + tool, target, { signal: ctx.signal }) && current()) return
+  } catch {}
+  return blocked
+}
+
 export default function atoll(pi) {
+  // 两个命令行工具可以共用 PI_CODING_AGENT_DIR。只让匹配当前进程的那份扩展生效。
+  const entry = process.argv.slice(0, 2).join('/').replace(/\\/g, '/')
+  if (PI ? /(?:^|\/)(?:omp(?:\.exe)?|@oh-my-pi)(?:\/|$)/i.test(entry)
+    : /(?:^|\/)(?:pi(?:\.exe)?|@earendil-works|@mariozechner)(?:\/|$)/i.test(entry)) return
   // Each handler: the main agent's alone, nothing thrown, nothing waited on.
   const on = (name, handle) =>
     pi.on(name, (e, ctx) => {
@@ -250,12 +318,14 @@ export default function atoll(pi) {
       return undefined
     })
 
-  on('session_start', (e, ctx) => void begin(ctx, 'startup'))
-  on('session_switch', (e, ctx) => void begin(ctx, 'resume'))
-  on('session_branch', (e, ctx) => void begin(ctx, 'resume'))
+  on('session_start', (e, ctx) => void begin(ctx, PI && ['resume','fork','reload'].includes(e.reason) ? 'resume' : 'startup'))
+  if (!PI) {
+    on('session_switch', (e, ctx) => void begin(ctx, 'resume'))
+    on('session_branch', (e, ctx) => void begin(ctx, 'resume'))
+  }
   on('before_agent_start', (e, ctx) => void tell(ctx, 'UserPromptSubmit', { prompt: clip(typeof e.prompt === 'string' ? e.prompt : '', 4000) }))
   on('tool_execution_start', (e, ctx) => {
-    const tool = { name: e.toolName || '', input: trimmed(e.args) ?? {}, intent: clip(e.intent || '', 200) }
+    const tool = { name: e.toolName || '', input: PI ? piFields(e.toolName, e.args) : trimmed(e.args) ?? {}, intent: clip(e.intent || '', 200) }
     remember(e.toolCallId, tool)
     void tell(ctx, 'PreToolUse', { tool_name: tool.name, tool_input: tool.input, tool_use_id: e.toolCallId || '', intent: tool.intent })
   })
@@ -270,8 +340,21 @@ export default function atoll(pi) {
     void tell(ctx, e.isError ? 'PostToolUseFailure' : 'PostToolUse', fields)
   })
   on('agent_end', (e, ctx) => {
-    if (!e.willContinue) void ended(ctx, e.messages)
+    if (!e.willContinue && !e.willRetry) void ended(ctx, e.messages)
   })
+  on('session_shutdown', (e, ctx) => {
+    const here = where(ctx)
+    const sent = post({ ...here, session_id: here.session_id || S.session, hook_event_name: 'SessionEnd', reason: 'exit' })
+    S.session = ''
+    S.tools.clear()
+    S.reviews.clear()
+    if (!S.up && !PI) return undefined
+    return Promise.race([sent, new Promise(done => setTimeout(done, LAST_MS))])
+  })
+  if (PI) {
+    on('tool_call', (e, ctx) => piApproval(e, ctx).catch(() => ({ block: true, reason: '审批无法完成。' })))
+    return
+  }
   on('tool_approval_requested', (e, ctx) => {
     const tool = S.tools.get(e.toolCallId)
     void tell(ctx, 'ApprovalRequested', { tool_name: e.toolName || tool?.name || '', tool_input: tool?.input ?? {}, tool_use_id: e.toolCallId || '', intent: tool?.intent || '' })
@@ -285,12 +368,4 @@ export default function atoll(pi) {
     void tell(ctx, 'PostToolUse', { tool_name: 'ExitPlanMode', tool_input: input, tool_use_id: e.reviewId, choice: e.choice || '', by: e.by || '' })
   })
   // The last word, waited on a moment (omp exits after it) while she is up.
-  on('session_shutdown', (e, ctx) => {
-    const here = where(ctx)
-    const sent = post({ ...here, session_id: here.session_id || S.session, hook_event_name: 'SessionEnd', reason: 'exit' })
-    S.session = ''
-    S.tools.clear()
-    if (!S.up) return undefined
-    return Promise.race([sent, new Promise(done => setTimeout(done, LAST_MS))])
-  })
 }

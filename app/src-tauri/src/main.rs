@@ -237,6 +237,7 @@ pub struct Shared {
     // And OpenCode's, from her plugin in it.
     pub opencode_seen: std::sync::atomic::AtomicU64,
     pub omp_seen: std::sync::atomic::AtomicU64,
+    pub pi_seen: std::sync::atomic::AtomicU64,
     // And ZCode's.
     pub zcode_seen: std::sync::atomic::AtomicU64,
     // And DeepSeek Harness's.
@@ -2170,6 +2171,7 @@ fn main() {
             settings::settings_agy_hooks,
             settings::settings_opencode,
             settings::settings_omp_hooks,
+            settings::settings_pi_hooks,
             settings::settings_zcode_hooks,
             settings::settings_dsh_hooks,
             settings::settings_reasonix_hooks,
@@ -2327,6 +2329,7 @@ fn main() {
                 agy_seen: std::sync::atomic::AtomicU64::new(0),
                 opencode_seen: std::sync::atomic::AtomicU64::new(0),
                 omp_seen: std::sync::atomic::AtomicU64::new(0),
+                pi_seen: std::sync::atomic::AtomicU64::new(0),
                 zcode_seen: std::sync::atomic::AtomicU64::new(0),
                 dsh_seen: std::sync::atomic::AtomicU64::new(0),
                 reasonix_seen: std::sync::atomic::AtomicU64::new(0),

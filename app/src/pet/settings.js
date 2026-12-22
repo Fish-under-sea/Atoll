@@ -2348,6 +2348,7 @@
     const waits = WAITS.map(w => [w, w >= 60 ? T('settings.minutes', { n: Math.round(w / 60) }) : T('settings.seconds', { n: w })])
     return `${sec(T('settings.prompts'))}<div class="grp">${row(esc(T('settings.promptWait')), esc(T('settings.promptWaitNote')), seg('promptWaitSec', waits, s.promptWaitSec))}
       ${row(esc(T('settings.appAsks')), esc(T('settings.appAsksNote')), sw('appAsks', s.appAsks !== false))}
+      ${Agents.here(snap).includes('pi') ? row(esc(T('settings.piToolApprovals')), esc(T('settings.piToolApprovalsNote')), sw('piToolApprovals', s.piToolApprovals === true)) : ''}
       ${row(esc(T('settings.askApi')), esc(T('settings.askApiNote')), sw('askApi', s.askApi === true))}</div>`
   }
 
@@ -4691,7 +4692,7 @@
     if (tool === 'codex' && state === 'set' && !codexTrusted()) return `<div class="wc-tnote warn">${T('wc.codexLeft')}</div>`
     if (tool === 'opencode' && state === 'set') return `<div class="wc-tnote"><div>${T('wc.opencodeLeft')}</div><div class="wc-where">${T('wc.created', { path: mono(file) })}${undo}</div></div>`
     // omp: a file of our own in its agent folder, nothing of omp's changed.
-    if (tool === 'omp' && state === 'set') return `<div class="wc-tnote"><div>${T('wc.ompLeft')}</div><div class="wc-where">${T('wc.ompWritten', { path: mono(file) })}${undo}</div></div>`
+    if (['pi', 'omp'].includes(tool) && state === 'set') return `<div class="wc-tnote"><div>${T(`wc.${tool}Left`)}</div><div class="wc-where">${T(`wc.${tool}Written`, { path: mono(file) })}${undo}</div></div>`
     return state === 'failed' ? failedHTML(tool) : ''
   }
 
@@ -4707,7 +4708,7 @@
     const sub = `${T('wc.sub1')}${tools.some(tool => Agents.byId(tool).caps.approve[0] !== 'no') ? T('wc.subAsk') : ''}${T('wc.sub2')}${many ? T('wc.subMany') : ''}`
     // OpenCode alone: a file of ours, nothing backed up, and she is not woken
     // by it; omp alone: a file of its own is written, nothing to back up.
-    const safeKeys = many ? ['wc.safeMany', 'wc.safe2', 'wc.safe3'] : tools[0] === 'opencode' ? ['wc.safe.opencode', 'wc.safeOc2', 'wc.safeOc3'] : tools[0] === 'omp' ? ['wc.safe.omp', 'wc.safe3'] : [`wc.safe.${tools[0]}`, 'wc.safe2', 'wc.safe3']
+    const safeKeys = many ? ['wc.safeMany', 'wc.safe2', 'wc.safe3'] : tools[0] === 'opencode' ? ['wc.safe.opencode', 'wc.safeOc2', 'wc.safeOc3'] : ['pi', 'omp'].includes(tools[0]) ? [`wc.safe.${tools[0]}`, 'wc.safe3'] : [`wc.safe.${tools[0]}`, 'wc.safe2', 'wc.safe3']
     const safe = safeKeys.map(k => `<div><span class="fi">\uE73E</span><span>${T(k)}</span></div>`).join('')
     // Claude Code's plugin, while it is here and not written.
     const commands = snap.pluginCommands || []
@@ -5248,6 +5249,7 @@
       if (key === 'widgetNudge') return patch({ widgetNudge: s.widgetNudge === false })
       if (key === 'mailCodes') return patch({ mailCodes: s.mailCodes === false })
       if (key === 'appAsks') return patch({ appAsks: s.appAsks === false })
+      if (key === 'piToolApprovals') return patch({ piToolApprovals: s.piToolApprovals !== true })
       if (key === 'askApi') return patch({ askApi: s.askApi !== true })
       if (key === 'agyEfficiencyMode') return patch({ agyEfficiencyMode: s.agyEfficiencyMode === false })
       // One of the monitor's parts on or off.

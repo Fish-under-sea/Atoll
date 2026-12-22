@@ -74,8 +74,8 @@ pub fn hook_who(agent: &str, event: &str, more: &[&str], parents: &[String]) -> 
 // it with CLAUDE_CODE_ENTRYPOINT set (`claude`: cli, claude-desktop for the
 // desktop app's Code tab, ...; "" when only CLAUDECODE says it is Claude Code).
 pub fn ensure_who(after_flag: &[String], event: Option<&Value>, claude: Option<&str>, parents: &[String]) -> String {
-    if after_flag.first().map(String::as_str) == Some("omp") {
-        return hook_who("omp", "SessionStart", &[after_flag.get(1).map_or("", String::as_str)], parents);
+    if let Some(agent @ ("omp" | "pi")) = after_flag.first().map(String::as_str) {
+        return hook_who(agent, "SessionStart", &[after_flag.get(1).map_or("", String::as_str)], parents);
     }
     let field = |key: &str| event.and_then(|e| e.get(key)).and_then(Value::as_str).unwrap_or("");
     let agent = if claude.is_some() { "Claude Code" } else { "an agent" };

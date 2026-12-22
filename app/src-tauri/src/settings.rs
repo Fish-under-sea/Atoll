@@ -12,12 +12,13 @@ const REPO: &str = "https://github.com/Fish-under-sea/Atoll";
 
 // Each agent's own page, by its id (src/pet/agents.js), for the Agent page's
 // other supported tools: the only pages it may open.
-const AGENT_SITES: [(&str, &str); 8] = [
+const AGENT_SITES: [(&str, &str); 9] = [
     ("claude", "https://claude.com/product/claude-code"),
     ("codex", "https://developers.openai.com/codex"),
     ("agy", "https://antigravity.google/"),
     ("opencode", "https://opencode.ai/"),
     ("omp", "https://github.com/can1357/oh-my-pi"),
+    ("pi", "https://pi.dev/"),
     ("zcode", "https://zcode.z.ai/"),
     ("dsh", "https://github.com/deepseek-ai/deepseek-harness"),
     ("reasonix", "https://github.com/esengine/DeepSeek-Reasonix"),
@@ -57,6 +58,7 @@ pub fn snapshot(sh: &Shared) -> Value {
     // conn and omp are still what the snapshot below reports.
     let conn = connection::connection(sh.port);
     let omp = connection::omp_hooks_status(sh.port);
+    let pi_file = connection::pi_file();
     if connection::note_connected(connection::any_connected(sh.port)) {
         sh.redraw();
     }
@@ -138,6 +140,12 @@ pub fn snapshot(sh: &Shared) -> Value {
         // omp's extension (connection.rs): in its agent folder, and each
         // profile's (more: how many besides the first); whether any omp
         // event came; whether omp is on this computer at all.
+        "pi": {
+            "hooks": connection::pi_hooks_status(sh.port, &sh.dir),
+            "file": pi_file.to_string_lossy(),
+            "fileShown": connection::shown_path(&pi_file),
+            "seen": sh.pi_seen.load(Ordering::SeqCst) > 0,
+        },
         "omp": {
             "hooks": omp,
             "file": omp_files.first().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -650,7 +658,7 @@ fn is_ok(sh: &Shared, key: &str, v: &Value) -> bool {
         // How much mail is kept whole offline (mail/store.rs Offline).
         "mailOffline" => matches!(v.as_str(), Some("90d" | "year" | "all" | "opened")),
         "mailCodes" => is_bool,
-        "appAsks" | "askApi" => is_bool,
+        "appAsks" | "askApi" | "piToolApprovals" => is_bool,
         "mailAgentConf" => mail::agent::is_conf_ok(v),
         // How mail reaches its servers (mail/proxy.rs): its own way, or the General page's.
         "mailProxy" => mail::proxy::is_page_way(v),
@@ -996,6 +1004,15 @@ pub async fn settings_opencode(app: AppHandle, action: String) -> Value {
 pub async fn settings_zcode_hooks(app: AppHandle, action: String) -> Value {
     let sh = shared(&app);
     match connection::write_zcode_hooks(&action) {
+        Ok(()) => json!({ "ok": true, "snapshot": snapshot(&sh) }),
+        Err(error) => json!({ "ok": false, "kind": connection::error_kind(&error), "error": error, "snapshot": snapshot(&sh) }),
+    }
+}
+
+#[tauri::command]
+pub async fn settings_pi_hooks(app: AppHandle, action: String) -> Value {
+    let sh = shared(&app);
+    match connection::write_pi_hooks(&action, sh.port, &sh.dir) {
         Ok(()) => json!({ "ok": true, "snapshot": snapshot(&sh) }),
         Err(error) => json!({ "ok": false, "kind": connection::error_kind(&error), "error": error, "snapshot": snapshot(&sh) }),
     }
