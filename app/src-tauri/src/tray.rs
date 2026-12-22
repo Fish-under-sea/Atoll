@@ -86,7 +86,7 @@ pub fn menu(sh: &Shared, over: Over) -> tauri::Result<Menu<Wry>> {
         pets.append(&MenuItem::with_id(app, "none", t("menu.noPets"), false, None::<&str>)?)?;
     }
     let current = settings.get("pet").and_then(|v| v.as_str()).unwrap_or("");
-    for p in &found {
+    for p in found.iter() {
         pets.append(&CheckMenuItem::with_id(app, format!("pet:{}", p.id), &p.name, true, p.id == current, None::<&str>)?)?;
     }
     menu.append(&pets)?;

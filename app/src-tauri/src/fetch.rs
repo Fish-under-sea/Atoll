@@ -499,7 +499,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("wakuwaku-whole-{}", std::process::id()));
         let _ = fs::remove_dir_all(&data);
         let dir = data.join("pets");
-        let mine = |data: &Path| crate::data::pets(data).into_iter().find(|p| p.id == DEFAULT_PET && p.sheet.starts_with(data));
+        let mine = |data: &Path| crate::data::pets(data).iter().find(|p| p.id == DEFAULT_PET && p.sheet.starts_with(data)).cloned();
         // One being put in (its sheet in .claude-chan.new) is no pet.
         let stage = dir.join(format!(".{DEFAULT_PET}.new"));
         fs::create_dir_all(&stage).unwrap();

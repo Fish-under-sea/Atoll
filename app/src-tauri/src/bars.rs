@@ -769,7 +769,8 @@ pub fn refresh(sh: &Shared) {
     let edge = island::edge(sh);
     let asks = waiting(&sh.asks.lock().unwrap().views());
     let pet = sh.setting("pet");
-    let sprite = crate::data::pets(&sh.dir).into_iter().find(|p| Some(p.id.as_str()) == pet.as_str());
+    let pets = crate::data::pets(&sh.dir);
+    let sprite = pets.iter().find(|p| Some(p.id.as_str()) == pet.as_str());
     for (label, mon, sf, sent, paper) in bars {
         let state = json!({
             "edge": edge.word(),
