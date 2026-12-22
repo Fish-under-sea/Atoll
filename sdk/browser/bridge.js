@@ -190,6 +190,10 @@
       if (typeof pageId !== 'string' || !pageId) throw new Error('openPage 需要一个页面 ID')
       return send('dock.dock.openPage', { page: pageId })
     },
+    // 请求主岛在本插件运行期间保持展开，停用时由宿主自动清理。
+    async keepAlive(enabled = true) {
+      return send('dock.dock.keepAlive', { on: enabled !== false })
+    },
     // 2.3.4（#88 H10）：登记一块浮窗占位 {x,y,w,h}（页面逻辑像素），主岛据此避让；
     // 并可把自身矩形纳入主岛命中/拖放面。handle 可选（缺省按本次会话生成）。
     async reserve(rect, handle) {

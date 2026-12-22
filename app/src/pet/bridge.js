@@ -108,6 +108,8 @@
     // way or not, and its closed size (island.js setStow).
     onUnder: on('island:under'),
     onCalled: on('island:called'),
+    // 插件在使用原生会话时可以请求主岛保持可见，停用插件后宿主会撤销该请求。
+    onKeepAlive: on('island:keep-alive'),
     // 胶囊尺寸是逻辑像素，OLED 位移已经是物理像素，不能再乘页面缩放。
     stow: (stowed, width, height, oled) => send('island_stow', { stowed: stowed === true, width: Number(width) || 0, height: Number(height) || 0, oled }),
     // 2.2.2：外部窗口 Hook 的按需上报。只有宿主说有插件在听时（island:watch-dock），

@@ -720,7 +720,7 @@ fn page_with_context(context: &Context, plugin: &str, digest: &str, generation: 
         "dock.fileDrop.subscribe" => subscribe(context, plugin, generation, params),
         "dock.fileDrop.unsubscribe" => unsubscribe(plugin, generation, params),
         // 2.2.2：主岛几何与状态归 plugin_dock，窗口模块只做转发（含 2.3.4 H10 占位）。
-        "dock.dock.rect" | "dock.dock.subscribe" | "dock.dock.unsubscribe" | "dock.dock.openPage" | "dock.dock.reserve" | "dock.dock.release" => crate::plugin_dock::page(context, plugin, method, params),
+        "dock.dock.rect" | "dock.dock.subscribe" | "dock.dock.unsubscribe" | "dock.dock.openPage" | "dock.dock.keepAlive" | "dock.dock.reserve" | "dock.dock.release" => crate::plugin_dock::page(context, plugin, method, params),
         _ => Err("插件窗口方法无效".into()),
     }
 }
@@ -741,7 +741,7 @@ pub fn backend(context: &Context, plugin: &str, generation: u64, method: &str, p
         "host.windows.list" => list(context, plugin, generation),
         "host.fileDrop.subscribe" => subscribe(context, plugin, generation, params),
         "host.fileDrop.unsubscribe" => unsubscribe(plugin, generation, params),
-        "host.dock.rect" | "host.dock.subscribe" | "host.dock.unsubscribe" | "host.dock.openPage" | "host.dock.reserve" | "host.dock.release" => crate::plugin_dock::backend(context, plugin, generation, method, params),
+        "host.dock.rect" | "host.dock.subscribe" | "host.dock.unsubscribe" | "host.dock.openPage" | "host.dock.keepAlive" | "host.dock.reserve" | "host.dock.release" => crate::plugin_dock::backend(context, plugin, generation, method, params),
         // 2.2.3（B3）：把本窗口里的文件拖回资源管理器。
         "host.windows.beginDragOut" => begin_drag_out(plugin, generation, params),
         _ => Err("插件窗口方法无效".into()),
