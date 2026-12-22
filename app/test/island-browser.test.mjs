@@ -461,3 +461,41 @@ test('玻璃背板在展开弹簧结束后跟随 OLED 位移，收起到任务�
     await eventually(() => evaluate("document.querySelector('#island').dataset.view === 'compact' && !geometry()"))
   })
 })
+
+test('#103 多档缩放与左中右锚点下，胶囊移动量始终等于上报的物理像素', options, async () => {
+  await withPreview(async ({ evaluate, resize }) => {
+    await evaluate(`(() => {
+      Fake.set({ home: 'island', reducedMotion: true, sessions: [Fixtures.session('working')] })
+      Fake.push()
+      window.checkShift = async (side, step) => {
+        Date.now = () => step * 150000
+        const setShift = on => {
+          Fake.set({ config: { oledShift: on, islandPos: side } })
+          Fake.emit('pet:update', Fake.payload())
+          const node = document.getElementById('island')
+          const { x, y } = node.getBoundingClientRect()
+          return { x, y, width: node.offsetWidth, height: node.offsetHeight }
+        }
+        const before = setShift(false)
+        const after = setShift(true)
+        await new Promise(r => requestAnimationFrame(r))
+        const sent = Fake.called('island_stow').at(-1).args
+        return { side: Island.anchor(), dpr: devicePixelRatio, offset: sent.oled,
+          dx: (after.x - before.x) * devicePixelRatio, dy: (after.y - before.y) * devicePixelRatio,
+          before, after, size: [sent.width, sent.height] }
+      }
+    })()`)
+    for (const dpr of [1, 1.25, 1.5, 1.75, 2]) {
+      await resize(dpr, 1200)
+      for (const [side, step] of [['left', 0], ['center', 20], ['right', 24]]) {
+        const row = await evaluate(`checkShift('${side}', ${step})`)
+        assert.equal(row.dpr, dpr)
+        assert.equal(row.side, side)
+        assert.deepEqual([row.before.width, row.before.height], row.size)
+        assert.deepEqual([row.after.width, row.after.height], row.size)
+        assert.deepEqual(row.offset, step === 0 ? [-2, -2] : step === 20 ? [-2, 2] : [2, 2])
+        assert.ok(Math.abs(row.dx - row.offset[0]) < 0.001 && Math.abs(row.dy - row.offset[1]) < 0.001, JSON.stringify(row))
+      }
+    }
+  })
+})
