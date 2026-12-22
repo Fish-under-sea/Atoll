@@ -1169,10 +1169,8 @@ body.pk-dragging .pk-toasts {
   font-size: 11.5px;
 }
 
-/* --- In her island: the members pinned at its end (five at most) -------------------------
-   Short of room (island.js fitPinned): a pin's value goes (.short; the
-   monitor's readings its glyph alone), then the leftmost pins (.gone), a
-   "+k" before the rest. */
+/* 胶囊末端最多固定五项。空间不足时由 capsule-view.js 的 fitPinned 折叠数值（.short），
+   监控只留图标，再从左侧逐个隐藏（.gone），用「+k」标出隐藏数量。 */
 #island-compact .pinned {
   gap: 8px;
 }

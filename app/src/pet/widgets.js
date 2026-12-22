@@ -147,8 +147,33 @@
   // has the network's small triangle, down or up, at its glyph's corner
   // (.wg.rd, .wg.wr), the cell no wider.
   const MARK = { read: ' rd', write: ' wr' }
+  const glyphClass = p => 'wg' + (p.icon === 'down' || p.icon === 'up' ? ' tri' : MARK[p.kind] || '')
   const cellHTML = p =>
-    `<span class="wcell${isHigh(p) ? ' high' : ''}" style="--p:${shareOf(p)}%"><span class="wg${p.icon === 'down' || p.icon === 'up' ? ' tri' : MARK[p.kind] || ''}" aria-hidden="true">&#x${glyphOf(p)};</span><b>${esc(p.text)}</b></span>`
+    `<span class="wcell${isHigh(p) ? ' high' : ''}" style="--p:${shareOf(p)}%"><span class="${glyphClass(p)}" aria-hidden="true">&#x${glyphOf(p)};</span><b>${esc(p.text)}</b></span>`
+
+  // 复用原有格子。文本变化直接更新文本节点，图标和告警仍取自与首绘一致的函数。
+  function updateParts(box, parts) {
+    if (box.childElementCount !== parts.length) {
+      box.innerHTML = parts.map(cellHTML).join('')
+      return
+    }
+    const write = (node, text) => {
+      if (node.textContent === text) return
+      if (node.firstChild) node.firstChild.data = text
+      else node.textContent = text
+    }
+    parts.forEach((p, i) => {
+      const cell = box.children[i]
+      const glyph = cell.firstElementChild
+      const cls = glyphClass(p)
+      if (glyph.className !== cls) glyph.className = cls
+      write(glyph, String.fromCodePoint(parseInt(glyphOf(p), 16) || 0xfffd))
+      write(cell.lastElementChild, String(p.text ?? ''))
+      cell.classList.toggle('high', isHigh(p))
+      const share = shareOf(p) + '%'
+      if (cell.style.getPropertyValue('--p') !== share) cell.style.setProperty('--p', share)
+    })
+  }
 
   // The monitor's readings as markup, in a line.
   const partsHTML = w => (partsOf(w) || []).map(cellHTML).join('')
@@ -475,6 +500,7 @@
     words,
     partsOf,
     partsHTML,
+    updateParts,
     rowsOf,
     isHigh,
     rowsHTML,

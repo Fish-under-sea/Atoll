@@ -416,10 +416,6 @@
     const still = widgets.findIndex(w => w.id === was)
     if (still >= 0) widgetAt = still
   }
-  // What the compact island showed last, and when something else came: it
-  // slides in, and carries on sliding in when the island is drawn again.
-  let shownKey = ''
-  let turnedAt = 0
   // The compact island's width, as drawn last.
   let compactWidth = MIN_W
   let spinTimer = null
@@ -584,6 +580,19 @@
 
   // --- The shapes ---------------------------------------------------------------
 
+  const compactView = CapsuleView.mount(compact, { el, stillHer })
+  let compactScreen = [innerWidth, devicePixelRatio]
+  function invalidatePins() {
+    compactView.invalidate()
+    if (isOn() && pinsNow.length && view && !isSide()) update()
+  }
+  window.addEventListener('resize', () => {
+    if (compactScreen[0] === innerWidth && compactScreen[1] === devicePixelRatio) return
+    compactScreen = [innerWidth, devicePixelRatio]
+    invalidatePins()
+  })
+  document.fonts?.addEventListener?.('loadingdone', invalidatePins)
+
   function fillCompact() {
     // A side bar's upright capsule: her portrait (as the island draws it, or
     // a still one while she is out) and her session's clock under it; its
@@ -604,119 +613,37 @@
       compactWidth = sideCapsule(hint || !!at).width
       return
     }
-    compact.title = isHinting() ? t(lang, 'hint.tip', { list: toolNames() }) : ''
-    // Three places: her at the left (her portrait while she is out), a line
-    // of words cut short in the middle, a short value at its right (the
-    // clock, a widget's number), with "+N" for the other sessions before it;
-    // then, pinned, the monitor's readings at the island's right end.
+    const hint = isHinting()
     const widget = shownWidget()
-    let words, value, key
-    if (isHinting()) {
-      // Not connected: "Connect Claude Code ›" in the accent, no clock.
-      words = el('span', 'label hint', t(lang, 'hint.connect'))
-      words.append(el('span', 'fi hchev', '\uE76C'))
-      value = el('span', 'clock', '')
-      key = 'hint'
+    const line = { label: '', value: '', color: '' }
+    if (hint) {
+      Object.assign(line, { kind: 'hint', key: 'hint', label: t(lang, 'hint.connect') })
     } else if (widget && Widgets.partsOf(widget)) {
-      words = el('span', 'label wparts')
-      words.innerHTML = Widgets.partsHTML(widget)
-      value = el('span', 'clock')
-      key = `w:${widget.id}`
+      Object.assign(line, { kind: 'parts', key: 'w:' + widget.id, parts: Widgets.partsOf(widget) })
     } else if (widget) {
       const said = Widgets.words(lang, widget, isDetailed())
-      words = el('span', 'label wlabel')
-      words.insertAdjacentHTML('afterbegin', Widgets.iconHTML(widget, lang))
-      words.firstChild.style.color = ink(widget.color) || hue().idle
-      words.append(said.label)
-      value = el('span', 'clock wvalue', said.value)
-      value.style.color = ink(widget.color) || hue().idle
-      key = `w:${widget.id}`
+      Object.assign(line, { kind: 'widget', key: 'w:' + widget.id, icon: Widgets.iconHTML(widget, lang),
+        color: ink(widget.color) || hue().idle, label: said.label, value: said.value })
     } else {
-      words = el('span', 'label', Status.brief(lang, now, { detailed: isDetailed() }))
-      value = el('span', 'clock', time())
-      // Kept up each second in place (tickTimes).
-      value.dataset.live = 'time'
-      value.style.color = hue()[now.mood]
-      key = `s:${now.id || ''}:${now.mood}`
+      Object.assign(line, { kind: 'session', key: 's:' + (now.id || '') + ':' + now.mood,
+        label: Status.brief(lang, now, { detailed: isDetailed() }), value: time(), color: hue()[now.mood] })
     }
-    // The other sessions, as "+N" (the island's open lines list them).
-    const more = now.others > 0 ? el('span', 'more', `+${now.others}`) : null
-    if (more) more.style.color = hue()[second] || hue().working
-    // What takes turns, together: it slides in when it is something else.
-    const turning = el('span', 'turning')
-    turning.append(words, ...(more ? [more] : []), value)
-    const isBare = !words.textContent && !value.textContent && !more
-    // picker.js: the members pinned at its end (five at most, capsule.js): the
-    // monitor's readings as they were, another its glyph and value.
-    const pinned = pinsNow.length ? el('span', 'pinned') : null
-    if (pinned) pinned.innerHTML = pinsNow.map(pinHTML).join('')
-    compact.replaceChildren(...(isHome() ? [] : [stillHer(24)]), ...(isBare && pinned ? [] : [turning]), ...(pinned ? [pinned] : []))
-    compact.classList.toggle('bare', isBare)
-    // As many as there is room for (fitPins), what it says in the middle as wide as set.
-    if (pinned && !screenTop?.notch) {
-      if (isBare) compact.style.width = ''
-      fitPinned(pinned, pinRoom(isBare ? compact.offsetWidth - pinned.offsetWidth : slotWidth() + 12))
-    }
-    // As wide as set, and the readings' width more when pinned (their own,
-    // fixed); just her (and the readings) with nothing to say.
-    // Round a notch: always tucked into it, just as wide and empty, whatever
-    // goes on, so the menu bar's icons by it stay in sight and the notch is
-    // left to the app that lives there (Atoll and the like: the user's call,
-    // 2026-10-14). Her tray icon drops it open (peek); a prompt opens it.
-    const tucked = !!screenTop?.notch
-    body.classList.toggle('tucked', tucked)
-    compact.style.width = tucked
-      ? `${screenTop.notch}px`
-      : isBare && !screenTop?.notch
-        ? ''
-        : `${slotWidth() + (pinned?.offsetWidth ? pinned.offsetWidth + 12 : 0)}px`
-    compactWidth = compact.style.width ? parseFloat(compact.style.width) : Math.max(MIN_W, compact.offsetWidth)
-    if (key !== shownKey) {
-      if (shownKey && view === 'compact') turnedAt = Date.now()
-      shownKey = key
-    }
-    const into = Date.now() - turnedAt
-    if (into < TURN_MS) {
-      turning.classList.add('turn')
-      turning.style.animationDelay = `-${into}ms`
-    }
+    if (now.others > 0) line.extra = { count: now.others, color: hue()[second] || hue().working }
+    const items = pinsNow.map(w => {
+      const parts = Widgets.partsOf(w)
+      const value = parts ? '' : WCards.briefOf(w, { lang, light: inkLight, detailed: isDetailed() }).value
+      return { id: w.id, icon: Widgets.iconHTML(w, lang), color: ink(w.color) || hue().idle, parts, value }
+    })
+    body.classList.toggle('tucked', !!screenTop?.notch)
+    compactWidth = compactView.draw({
+      line, items, room: pinRoom, slot: slotWidth(), notch: screenTop?.notch, minWidth: MIN_W,
+      title: hint ? t(lang, 'hint.tip', { list: toolNames() }) : '',
+      photo: isHome() ? null : { key: JSON.stringify([spriteUrl, now.mood, inkLight]), px: 24 },
+      pinTitle: i => WCards.titleOf(pinsNow[i], isleCtx()),
+      animate: view === 'compact' && !quiet && !stillMotion(),
+    })
   }
 
-  // A pin at the capsule's end: its glyph and value; the monitor its
-  // readings, or (short of room) its glyph alone.
-  function pinHTML(w) {
-    const color = ink(w.color) || hue().idle
-    if (Widgets.partsOf(w)) return `<span class="wpin wmon"><span class="wmfull">${Widgets.partsHTML(w)}</span><span class="wmico" style="color:${color}">${Widgets.iconHTML(w, lang)}</span></span>`
-    return `<span class="wpin" style="color:${color}">${Widgets.iconHTML(w, lang)}<b>${WCards.esc(WCards.briefOf(w, { lang, light: inkLight, detailed: isDetailed() }).value)}</b></span>`
-  }
-  // Five pinned (the user's call of 2026-10-17) may not fit: each measured
-  // with its value and as its glyph alone, capsule.js fitPins says which
-  // shows how (the values going from the left first, the monitor's
-  // readings last, then the others' that fit back; then the leftmost out,
-  // a "+k" before the rest, their names in its tip).
-  function fitPinned(pinned, room) {
-    const nodes = [...pinned.children]
-    const sizes = nodes.map(n => {
-      const full = n.offsetWidth
-      n.classList.add('short')
-      const icon = n.offsetWidth
-      n.classList.remove('short')
-      return { full, icon, monitor: n.classList.contains('wmon') }
-    })
-    const more = el('span', 'wpmore', `+${nodes.length}`)
-    pinned.prepend(more)
-    const cs = getComputedStyle(pinned)
-    const own = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.borderLeftWidth) || 0)
-    const fit = window.Capsule.fitPins(sizes, room - own, { gap: parseFloat(cs.columnGap) || 8, plus: more.offsetWidth })
-    nodes.forEach((n, i) => {
-      n.classList.toggle('short', fit.modes[i] === 'icon')
-      n.classList.toggle('gone', fit.modes[i] === 'hidden')
-    })
-    more.textContent = `+${fit.more}`
-    more.hidden = !fit.more
-    more.title = pinsNow.filter((_, i) => fit.modes[i] === 'hidden').map(w => WCards.titleOf(w, isleCtx())).join('、')
-    pinned.classList.toggle('gone', fit.modes.every(m => m === 'hidden') && !fit.more)
-  }
   // The most the pins may take (the line before them too): at the top, what
   // keeps the island in its window as it is (the window spans the whole work
   // area, island.rs size_for, so its width is no limit and the island may
@@ -740,8 +667,6 @@
     return now + free - RUNS_APART - head
   }
 
-  // How long something new takes to slide into the compact island.
-  const TURN_MS = 320
   // Its readings at the closed island's end (or the taskbar's monitor part):
   // its setting, unless it is put on the desktop or on the taskbar (§7); the
   // taskbar her home, while the strip has that part (taken off it, #53, it
@@ -5054,7 +4979,17 @@
     body.classList.toggle('compact-her', view === 'compact' || view === 'settings')
     if (spriteUrl) sheetImage(herSheet, spriteUrl)
     fillCompact()
-    fillExpanded()
+    // 关闭时保留淡出所需的旧行，完成后释放。关闭详情立即清空，避免旧文件名留在隐藏节点。
+    if (view === 'expanded') fillExpanded()
+    else if (expanded.firstChild) {
+      if (!isDetailed() || stillMotion()) expanded.replaceChildren()
+      else if (was === 'expanded') {
+        const old = expanded.firstChild
+        setTimeout(() => {
+          if (view !== 'expanded' && expanded.firstChild === old) expanded.replaceChildren()
+        }, 180)
+      }
+    }
     fillBar()
 
     const want = sizeOf(view)

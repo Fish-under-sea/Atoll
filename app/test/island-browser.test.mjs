@@ -92,3 +92,41 @@ test('会话变化不重写外观，切换明暗和清空自定义颜色不残�
     assert.deepEqual(result.rewrites, [])
   })
 })
+
+test('紧凑胶囊原位更新文字、警戒颜色和读数，展开后才构建最新详情', options, async () => {
+  await withPreview(async ({ evaluate, resize }) => {
+    await evaluate(`(() => {
+      const patch = Scenes.worldFor(Scenes.byId('scene-island-home'), Fixtures)
+      Fake.set({ ...patch, home: 'island', sessions: [Fixtures.session('working')], reducedMotion: true })
+      Fake.push()
+      window.compact = document.getElementById('island-compact')
+      window.expanded = document.getElementById('island-expanded')
+      window.sample = Fake.payload()
+    })()`)
+    await eventually(() => evaluate("compact.querySelector('.wmon .wcell b')?.textContent"))
+    const first = await evaluate(`(() => {
+      const label = compact.querySelector('.label')
+      const cell = compact.querySelector('.wmon .wcell')
+      const monitor = sample.widgets.find(w => w.id === 'monitor')
+      sample.step.vars.file = 'current-file.js'
+      Fake.emit('pet:update', sample)
+      Object.assign(monitor.value.parts[0], { text: '99%', icon: 'cpu' })
+      Fake.emit('pet:widgets', { widgets: sample.widgets })
+      return { label: label.isConnected && label.textContent, value: cell.isConnected && cell.querySelector('b').textContent,
+        high: cell.classList.contains('high'), fill: cell.style.getPropertyValue('--p'), hidden: expanded.childElementCount }
+    })()`)
+    assert.match(first.label || '', /current-file\.js/)
+    assert.equal(first.value, '99%')
+    assert.equal(first.high, true)
+    assert.equal(first.fill, '99%')
+    assert.equal(first.hidden, 0)
+    await resize(1, 400)
+    await eventually(() => evaluate("compact.querySelector('.wmon').classList.contains('short') || compact.querySelector('.pinned').classList.contains('gone')"))
+    await resize(1, 1500)
+    await eventually(() => evaluate("compact.querySelector('.wmon .wmfull').offsetWidth > 0"))
+    await evaluate("Preview.hover('#island')")
+    await eventually(() => evaluate("document.getElementById('island').dataset.view === 'expanded' && expanded.textContent.includes('current-file.js')"))
+    await evaluate("sample.config.details = false; Fake.emit('pet:update', sample)")
+    assert.equal(await evaluate("document.getElementById('island').textContent.includes('current-file.js')"), false)
+  })
+})
