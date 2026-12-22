@@ -338,3 +338,126 @@ test('宠物离岛或页面隐藏后停止原来的动画，恢复时只播放�
     assert.ok(await evaluate("changes('#island-compact .still-her')") > 0)
   })
 })
+
+test('玻璃背板随可见性、材质、系统透明度和自定义壁纸切换，尺寸相同时去重', options, async () => {
+  await withPreview(async ({ evaluate, call }) => {
+    await evaluate(`(() => {
+      window.drawGlass = (change = {}, extra = {}) => {
+        Fake.set({ home: 'island', mode: 'light', reducedMotion: true, config: {
+          dockLook: { mode: 'glass', accentMode: 'system', glass: { ...DockAppearance.defaults.glass, ...change } },
+          islandTopLook: { light: { bg: '#ffffff', op: 100, blur: 0 } }
+        } })
+        Fake.emit('pet:update', { ...Fake.payload(), ...extra })
+      }
+      window.plateState = () => {
+        const node = document.getElementById('island')
+        const rect = node.getBoundingClientRect()
+        const reports = Fake.called('island_plate')
+        const plate = reports.at(-1)?.args.rect
+        const style = getComputedStyle(node)
+        return { plated: document.body.classList.contains('plated'), count: reports.length,
+          dark: plate?.dark, contained: !!plate && plate.x > rect.x && plate.y > rect.y &&
+            plate.x + plate.width < rect.right && plate.y + plate.height < rect.bottom,
+          filter: style.backdropFilter, color: style.backgroundColor, light: document.body.classList.contains('isl-light') }
+      }
+      drawGlass()
+    })()`)
+    const first = await eventually(() => evaluate("plateState().plated && plateState()"), 3000)
+    assert.equal(first.dark, true)
+    assert.equal(first.light, false)
+    assert.equal(first.contained, true)
+    assert.equal(first.filter, 'none')
+    assert.equal(await evaluate("drawGlass(); plateState().count"), first.count)
+    assert.equal(await evaluate("Fake.emit('pet:quiet', { on: true }); plateState().plated"), false)
+    await evaluate("Fake.emit('pet:quiet', { on: false })")
+    await eventually(() => evaluate('plateState().plated'))
+    assert.equal(await evaluate('drawGlass({ surfaceBlur: 0 }); plateState().plated'), false)
+    assert.equal(await evaluate('plateState().filter'), 'none')
+    assert.equal(await evaluate('drawGlass({ surfaceOp: 100 }); plateState().filter'), 'none')
+    assert.match(await evaluate('drawGlass({}, { plate: false }); plateState().filter'), /blur\(18px\)/)
+    await evaluate("drawGlass(); Preview.hover('#island')")
+    await eventually(() => evaluate("document.getElementById('island').dataset.view === 'expanded' && plateState().plated && plateState().contained"))
+    assert.equal(await evaluate("drawGlass({}, { dockPaperUrl: Fake.ASSETS + 'wall.jpg' }); plateState().plated"), false)
+    await evaluate("drawGlass()")
+    await eventually(() => evaluate('plateState().plated'))
+    await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
+    await eventually(() => evaluate('!plateState().plated'))
+    assert.equal(await evaluate('plateState().filter'), 'none')
+    assert.doesNotMatch(await evaluate('plateState().color'), /rgba\(|\//)
+    await call('Emulation.setEmulatedMedia', { features: [] })
+    await eventually(() => evaluate('plateState().plated'))
+    await evaluate("Fake.emit('island:settings', { tab: 'look' })")
+    await eventually(() => evaluate("document.getElementById('island').dataset.view === 'settings' && plateState().plated && plateState().contained"))
+  })
+})
+
+test('均衡玻璃合并重复取样，保留自定义控件、壁纸和降低透明度的效果', options, async () => {
+  await withPreview(async ({ evaluate, call }) => {
+    await evaluate(`(() => {
+      const patch = Scenes.worldFor(Scenes.byId('scene-island-home'), Fixtures)
+      Fake.set({ ...patch, home: 'island', reducedMotion: true, config: { ...patch.config,
+        dockLook: { mode: 'glass', accentMode: 'system', glass: DockAppearance.defaults.glass } } })
+      Fake.push()
+      Fake.emit('island:settings', { tab: 'look' })
+      window.sampleLook = () => {
+        const island = document.getElementById('island')
+        const controls = [...island.querySelectorAll('*')].filter(n => n.offsetHeight && getComputedStyle(n).backdropFilter !== 'none')
+        const style = selector => getComputedStyle(island.querySelector(selector))
+        return { filters: controls.length, surface: getComputedStyle(island).backdropFilter,
+          card: style('.ilook-sec-card').backdropFilter, control: style('.seg').backdropFilter,
+          muted: style('#island-settings').getPropertyValue('--g5').trim(),
+          loops: island.getAnimations({ subtree: true }).filter(a => a.effect.getTiming().iterations === Infinity).length }
+      }
+    })()`)
+    await eventually(() => evaluate("document.querySelector('#island-settings .ilook-sec-card')?.offsetWidth"))
+    const initial = await evaluate('sampleLook()')
+    assert.ok(initial.filters <= 2, '均衡预设不应为每个控件单独取样，实际 ' + initial.filters)
+    assert.equal(initial.loops, 0)
+    assert.equal(initial.card, 'none')
+    assert.equal(initial.control, 'none')
+    const wallpaper = await evaluate(`(() => {
+      DockAppearance.apply(DockAppearance.resolve({ mode: 'glass', mutedColor: '#cafefe',
+        glass: { ...DockAppearance.defaults.glass, preset: 'custom', controlBlur: 6 } }, '', Fake.ASSETS + 'wall.jpg'))
+      return sampleLook()
+    })()`)
+    assert.equal(wallpaper.surface, 'none')
+    assert.match(wallpaper.card, /blur\(18px\)/)
+    assert.match(wallpaper.control, /blur\(6px\)/)
+    assert.equal(wallpaper.muted, '#cafefe')
+    await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
+    assert.equal(await evaluate('sampleLook().filters'), 0)
+    await call('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+    assert.equal(await evaluate('sampleLook().filters'), 0)
+  })
+})
+
+test('玻璃背板在展开弹簧结束后跟随 OLED 位移，收起到任务栏时撤回', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      Date.now = () => 24 * 150000
+      Fake.set({ home: 'island', reducedMotion: false, sessions: [Fixtures.session('working')],
+        config: { dockLook: { mode: 'glass', glass: DockAppearance.defaults.glass }, oledShift: true } })
+      Fake.push()
+      window.geometry = () => {
+        const r = document.querySelector('#island').getBoundingClientRect()
+        const p = Fake.called('island_plate').at(-1)?.args.rect
+        return p && { x: p.x, y: p.y, w: p.width, h: p.height, aligned:
+          Math.abs(p.x + p.width / 2 - r.x - r.width / 2) < 0.1 &&
+          Math.abs(p.y + p.height / 2 - r.y - r.height / 2) < 0.1 &&
+          !document.body.classList.contains('isl-firm') }
+      }
+    })()`)
+    await eventually(() => evaluate("geometry()?.aligned && geometry().h < 36"))
+    await evaluate("Preview.hover('#island')")
+    await eventually(() => evaluate("geometry()?.aligned && geometry().h > 60"))
+    const shifted = await evaluate('geometry()')
+    await evaluate("Fake.set({ config: { oledShift: false } }); Fake.emit('pet:update', Fake.payload())")
+    await eventually(() => evaluate("geometry()?.aligned"))
+    const restored = await evaluate('geometry()')
+    assert.equal(shifted.x - restored.x, 2)
+    assert.equal(shifted.y - restored.y, 2)
+    await evaluate("Fake.set({ home: 'taskbar' }); Fake.push(); Island.peek(false)")
+    await evaluate("document.querySelector('#island').dispatchEvent(new MouseEvent('mouseleave'))")
+    await eventually(() => evaluate("document.querySelector('#island').dataset.view === 'compact' && !geometry()"))
+  })
+})

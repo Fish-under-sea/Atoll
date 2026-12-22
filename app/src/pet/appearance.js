@@ -109,13 +109,31 @@
     else style.removeProperty(key)
   }
 
+  // 主表面已模糊的区域不再给每个子控件重复取样。壁纸绘制在表面之上，
+  // 卡片仍需采样它。独立弹层和用户单独调节的控件保留自己的半径。
+  function filters({ glass: g, clearGlass, wallpaper }) {
+    const filter = (area, effect, needed = true) => {
+      const blur = g[area + 'Blur']
+      if (!g.enabled || !needed || g[area + 'Op'] >= 100 || !(blur > 0)) return 'none'
+      return 'blur(' + blur + 'px) ' + effect
+    }
+    return {
+      surface: filter('surface', clearGlass ? 'saturate(1.18) brightness(0.84)' : 'saturate(1.24) brightness(0.66)'),
+      card: filter('card', 'saturate(1.15)', !!wallpaper.url || g.cardBlur > g.surfaceBlur),
+      control: filter('control', 'saturate(1.1)', g.preset === 'custom' || g.controlBlur > g.cardBlur),
+      overlay: filter('overlay', 'saturate(1.2)'),
+    }
+  }
+
   // 主题属性也由插件页监听。重复写入相同的 dataset 或 class 会触发额外的主题通知。
   function apply(info, { taskbarLight = false, layer = document.getElementById('island-settings') } = {}) {
     const { mode, glass: g, clearGlass, glassTinted, typography, wallpaper: wp, accent } = info
     const html = document.documentElement
     const body = document.body
+    const effects = filters(info)
     body.classList.toggle('dock-light', mode === 'light')
     body.classList.toggle('dock-glass', g.enabled)
+    body.classList.toggle('dock-frosted', effects.surface !== 'none')
     body.classList.toggle('dock-clear', clearGlass)
     body.classList.toggle('tb-light', mode === 'light' || taskbarLight)
     body.classList.toggle('dock-has-paper', !!wp.url)
@@ -148,6 +166,7 @@
     for (const area of ['surface', 'card', 'overlay', 'control']) {
       variable(style, '--dock-glass-' + area + '-op', String(g[area + 'Op'] / 100))
       variable(style, '--dock-glass-' + area + '-blur', g[area + 'Blur'] + 'px')
+      variable(style, '--dock-glass-' + area + '-filter', effects[area])
     }
     variable(style, '--dock-wallpaper-url', wp.url ? 'url("' + wp.url + '")' : '')
     variable(style, '--dock-wallpaper-dim', String(wp.dim / 100))
@@ -156,7 +175,7 @@
     variable(style, '--dock-wallpaper-scale', (wp.zoom / 100).toFixed(3))
   }
 
-  const api = { defaults, presets, normalize, modeOf, palette, metadata, probe, frame, resolve, apply }
+  const api = { defaults, presets, normalize, modeOf, palette, metadata, probe, frame, resolve, filters, apply }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.DockAppearance = api
 })(this)

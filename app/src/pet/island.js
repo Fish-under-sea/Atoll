@@ -1159,18 +1159,41 @@
   // A maximized window on her display, at the top of the screen (island.rs
   // look_over_max; on the taskbar, its windows' list says).
   let overMaxTop = false
+  const solidMedia = matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)')
 
   function plateWanted() {
-    if (!isOn() || now.plate !== true || quiet || view === 'settings' || body.classList.contains('pulling') || body.classList.contains('isl-stowed')) return false
+    if (!isOn() || now.plate !== true || quiet || document.hidden || solidMedia.matches || body.classList.contains('pulling') || body.classList.contains('isl-stowed')) return false
+    if (home() === 'taskbar' && view === 'compact') return false
+    // 玻璃主题覆盖旧的分屏配色。真实窗口由 DWM 模糊，选用壁纸的页面由卡片采样壁纸。
+    if (body.classList.contains('dock-glass')) {
+      const paper = (view === 'expanded' || view === 'settings') && body.classList.contains('dock-has-paper')
+      return !paper && body.classList.contains('dock-frosted')
+    }
+    if (view === 'settings') return false
     const { op, blur } = groundOf(lookNow())
-    if (!(op < 1 && blur > 0)) return false
-    return home() !== 'taskbar' || view !== 'compact'
+    return op < 1 && blur > 0
   }
+
+  // 系统设置和外观滑块都可以在没有会话消息时改变背板需求。
+  function refreshBackdrop() {
+    if (!view || !isOn()) return
+    if (!plateWanted()) hidePlate(0)
+    else if (!plateSent && !plateWait) placePlate(false)
+  }
+  solidMedia.addEventListener('change', refreshBackdrop)
+  document.addEventListener('visibilitychange', refreshBackdrop)
 
   // After the island is laid out; resized: from its box and corners then
   // (from, fromRadius) to its new size.
   function placePlate(resized, from, fromRadius) {
     if (!plateWanted()) return hidePlate(PLATE_OUT_MS)
+    if (stillMotion()) {
+      plateWait?.()
+      plateMove?.()
+      plateWait = plateMove = null
+      body.classList.toggle('isl-firm', false)
+      return showPlate(0)
+    }
     if (!plateSent) {
       if (resized || !plateWait) {
         plateWait?.()
@@ -1258,7 +1281,8 @@
     const across = Math.min(1, (box.width - 2) / (sides[0] + sides[2]))
     const down = Math.min(1, (box.height - 2) / (sides[1] + sides[3]))
     const [left, top, right, bottom] = [sides[0] * across, sides[1] * down, sides[2] * across, sides[3] * down]
-    const rect = { x: box.x + left, y: box.y + top, width: box.width - left - right, height: box.height - top - bottom, vw: innerWidth, vh: innerHeight, dark: modeNow() !== 'light' }
+    const dark = body.classList.contains('dock-glass') || modeNow() !== 'light'
+    const rect = { x: box.x + left, y: box.y + top, width: box.width - left - right, height: box.height - top - bottom, vw: innerWidth, vh: innerHeight, dark }
     island.style.setProperty('--rim', `${rim.toFixed(2)}px`)
     body.classList.toggle('plated', true)
     const sent = JSON.stringify(rect)
@@ -1298,7 +1322,7 @@
   })
 
   function deepWanted() {
-    if (!isOn() || view === 'settings' || (home() === 'taskbar' && view === 'compact')) return false
+    if (!isOn() || body.classList.contains('dock-glass') || view === 'settings' || (home() === 'taskbar' && view === 'compact')) return false
     const { op, blur } = groundOf(lookNow())
     return op < DEEP_OP && !(now.plate === true && blur > 0) && overMax()
   }
@@ -4106,7 +4130,7 @@
   function setInk() {
     const mode = DockAppearance.modeOf(config.dockLook)
     const own = view === 'settings' ? null : groundLight
-    inkLight = mode === 'light' ? true : mode === 'dark' || mode === 'glass' ? (own === null ? false : own) : (own === null ? isLight() : own)
+    inkLight = mode === 'light' || (mode !== 'glass' && own === true)
     body.classList.toggle('isl-light', inkLight)
   }
 
@@ -5019,6 +5043,8 @@
       settingsFrom = null
     }
     if (island.dataset.view !== view) island.dataset.view = view
+    // 设置可跨过任务栏锚点移到另一处。先收回原背板，避免用两个不相交的矩形推算动画范围。
+    if (was !== view && (was === 'settings' || view === 'settings')) hidePlate(0)
     // 2.2.2：视图形态上报给宿主，供外部窗口 Hook 的 dock.rect() 读。
     // 只有宿主说有插件在听时才发（watchDock），且只在真的变化时发一次——
     // update() 有几十处调用点，去重后实际 IPC 次数等于视图切换次数。
@@ -6344,5 +6370,5 @@
     const angle = Flow.stepsOf(r, s.t0 + ms)[0]?.angle ?? Flow.angleAt(r, s.t0 + ms)
     for (const sp of spins) sp.style.transform = `rotate(${angle}deg)`
   }
-  window.Island = { accent: () => look.accent || null, isOn, isOpen: () => isOn() && view !== 'compact' && !body.classList.contains('isl-stowed'), peek: on => setPeek(typeof on === 'boolean' ? on : view === 'compact'), changed: update, reach, absorb, settingsMax, tbPresets: TB_PRESETS, tbPreset: () => presetOf(config.taskbarLayout), tbWithPreset: name => TB_PRESETS[name] && Widgets.withParts(TB_PRESETS[name], tbLayout(config.taskbarLayout)), editTaskbar, whereOf, placeWidget, placeNow, anchor, notched: () => !!screenTop?.notch, ringAt }
+  window.Island = { accent: () => look.accent || null, isOn, isOpen: () => isOn() && view !== 'compact' && !body.classList.contains('isl-stowed'), peek: on => setPeek(typeof on === 'boolean' ? on : view === 'compact'), changed: update, refreshBackdrop, reach, absorb, settingsMax, tbPresets: TB_PRESETS, tbPreset: () => presetOf(config.taskbarLayout), tbWithPreset: name => TB_PRESETS[name] && Widgets.withParts(TB_PRESETS[name], tbLayout(config.taskbarLayout)), editTaskbar, whereOf, placeWidget, placeNow, anchor, notched: () => !!screenTop?.notch, ringAt }
 })()

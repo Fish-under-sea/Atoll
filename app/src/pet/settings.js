@@ -1452,6 +1452,7 @@
     const info = buildAppearancePayload()
     if (!info) return
     DockAppearance.apply(info, { layer })
+    window.Island?.refreshBackdrop?.()
     probeWallpaperMeta(info.wallpaper.url)
   }
 
