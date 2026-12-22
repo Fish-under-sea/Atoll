@@ -171,6 +171,22 @@ mod tests {
     }
 
     #[test]
+    fn pi_proof_covers_what_is_shown_in_this_request() {
+        let mut event = json!({
+            "pi_nonce": "ab".repeat(16), "session_id": "s", "tool_use_id": "t",
+            "tool_name": "Bash", "tool_input":{"command":"npm test"}
+        });
+        assert_eq!(approval_challenge(&event).unwrap(), r#"pi-approval:["abababababababababababababababab","s","t","Bash","npm test"]"#);
+        event["tool_input"]["command"] = json!("x".repeat(401));
+        assert!(approval_challenge(&event).is_none());
+        event["tool_name"] = json!("Edit");
+        event["tool_input"] = json!({"file_path":"a.txt"});
+        assert!(approval_challenge(&event).unwrap().ends_with(r#""Edit","a.txt"]"#));
+        event["pi_nonce"] = json!("short");
+        assert!(approval_challenge(&event).is_none());
+    }
+
+    #[test]
     fn pi_keeps_its_identity_across_translated_events() {
         let mut e = json!({"agent":"pi","session_id":"pi-id","hook_event_name":"SessionStart","source":"startup"});
         let start = to_message(&e).unwrap();
