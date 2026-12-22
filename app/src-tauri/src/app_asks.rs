@@ -4,7 +4,7 @@
 // her instead, and she shows it on her prompt panel beside the agents'
 // own (after them, before a code come by mail) until the person picks.
 //
-//   POST /ask { id, app, title, text?, expires? }
+//   鉴权后的面板投影 { id, app, title, text?, expires?, wait_ms? }
 //     id       the program's own name for the request, 1 to 128 characters
 //     app      who asks, as the panel names it (40 at most): "Discord 桥"
 //     title    what is to be approved, one line (120 at most)
@@ -27,13 +27,13 @@
 //
 // Nothing of it runs anything: she shows the words and hands back the pick,
 // as the program's to act on. Her own words around them (「外部程序」, who
-// asks) keep one from passing for an agent's prompt. None comes from a web
-// page (server.rs turned_away), so a program on this computer, which could
-// do more than ask; no token. What is asked is not said in her log.
+// asks) keep one from passing for an agent's prompt.
+// 外部入口统一经 server.rs 的同源、Bearer 与显式开启检查。
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use std::sync::{Mutex, MutexGuard};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tauri::Emitter;
 
 use crate::{now_ms, Shared};
@@ -99,7 +99,15 @@ pub fn asked_of(v: &Value) -> Result<Asked, String> {
         None | Some(Value::Null) => WAIT_S,
         Some(e) => e.as_f64().filter(|s| s.is_finite()).ok_or("expires is not a number")?.round().clamp(MIN_WAIT_S as f64, MAX_WAIT_S as f64) as u64,
     };
-    Ok(Asked { key, app, title, text, wait_ms: wait_s * 1000, cancel: false })
+    let wait_ms = v.get("wait_ms").and_then(Value::as_u64).map(|n| n.clamp(1_000, 600_000)).unwrap_or(wait_s * 1000);
+    Ok(Asked { key, app, title, text, wait_ms, cancel: false })
+}
+
+impl Asked {
+    // 重试时同时比对面板内容。缓存只保留摘要，不保留可能含命令或路径的正文。
+    fn fingerprint(&self) -> [u8; 32] {
+        Sha256::digest(format!("{}\0{}\0{}", self.app, self.title, self.text).as_bytes()).into()
+    }
 }
 
 fn undecided(key: &str, reason: &str) -> Value {
@@ -119,7 +127,7 @@ struct Waiting<R> {
 // minutes by id. R: what answers a request (the held HTTP request: Reply).
 pub struct Store<R: FnOnce(u16, Value)> {
     list: Vec<Waiting<R>>,
-    decided: Vec<(String, &'static str, u64)>,
+    decided: Vec<(String, [u8; 32], &'static str, u64)>,
 }
 
 // What became of one asked (add).
@@ -130,6 +138,7 @@ pub enum Added {
     Again,
     // Too many waiting: answered 429.
     Full,
+    Conflict,
 }
 
 impl<R: FnOnce(u16, Value)> Store<R> {
@@ -145,12 +154,20 @@ impl<R: FnOnce(u16, Value)> Store<R> {
     // One asked, to wait as `id` (the panel's). The same id still waiting:
     // that one is let go (replaced) and this one waits.
     pub fn add(&mut self, id: u64, asked: Asked, reply: R, now: u64) -> Added {
-        self.decided.retain(|(_, _, until)| *until > now);
-        if let Some((_, decision, _)) = self.decided.iter().find(|(key, _, _)| *key == asked.key) {
+        self.decided.retain(|(_, _, _, until)| *until > now);
+        if let Some((_, fingerprint, decision, _)) = self.decided.iter().find(|(key, _, _, _)| *key == asked.key) {
+            if *fingerprint != asked.fingerprint() {
+                reply(409, json!({ "error": "request id already used" }));
+                return Added::Conflict;
+            }
             reply(200, json!({ "id": asked.key, "decision": decision, "again": true }));
             return Added::Again;
         }
         if let Some(i) = self.list.iter().position(|w| w.asked.key == asked.key) {
+            if self.list[i].asked.fingerprint() != asked.fingerprint() {
+                reply(409, json!({ "error": "request id already used" }));
+                return Added::Conflict;
+            }
             let key = asked.key.clone();
             self.finish(i, undecided(&key, "replaced"));
         }
@@ -172,7 +189,14 @@ impl<R: FnOnce(u16, Value)> Store<R> {
         };
         let Some(i) = self.list.iter().position(|w| w.id == id) else { return false };
         let key = self.list[i].asked.key.clone();
-        self.decided.push((key.clone(), decision, now + KEPT_MS));
+        if now >= self.list[i].deadline {
+            self.finish(i, undecided(&key, "expired"));
+            return false;
+        }
+        if self.decided.len() >= 512 {
+            self.decided.remove(0);
+        }
+        self.decided.push((key.clone(), self.list[i].asked.fingerprint(), decision, now + KEPT_MS));
         self.finish(i, json!({ "id": key, "decision": decision }));
         true
     }
@@ -278,6 +302,7 @@ pub fn take(sh: &Shared, body: &Value, reply: Reply) {
         }
         Added::Again => sh.log(&format!("app ask from {app}: decided before, told again")),
         Added::Full => sh.log(&format!("app ask from {app}: turned away, {MOST_WAITING} waiting")),
+        Added::Conflict => sh.log("app ask: request id conflict"),
     }
 }
 
@@ -323,6 +348,41 @@ mod tests {
 
     fn asked(key: &str) -> Asked {
         asked_of(&json!({ "id": key, "app": "Discord 桥", "title": "Claude 想运行 npm test", "expires": 60 })).unwrap()
+    }
+
+    #[test]
+    fn authenticated_ask_reaches_the_external_panel_and_returns_a_one_shot_decision() {
+        let request = crate::askapi::parse(&json!({
+            "id":"prismux-1", "caller":"Prismux · Codex", "purpose":"批准运行测试", "wait_ms":1500
+        })).unwrap();
+        let body = crate::askapi::event_for(&request);
+        let asked = asked_of(&body).expect("外部请求应进入程序审批面板");
+        let got = Got::default();
+        let mut queue = Store::new();
+        assert_eq!(queue.add(7, asked, replier(&got), 50), Added::Waits);
+        let view = &queue.views()[0];
+        assert_eq!(view["app"], "Prismux · Codex");
+        assert_eq!(view["title"], "批准运行测试");
+        assert_eq!(view["kind"], "app");
+        assert_eq!(view["until"], 1550);
+        assert!(!queue.answer(7, "always", 51));
+        assert!(queue.answer(7, "allow", 52));
+        assert_eq!(crate::askapi::classify(Some(&got.lock().unwrap()[0].1)), crate::askapi::Decision::Allow);
+    }
+
+    #[test]
+    fn approval_cannot_be_reused_for_a_different_operation_or_after_a_deadline() {
+        let got = Got::default();
+        let mut queue = Store::new();
+        queue.add(1, asked("a"), replier(&got), 0);
+        assert!(queue.answer(1, "allow", 100));
+        let mut changed = asked("a");
+        changed.text = "另一条操作".to_owned();
+        assert_eq!(queue.add(2, changed, replier(&got), 101), Added::Conflict);
+        assert_eq!(got.lock().unwrap()[1].0, 409);
+        queue.add(3, asked("b"), replier(&got), 0);
+        assert!(!queue.answer(3, "allow", 60_000));
+        assert!(!queue.holds(3));
     }
 
     #[test]

@@ -522,31 +522,27 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                 return reply(req, code, json!({ "error": why }));
             }
             let Some(body) = read_json(&mut req) else { return reply(req, 400, json!({ "error": "bad json" })) };
+            if body.get("cancel") == Some(&Value::Bool(true)) {
+                if !body["id"].as_str().is_some_and(crate::askapi::valid_request_id) {
+                    return reply(req, 400, json!({ "error": "bad id" }));
+                }
+                return crate::app_asks::take(sh, &body, Box::new(move |code, result| reply(req, code, result)));
+            }
             let ask = match crate::askapi::parse(&body) {
                 Ok(a) => a,
                 Err(why) => return reply(req, 400, json!({ "error": why })),
             };
-            // 每请求弹一次原生确认（asks 队列，与 hook 审批同一条路）。请求本身在等待期间
-            // 由工作线程持有，答完（或超时）回写；同一 request_id 不重复弹由前端去重。
             let event = crate::askapi::event_for(&ask);
-            let wait = ask.wait_ms;
-            let audit = ask.clone();
             let data_dir = sh.dir.clone();
-            let respond: Responder = Box::new(move |out: Option<Value>| {
-                let decision = crate::askapi::classify(out.as_ref());
-                // 审计：谁、为何、结论（不记 token）。
-                crate::crash::guard_said(&data_dir, &crate::askapi::audit_line(&audit, decision));
-                let status = if decision == crate::askapi::Decision::Allow { 200 } else { 403 };
-                reply(req, status, json!({ "decision": decision.as_str() }));
-            });
-            match sh.asks.lock().unwrap().add(event, respond, now_ms(), wait) {
-                Ok(id) => {
-                    sh.log(&format!("ask {id}: {} waits on the person (\"{}\")", ask.caller, ask.purpose));
-                    sh.push_asks();
+            crate::app_asks::take(sh, &event, Box::new(move |code, result| {
+                if code != 200 {
+                    return reply(req, code, result);
                 }
-                // 队列满：当作拒绝（明确、可区分），不静默悬挂。
-                Err(respond) => respond(Some(json!({ "action": "deny" }))),
-            }
+                let decision = crate::askapi::classify(Some(&result));
+                crate::crash::guard_said(&data_dir, &crate::askapi::audit_line(&ask, decision));
+                let status = if decision == crate::askapi::Decision::Allow { 200 } else { 403 };
+                reply(req, status, json!({ "id": ask.request_id, "decision": decision.as_str() }));
+            }));
         }
         _ => reply(req, 404, json!({ "error": "not found" })),
     }

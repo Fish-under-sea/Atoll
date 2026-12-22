@@ -53,6 +53,13 @@ pub fn classify(outcome: Option<&Value>) -> Decision {
     match outcome {
         None => Decision::Timeout,
         Some(v) => {
+            if let Some(decision) = v.get("decision") {
+                return match decision.as_str() {
+                    Some("allow") => Decision::Allow,
+                    None if decision.is_null() => Decision::Timeout,
+                    _ => Decision::Deny,
+                };
+            }
             let s = v.as_str().map(str::to_string).or_else(|| v.get("action").and_then(|a| a.as_str()).map(str::to_string)).unwrap_or_default();
             let s = s.to_ascii_lowercase();
             if s == "allow" || s == "approve" || s == "yes" || v.get("allow").and_then(|b| b.as_bool()) == Some(true) {
@@ -88,31 +95,35 @@ pub fn parse(body: &Value) -> Result<AskRequest, String> {
     if !valid_request_id(&id) {
         return Err("bad id".into());
     }
-    let caller = body.get("caller").and_then(|v| v.as_str()).unwrap_or("an external program").chars().take(200).collect::<String>();
-    let purpose = body.get("purpose").and_then(|v| v.as_str()).unwrap_or("").chars().take(500).collect::<String>();
+    let caller = body.get("caller").and_then(|v| v.as_str()).unwrap_or("an external program");
+    let purpose = body.get("purpose").and_then(|v| v.as_str()).unwrap_or("");
+    if caller.trim().is_empty() || caller.chars().count() > 200 || caller.chars().any(char::is_control)
+        || purpose.chars().count() > 500 {
+        return Err("bad caller or purpose".into());
+    }
     if purpose.trim().is_empty() {
         return Err("purpose is required".into());
     }
     // 等多久：默认 30 秒，夹在 1 秒到 10 分钟之间。
     let wait_ms = body.get("wait_ms").and_then(|v| v.as_u64()).unwrap_or(30_000).clamp(1_000, 600_000);
-    Ok(AskRequest { request_id: id, caller, purpose, wait_ms })
+    Ok(AskRequest { request_id: id, caller: caller.to_owned(), purpose: purpose.to_owned(), wait_ms })
 }
 
-/// 给确认面板的 event（与 hook 审批同一形状，asks.rs view_of 认得）。
+/// 只投影到外部程序面板，避免与 Agent 原生审批混用会话标识或长期授权选项。
 pub fn event_for(req: &AskRequest) -> Value {
+    let long = req.purpose.chars().count() > 120 || req.purpose.contains('\n') || req.caller.chars().count() > 40;
     json!({
-        "hook_event_name": "ExternalAsk",
-        "kind": "permission",
-        // 面板上显示调用方与用途；canAnswer 保持默认（可答）。
-        "tool": req.caller,
-        "input": { "purpose": req.purpose },
-        "external": true,
+        "id": req.request_id,
+        "app": req.caller.chars().take(40).collect::<String>(),
+        "title": req.purpose.chars().take(120).collect::<String>(),
+        "text": if long { format!("{}\n{}", req.caller, req.purpose) } else { String::new() },
+        "wait_ms": req.wait_ms,
     })
 }
 
 /// 审计日志的一行（不记 token）：时间由调用方补，这里只拼「谁、为何、结果」。
 pub fn audit_line(req: &AskRequest, decision: Decision) -> String {
-    format!("ask {} from {} (\"{}\"): {}", req.request_id, req.caller, req.purpose, decision.as_str())
+    format!("ask {} from {} ({} chars): {}", req.request_id, req.caller, req.purpose.chars().count(), decision.as_str())
 }
 
 #[cfg(test)]
@@ -168,6 +179,7 @@ mod tests {
         let req = parse(&json!({ "id": "r9", "purpose": "read inbox", "caller": "curl" })).unwrap();
         let line = audit_line(&req, Decision::Allow);
         assert!(line.contains("r9") && line.contains("curl") && line.contains("allow"));
+        assert!(!line.contains("read inbox"));
         assert!(!line.to_ascii_lowercase().contains("bearer"));
         assert!(!line.contains("Authorization"));
     }
@@ -176,8 +188,8 @@ mod tests {
     fn event_shows_caller_and_purpose() {
         let req = parse(&json!({ "id": "r9", "purpose": "wipe data", "caller": "evil.exe" })).unwrap();
         let e = event_for(&req);
-        assert_eq!(e["tool"], "evil.exe");
-        assert_eq!(e["input"]["purpose"], "wipe data");
-        assert_eq!(e["external"], true);
+        assert_eq!(e["app"], "evil.exe");
+        assert_eq!(e["title"], "wipe data");
+        assert_eq!(e["id"], "r9");
     }
 }
