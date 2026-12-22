@@ -128,6 +128,10 @@ export function createPlugin({ id, input = process.stdin, output = process.stdou
       if (typeof pageId !== 'string' || !pageId) throw new Error('openPage 需要一个页面 ID');
       return hostFor('dock', 'host.dock.openPage', { page: pageId });
     },
+    // 请求主岛在本插件运行期间保持展开。宿主会在插件停用、卸载或换版时自动清理。
+    async keepAlive(enabled = true) {
+      return hostFor('dock', 'host.dock.keepAlive', { on: enabled !== false });
+    },
     // 2.3.4（#88 H10）：登记一块浮窗占位 {x,y,w,h}（页面逻辑像素），主岛据此避让。
     async reserve(rect, handle) {
       if (!rect || typeof rect !== 'object') throw new Error('reserve 需要一个 {x,y,w,h} 矩形');

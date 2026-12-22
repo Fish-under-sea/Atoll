@@ -22,6 +22,8 @@ use serde_json::{json, Value};
 static SUBSCRIBERS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 /// 上一次推出去（或读到时）的快照，用来去重：只在真的变了才发事件。
 static LAST: Mutex<Option<crate::island::DockSnapshot>> = Mutex::new(None);
+/// 请求主岛保持展开的插件 → 代次。插件停用、卸载或换版时由 `forget` 清掉。
+static KEEP_ALIVE: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
 /// 2.3.4（#88 H10）：插件浮窗向主岛登记的占位矩形（物理像素 x, y, w, h），键是订阅句柄。
 /// 值顺带记录所属插件 ID（直调 `reserve` 时为空串），防止自定义句柄跨插件覆盖或遗漏清理。
@@ -148,6 +150,9 @@ fn emit_reserve() {
 fn subscribers() -> MutexGuard<'static, BTreeMap<String, u64>> {
     SUBSCRIBERS.lock().unwrap_or_else(|poison| poison.into_inner())
 }
+fn keep_alive() -> MutexGuard<'static, BTreeMap<String, u64>> {
+    KEEP_ALIVE.lock().unwrap_or_else(|poison| poison.into_inner())
+}
 fn last() -> MutexGuard<'static, Option<crate::island::DockSnapshot>> {
     LAST.lock().unwrap_or_else(|poison| poison.into_inner())
 }
@@ -155,6 +160,36 @@ fn last() -> MutexGuard<'static, Option<crate::island::DockSnapshot>> {
 /// 有多少插件在听。这是「按需启用」的唯一判据。
 pub fn watchers() -> usize {
     subscribers().len()
+}
+
+/// 是否有仍在运行的插件要求主岛保持常驻。
+pub fn keep_alive_active() -> bool {
+    !keep_alive().is_empty()
+}
+
+/// 由插件声明或撤销主岛常驻。代次校验避免旧进程在换版后重新打开主岛。
+fn set_keep_alive(plugin: &str, generation: u64, on: bool) -> Result<Value, String> {
+    if generation == 0 || crate::plugin_window::current_generation(plugin) != generation {
+        return Err("插件实例代次已变化，本次主岛请求已丢弃".into());
+    }
+    let changed = {
+        let mut table = keep_alive();
+        let before = table.contains_key(plugin);
+        if on {
+            table.insert(plugin.to_string(), generation);
+        } else {
+            table.remove(plugin);
+        }
+        before != on
+    };
+    if changed {
+        tell_keep_alive(on || keep_alive_active());
+    }
+    Ok(json!({"keepAlive": keep_alive_active()}))
+}
+
+fn clear_keep_alive(plugin: &str) -> bool {
+    keep_alive().remove(plugin).is_some()
 }
 
 /// 读一次主岛快照。宿主窗口还没建时返回 None。
@@ -348,6 +383,9 @@ pub fn unsubscribe(plugin: &str) -> Result<Value, String> {
 /// 插件被停用/卸载时清掉它的订阅（不依赖它自己记得退订）。
 pub fn forget(plugin: &str) {
     detach_subscriber(plugin);
+    if clear_keep_alive(plugin) {
+        tell_keep_alive(keep_alive_active());
+    }
 }
 
 /// 告诉主岛页面开/关按需上报。页面未创建时静默失败——它起来后会自己问一次。
@@ -357,12 +395,20 @@ fn tell_island(on: bool) {
     let _ = app.emit_to("island", "island:watch-dock", json!({"on": on}));
 }
 
+/// 告诉主岛页面是否有插件要求禁用自动收起。
+fn tell_keep_alive(on: bool) {
+    let Ok(app) = crate::plugin_window::app_handle() else { return };
+    use tauri::Emitter as _;
+    let _ = app.emit_to("island", "island:keep-alive", json!({"on": on}));
+}
+
 /// 主岛页面就绪时按当前订阅数补发一次开关。
 ///
 /// 页面可能在插件订阅之后才建起来（Dock 刚启动、主岛窗口被重建），
 /// 那样它从没收到过 `island:watch-dock`，永远不知道要上报。
 pub fn sync_island_watch() {
     tell_island(watchers() > 0);
+    tell_keep_alive(keep_alive_active());
 }
 
 /// `dock` 能力校验：主岛几何与 `windows` 分开授权，只要几何的插件不必开窗。
@@ -402,6 +448,7 @@ fn dispatch(plugin: &str, generation: u64, method: &str, params: &Value) -> Resu
         "dock.dock.subscribe" | "host.dock.subscribe" => subscribe(plugin, generation),
         "dock.dock.unsubscribe" | "host.dock.unsubscribe" => unsubscribe(plugin),
         "dock.dock.openPage" | "host.dock.openPage" => open_page(plugin, params),
+        "dock.dock.keepAlive" | "host.dock.keepAlive" => set_keep_alive(plugin, generation, params.get("on").and_then(Value::as_bool).unwrap_or(true)),
         // 2.3.4（#88 H10）：浮窗占位注册/释放，纳入主岛布局避让与命中面。
         "dock.dock.reserve" | "host.dock.reserve" => reserve_op(plugin, generation, params),
         "dock.dock.release" | "host.dock.release" => release_op(plugin, params),

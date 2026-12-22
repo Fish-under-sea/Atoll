@@ -1381,9 +1381,11 @@
   // call_look). Never on the taskbar, nor at a Mac's screen top.
   let underTop = false
   let calledDown = false
+  let keepAlive = false
   let stowSent = ''
 
   function stowWanted() {
+    if (keepAlive) return false
     if (home() !== 'island' || screenTop || config.islandHideUnder === false || !underTop || calledDown) return false
     if (view !== 'compact' || isHover || now.mood === 'waiting') return false
     // Down for a flow light's ring, as it came down when it opened by itself.
@@ -1446,6 +1448,10 @@
   })
   window.pet.onCalled(({ on } = {}) => {
     calledDown = on === true
+    setStow()
+  })
+  window.pet.onKeepAlive(({ on } = {}) => {
+    keepAlive = on === true
     setStow()
   })
   // 2.2.2：宿主说「有插件开始/停止听主岛事件」。开始听时补报一次当前视图，
