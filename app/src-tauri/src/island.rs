@@ -11,7 +11,7 @@
 // again, it reaches for her and takes her back.
 //
 // Sizes here are logical (the page's) unless they say physical.
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
@@ -24,6 +24,7 @@ use crate::appbar::Edge;
 use crate::{appbar, taskbar, Shared};
 
 mod geometry;
+mod input;
 use geometry::closed_rect;
 pub use geometry::DockSnapshot;
 
@@ -114,6 +115,9 @@ pub struct Island {
     view: &'static str,
     // 2.2.2（C5）：指针上一次是否落在胶囊上。只在跨过边界时通知外部窗口。
     pointer_on: bool,
+    pill_click_at: u64,
+    drag: input::Drag,
+    drop_zone: Option<(i32, i32, i32, i32)>,
     // 2.2.3（E4）：滑出动画期间页面逐帧上报的胶囊外框（物理像素），带一个时间戳。
     // None 时用 closed_rect 的静止位置；时间戳过期也视为失效——页面崩溃或被
     // 系统暂停时 rAF 会停，不能让胶囊永远停在某一帧上。
@@ -792,13 +796,6 @@ fn create(sh: &Arc<Shared>) {
 // Nothing for the default black look, nor while she is quiet.
 static OVER_MAX: AtomicBool = AtomicBool::new(false);
 static TOP_LIGHT: AtomicU8 = AtomicU8::new(2);
-static PRESS_OUTSIDE: AtomicBool = AtomicBool::new(false);
-// 按下起点位于已捕获鼠标的 Dock 内部（文本框选、滑块拖动、长按拖拽等）：整个按住期间不触发外部文件拖放穿透。
-static PRESS_IN_DOCK: AtomicBool = AtomicBool::new(false);
-// 按下点在岛窗口区域内、无法判断是否为“外面拖进来”时的计时起点（ms）。
-static HOLD_SINCE: AtomicU64 = AtomicU64::new(0);
-// 2.3.4（#88 H4）：上一次胶囊点击的时间（ms），用于区分单击/双击。
-static PILL_CLICK_AT: AtomicU64 = AtomicU64::new(0);
 // 2.3.4（#88 H3）：上一次看到的「左键按下」状态。指针线程每轮看一次光标，用它检出
 // 「从松到按」的那一刻，作为全局的外部按下信号分给插件窗口（窗外点击）。
 static PREV_DOWN: AtomicBool = AtomicBool::new(false);
@@ -1311,164 +1308,36 @@ pub fn keep_on_screen(sh: &Shared) {
     }
 }
 
-// 2.3.4（#88 H10）：主岛在物理像素下的拖放/点击命中矩形集合 = 胶囊 + 页面自报的 solid
-// + 插件浮窗登记的占位（等价旧产物 `solids()`）。`solid` 是页面逻辑像素（相对岛窗口），
-// 用 `pos`(岛物理原点) 与 `psf`(页面缩放) 换算；`reservations` 已是屏幕物理像素，直接并入。
-// 纯函数：输入相同则输出相同，便于单测。
-fn dock_hit_rects(
-    pill: Option<(i32, i32, i32, i32)>,
-    solid: &[[f64; 4]],
-    psf: f64,
-    pos: (i32, i32),
-    reservations: &[(f64, f64, f64, f64)],
-) -> Vec<(i32, i32, i32, i32)> {
-    let mut rects: Vec<(i32, i32, i32, i32)> = Vec::new();
-    if let Some(r) = pill { rects.push(r); }
-    for s in solid.iter() {
-        let x = pos.0 + (s[0] * psf) as i32;
-        let y = pos.1 + (s[1] * psf) as i32;
-        let w = (s[2] * psf) as i32;
-        let h = (s[3] * psf) as i32;
-        if w > 2 && h > 2 { rects.push((x, y, w, h)); }
-    }
-    for (rx, ry, rw, rh) in reservations.iter().copied() {
-        let rect = (rx.round() as i32, ry.round() as i32, rw.round() as i32, rh.round() as i32);
-        if rect.2 > 2 && rect.3 > 2 { rects.push(rect); }
-    }
-    rects
-}
-
-// 区分「从外部拖文件到岛上」与「在 Dock 内部框选/长按拖动」：
-// 若按下起点时 Dock 已捕获鼠标（`dock_caught`），整个按住期间标记为内部操作，绝不触发 `dropwin` 或穿透。
-fn step_drag_on_island(
-    down: bool,
-    over_zone: bool,
-    dock_caught: bool,
-    now: u64,
-    press_outside: &AtomicBool,
-    press_in_dock: &AtomicBool,
-    hold_since: &AtomicU64,
-) -> bool {
-    if !down {
-        press_outside.store(false, Ordering::SeqCst);
-        press_in_dock.store(false, Ordering::SeqCst);
-        hold_since.store(0, Ordering::SeqCst);
-        false
-    } else if press_in_dock.load(Ordering::SeqCst) {
-        false
-    } else if !press_outside.load(Ordering::SeqCst) && hold_since.load(Ordering::SeqCst) == 0 && dock_caught {
-        press_in_dock.store(true, Ordering::SeqCst);
-        false
-    } else if !over_zone {
-        press_outside.store(true, Ordering::SeqCst);
-        hold_since.store(0, Ordering::SeqCst);
-        false
-    } else if press_outside.load(Ordering::SeqCst) {
-        true
-    } else {
-        // 按下点在未捕获的检测区边缘（如从顶部窗口/桌面图标拖出）：用按住超过 260ms 区分拖拽与点击。
-        let s = hold_since.load(Ordering::SeqCst);
-        if s == 0 {
-            hold_since.store(now, Ordering::SeqCst);
-            false
-        } else {
-            now.saturating_sub(s) >= 260
-        }
-    }
-}
-
 // One look at the mouse. Returns ms until the next look.
 pub fn poll(sh: &Shared, cursor: (i32, i32)) -> u64 {
     // She is being dragged past: the home is not being hovered.
     let passive = crate::pet::is_dragged(sh);
-    // 2.3.4（#88 H3）：全局左键上升沿 → 通知订阅了 windows 的插件「窗外按下」。
-    // 与主岛自身的按下处理无关，纯广播一个时刻；插件自行判断这个点是否在自己的窗口外。
-    {
-        let down = crate::pet::any_down().unwrap_or(false);
-        if down && !PREV_DOWN.swap(true, Ordering::SeqCst) {
-            crate::plugin_hit::outside_press(cursor);
-        } else if !down {
-            PREV_DOWN.store(false, Ordering::SeqCst);
-        }
+    // 一次采样供窗外按下、主岛拖放和唤回判定共用。
+    let down = crate::pet::any_down().unwrap_or(false);
+    if PREV_DOWN.swap(down, Ordering::Relaxed) != down && down {
+        crate::plugin_hit::outside_press(cursor);
     }
-    let (ignore, pointer, wait, called, came) = {
-        let mut isl = sh.island.lock().unwrap();
+    let (ignore, pointer, wait, called, came, events) = {
+        let mut guard = sh.island.lock().unwrap();
+        let isl = &mut *guard;
         if !isl.ready {
             return 500;
         }
+        let pill = if isl.shown { closed_rect(isl) } else { None };
+        let events = isl.dock_events(cursor, pill, down);
+        let zone = isl.drag_zone(cursor, isl.shown && down, pill);
+        if isl.drop_zone != zone {
+            isl.drop_zone = zone;
+            crate::dropwin::note_drag(zone);
+        }
         if !isl.shown {
-            crate::dropwin::note_drag(None);
-            // 2.2.2（C5）：主岛不在了，指针也就不在胶囊上。
-            if isl.pointer_on {
-                isl.pointer_on = false;
-                crate::plugin_dock::notify_pointer(false);
-            }
-            (isl.ct.force(Mode::Pass), None, 500, None, false)
+            (isl.ct.force(Mode::Pass), None, 500, None, false, events)
         } else {
             let (pos, size, sf, page_sf) = (isl.pos, isl.size, isl.sf(), isl.page_sf());
-            let solid = std::mem::take(&mut isl.solid);
-            // 拖文件到岛上：窗口透明（WS_EX_TRANSPARENT）时的系统拖放命中会跳过 wry 的
-            // drop target；设成不穿透，命中的又是 WebView2 渲染面（无 OLE target）。故
-            // 让岛保持穿透，由独立的 plain 窗口 dropwin.rs 覆盖胶囊上方收 WM_DROPFILES。
-            let pill = closed_rect(&isl);
-            // 2.2.2（C5）：指针是否落在胶囊上。宿主本来就在轮询光标，用胶囊矩形
-            // 直接判断即可，不依赖页面的 hover 状态（那个是页面自己算的，且为
-            // 了开合逻辑会有延迟）。只在跨过边界时通知外部窗口。
-            {
-                let on = pill.is_some_and(|r| crate::pointer::within(cursor, (r.0, r.1), (r.2, r.3), 0));
-                let was = isl.pointer_on;
-                if on != was {
-                    isl.pointer_on = on;
-                    crate::plugin_dock::notify_pointer(on);
-                }
-                // 2.3.4（#88 H4）：指针停在胶囊上时连续推 move（带坐标与形态）。
-                if on {
-                    let view = if isl.view.is_empty() { "compact" } else { isl.view };
-                    crate::plugin_dock::notify_pointer_move(cursor.0, cursor.1, view, isl.stow.stowed, isl.over_full);
-                    // 胶囊上的「按下」上升沿 = 一次点击（双击由双击间隔判定）。
-                    if crate::pet::any_down().unwrap_or(false) {
-                        let last = PILL_CLICK_AT.load(Ordering::SeqCst);
-                        let nowms = crate::now_ms() as u64;
-                        if nowms.saturating_sub(last) > 250 {
-                            PILL_CLICK_AT.store(nowms, Ordering::SeqCst);
-                            let late = nowms.saturating_sub(last);
-                            let button = if late <= 500 && last != 0 { "double" } else { "left" };
-                            crate::plugin_dock::notify_click(button, cursor.0, cursor.1);
-                        }
-                    }
-                }
-            }
-            let psf = page_sf;
-            let pad = (12.0 * sf) as i32;
-            // 检测区只在“胶囊”和“子子灵动岛”周围一圈，不再覆盖大片桌面。
-            let rects = dock_hit_rects(pill, &solid, psf, pos, &crate::plugin_dock::reservations());
-            let mut hit: Option<(i32, i32, i32, i32)> = None;
-            for r in rects.iter() {
-                if crate::pointer::within(cursor, (r.0, r.1), (r.2, r.3), pad) {
-                    hit = Some((r.0 - pad, r.1 - pad, r.2 + pad * 2, r.3 + pad * 2));
-                    break;
-                }
-            }
-            let zone = hit;
-            let down = crate::pet::any_down().unwrap_or(false);
-            let over_zone = zone.is_some();
-            let now = crate::now_ms() as u64;
-            let (px, py) = ((cursor.0 - pos.0) as f64 / page_sf, (cursor.1 - pos.1) as f64 / page_sf);
-            let on_solid = solid.iter().any(|r| px >= r[0] && px <= r[0] + r[2] && py >= r[1] && py <= r[1] + r[3]);
-            let dock_caught = isl.holding || isl.ct.over || isl.ct.caught() || on_solid;
-            let drag_on_island = step_drag_on_island(
-                down,
-                over_zone,
-                dock_caught,
-                now,
-                &PRESS_OUTSIDE,
-                &PRESS_IN_DOCK,
-                &HOLD_SINCE,
-            );
-            let held = isl.holding || PRESS_IN_DOCK.load(Ordering::SeqCst);
-            let seen = isl.ct.look(cursor, pos, size, sf, page_sf, held, (passive && !held) || drag_on_island, &solid);
-            isl.solid = solid.clone();
-            crate::dropwin::note_drag(if drag_on_island { zone } else { None });
+            let held = isl.holding || isl.drag.captured();
+            let drag_on_island = zone.is_some();
+            // 外部拖入时保持岛穿透，由 dropwin 接收文件。命中检查只借用页面矩形。
+            let seen = isl.ct.look(cursor, pos, size, sf, page_sf, held, (passive && !held) || drag_on_island, &isl.solid);
             if isl.ct.calmed() {
                 sh.log(&format!("island: mouse mode bouncing, calmed: cursor {cursor:?}, window {pos:?} {size:?}, scale {sf}"));
             }
@@ -1480,12 +1349,13 @@ pub fn poll(sh: &Shared, cursor: (i32, i32)) -> u64 {
             // Out of the way of a window: the pointer calling it down. And
             // the pointer just come near it: a window come under it since
             // the last look is looked for now, before a press reaches it.
-            let called = call_look(&mut isl, cursor, passive, std::time::Instant::now(), || crate::pet::any_down().unwrap_or(false));
+            let called = call_look(isl, cursor, passive, std::time::Instant::now(), || down);
             let was_near = std::mem::replace(&mut isl.stow.near, seen.near);
             let came = seen.near && !was_near && isl.stow.closed.0 > 0.0;
-            (seen.ignore, seen.pointer, wait, called, came)
+            (seen.ignore, seen.pointer, wait, called, came, events)
         }
     };
+    events.send(cursor);
     set_ignore(sh, ignore);
     if let Some(at) = pointer {
         let _ = sh.app.emit_to("island", "pet:pointer", at);
@@ -1503,7 +1373,7 @@ pub fn poll(sh: &Shared, cursor: (i32, i32)) -> u64 {
 pub fn hover(sh: &Shared, is_over: bool) {
     let (ignore, came) = {
         let mut isl = sh.island.lock().unwrap();
-        let held = isl.holding || PRESS_IN_DOCK.load(Ordering::SeqCst);
+        let held = isl.holding || isl.drag.captured();
         let was = isl.ct.over;
         (isl.ct.set_over(is_over, held, false), is_over && !was)
     };
@@ -2222,69 +2092,5 @@ mod strip_tests {
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod hit_tests {
-    use super::{dock_hit_rects, step_drag_on_island};
-    use crate::pointer::ClickThrough;
-    use std::sync::atomic::{AtomicBool, AtomicU64};
-
-    // 2.3.4（#88 H10）：主岛命中集合 = 胶囊 + 页面 solid（经缩放/平移）+ 插件浮窗占位。
-    #[test]
-    fn reservations_and_solid_join_the_dock_hit_set() {
-        // 胶囊在物理像素下 (100,8,300,36)。
-        let pill = Some((100, 8, 300, 36));
-        // 页面 solid：逻辑像素 (10, 40, 20, 20)，页面缩放 1.5、岛原点 (100, 0)
-        // → 物理 (100+15, 0+60, 30, 30)。
-        let solid: Vec<[f64; 4]> = vec![[10.0, 40.0, 20.0, 20.0]];
-        // 插件浮窗占位（已是物理像素）：(694, 52, 531, 72) —— 就是 #88 B2 里那条长条。
-        let reservations: Vec<(f64, f64, f64, f64)> = vec![(694.0, 52.0, 531.0, 72.0)];
-
-        let rects = dock_hit_rects(pill, &solid, 1.5, (100, 0), &reservations);
-        assert!(rects.contains(&(100, 8, 300, 36)), "胶囊在命中集合里");
-        assert!(rects.contains(&(115, 60, 30, 30)), "页面上报的 solid 经缩放/平移到物理坐标");
-        assert!(rects.contains(&(694, 52, 531, 72)), "插件浮窗占位并入主岛命中集合（#88 H10）");
-
-        // 没有占位时，命中集合不含浮窗矩形——与 2.2.3 一致。
-        let none = dock_hit_rects(pill, &solid, 1.5, (100, 0), &[]);
-        assert!(!none.contains(&(694, 52, 531, 72)), "无占位时不含浮窗矩形");
-        assert_eq!(none.len(), 2, "只有胶囊 + solid 两块");
-    }
-
-    // 在 Dock 内部用鼠标选中文字或长按拖动（>= 260ms）不得触发外部拖放穿透，
-    // 且外部拖放结束后 ClickThrough 状态机必须立即恢复可点击（无需先点桌面）。
-    #[test]
-    fn selecting_or_dragging_inside_dock_never_locks_out_clicks() {
-        let press_outside = AtomicBool::new(false);
-        let press_in_dock = AtomicBool::new(false);
-        let hold_since = AtomicU64::new(0);
-
-        // 1. 在已捕获鼠标的 Dock 内部按下并长按超过 260ms（框选/长按拖动），甚至中途移出 zone 再移回：
-        assert!(!step_drag_on_island(true, true, true, 1000, &press_outside, &press_in_dock, &hold_since));
-        assert!(!step_drag_on_island(true, true, true, 1300, &press_outside, &press_in_dock, &hold_since));
-        assert!(!step_drag_on_island(true, false, true, 1500, &press_outside, &press_in_dock, &hold_since));
-        assert!(!step_drag_on_island(true, true, true, 1800, &press_outside, &press_in_dock, &hold_since));
-        // 松开鼠标：状态归零。
-        assert!(!step_drag_on_island(false, true, true, 2000, &press_outside, &press_in_dock, &hold_since));
-
-        // 2. 从外部桌面按下（dock_caught = false, over_zone = false）并拖入检测区：
-        assert!(!step_drag_on_island(true, false, false, 3000, &press_outside, &press_in_dock, &hold_since));
-        assert!(step_drag_on_island(true, true, false, 3100, &press_outside, &press_in_dock, &hold_since));
-
-        // 3. 外部拖放期间 ClickThrough 切为 Pass（Some(true)），松手后立即切回 Catch（Some(false)）：
-        let mut ct = ClickThrough::default();
-        let (pos, size) = ((0, 0), (1000, 200));
-        assert_eq!(ct.set_over(true, false, false), Some(false));
-        assert!(ct.caught());
-        // 外部拖放激活（passive = true）→ 同步切为穿透 Some(true)
-        let during_drag = ct.look((200, 20), pos, size, 1.0, 1.0, false, true, &[]);
-        assert_eq!(during_drag.ignore, Some(true));
-        assert!(!ct.caught());
-        // 松开鼠标（passive = false），光标仍在原位 (200, 20) → 立即恢复不穿透 Some(false)
-        let after_drop = ct.look((200, 20), pos, size, 1.0, 1.0, false, false, &[]);
-        assert_eq!(after_drop.ignore, Some(false));
-        assert!(ct.caught());
     }
 }
