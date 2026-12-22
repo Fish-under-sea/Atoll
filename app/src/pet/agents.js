@@ -161,7 +161,7 @@
         status: ['yes', 'ag.cap.status.pi'],
         approve: ['part', 'ag.cap.approve.pi'],
         choose: ['no', 'ag.cap.choose.pi'],
-        stats: ['part', 'ag.cap.stats.pi'],
+        stats: ['yes', 'ag.cap.stats.tokens'],
         mail: ['no', 'ag.cap.mail.no'],
       },
     },

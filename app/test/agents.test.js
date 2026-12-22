@@ -103,7 +103,7 @@ test('what she can do is what the code does', () => {
   const counted = new Set([...fields.matchAll(/\n\s+(\w+): /g)].map(m => m[1]))
   const withTokens = Agents.TABLE.filter(a => ['ag.cap.stats.tokens', 'ag.cap.stats.agy', 'ag.cap.stats.dsh', 'ag.cap.stats.reasonix'].includes(a.caps.stats[1])).map(a => a.id)
   assert.deepEqual(withTokens, Agents.TABLE.filter(a => counted.has(a.id)).map(a => a.id))
-  assert.deepEqual(withTokens, ['claude', 'codex', 'agy', 'opencode', 'omp', 'zcode', 'dsh', 'reasonix'])
+  assert.deepEqual(withTokens, ['claude', 'codex', 'agy', 'opencode', 'pi', 'omp', 'zcode', 'dsh', 'reasonix'])
 })
 
 test('原生 Pi 与 omp 独立检测、单独连接并显示各自会话', () => {
