@@ -179,6 +179,8 @@ impl Claims {
                 e["tool_name"].as_str(),
                 None | Some(
                     "" | "AskUserQuestion"
+                        | "EnterPlanMode"
+                        | "enter_plan_mode"
                         | "ExitPlanMode"
                         | "ask_user_question"
                         | "exit_plan_mode"
@@ -357,6 +359,8 @@ mod tests {
         );
         for tool in [
             "AskUserQuestion",
+            "EnterPlanMode",
+            "enter_plan_mode",
             "ExitPlanMode",
             "ask_user_question",
             "exit_plan_mode",
@@ -364,7 +368,11 @@ mod tests {
             event["tool_name"] = json!(tool);
             assert_eq!(state.handed_to_owner(&event, 11), None);
         }
+        let question = json!({"agent":"agy","hook_event_name":"PreToolUse","toolCall":{"name":"ask_question"},"conversationId":"id"});
+        assert_eq!(state.handed_to_owner(&question, 11), None);
         let agy = json!({"agent":"agy","hook_event_name":"PreToolUse","toolCall":{"name":"run_command"},"conversationId":"id"});
+        let converted = crate::events_agy::for_ask(&agy);
+        assert_eq!(state.handed_to_owner(&converted, 11), Some(json!({"agyDecision":"ask"})));
         assert_eq!(
             state.handed_to_owner(&agy, 11),
             Some(json!({"agyDecision":"ask"}))

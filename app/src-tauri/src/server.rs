@@ -414,7 +414,15 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                     Some("agy") => events_agy::for_ask(&event),
                     _ => event,
                 };
-                let added = sh.asks.lock().unwrap().add(event, respond, now_ms(), wait);
+                let added = {
+                    // 托管登记可能在事件解析期间完成。与登记按同一顺序加锁，入队前再核对一次。
+                    let mut pending = sh.asks.lock().unwrap();
+                    if let Some(out) = crate::app_asks::native_reply(&event) {
+                        drop(pending);
+                        return respond(Some(out));
+                    }
+                    pending.add(event, respond, now_ms(), wait)
+                };
                 match added {
                     Ok(id) => {
                         sh.log(&format!("prompt {id} waits on the person"));
@@ -543,8 +551,7 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
         // 默认关闭（ATOLL_ASK=1 或设置 askApi=true 才开）；复用 /v1 的 Host/Origin/
         // Bearer 校验；每请求弹一次原生确认，超时按拒绝；拒绝与超时可区分；记审计日志。
         ("POST", "/ask" | "/v1/approval-claims") => {
-            let setting = sh.setting("askApi").as_bool();
-            if !crate::askapi::enabled_from(std::env::var("ATOLL_ASK").ok().as_deref(), setting) {
+            if !crate::app_asks::api_enabled(sh) {
                 return reply(req, 404, json!({ "error": "ask api not enabled" }));
             }
             let port = sh.port;

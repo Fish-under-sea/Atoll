@@ -284,13 +284,17 @@ pub fn managed_counts() -> Value {
     store().claims.counts(now_ms())
 }
 
+pub fn api_enabled(sh: &Shared) -> bool {
+    crate::askapi::enabled_from(std::env::var("ATOLL_ASK").ok().as_deref(), sh.setting("askApi").as_bool())
+}
+
 pub fn synchronize(sh: &Shared, body: &Value) -> Result<Value, (u16, &'static str)> {
     let now = now_ms();
     let (result, changed, counts_changed) = {
         // 与推送面板保持锁顺序一致。原生请求先到时也能在本次登记中交还。
         let mut native = sh.asks.lock().unwrap();
         let mut apps = store();
-        if sh.setting("appAsks") == false {
+        if sh.setting("appAsks") == false || !api_enabled(sh) {
             return Err((403, "app approvals disabled"));
         }
         let before = apps.claims.counts(now);
@@ -343,7 +347,15 @@ pub fn take(sh: &Shared, body: &Value, reply: Reply) {
     }
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     let app = asked.app.clone();
-    let added = store().add(id, asked, reply, now_ms());
+    let added = {
+        let mut apps = store();
+        // 读请求体期间若用户关掉接入，不能把已撤回的请求重新放回面板。
+        if sh.setting("appAsks") == false || !api_enabled(sh) {
+            drop(apps);
+            return reply(200, undecided(&asked.key, "off"));
+        }
+        apps.add(id, asked, reply, now_ms())
+    };
     match added {
         Added::Waits => {
             sh.log(&format!("app ask {id} from {app}: waits on the person"));
