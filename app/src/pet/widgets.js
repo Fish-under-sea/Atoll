@@ -235,8 +235,10 @@
   // text's own colour. The battery not: the tray has Windows' own, beside
   // the network's and the sound's.
   // One reading a row (a side bar's one column), or in two rows.
-  const rowsHTML = (w, column = false) =>
+  const readingRows = (w, column = false) =>
     (column ? parts => parts.map(p => [p]) : rowsOf)((partsOf(w) || []).filter(p => p.icon !== 'battery' && p.icon !== 'bolt'))
+  const rowsHTML = (w, column = false) =>
+    readingRows(w, column)
       .map(row => `<span class="wrow">${row.map(cellHTML).join('')}</span>`)
       .join('')
 
@@ -502,6 +504,7 @@
     partsHTML,
     updateParts,
     rowsOf,
+    readingRows,
     isHigh,
     rowsHTML,
     shareOf,

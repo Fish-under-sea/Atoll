@@ -130,3 +130,65 @@ test('紧凑胶囊原位更新文字、警戒颜色和读数，展开后才构�
     assert.equal(await evaluate("document.getElementById('island').textContent.includes('current-file.js')"), false)
   })
 })
+
+test('任务栏读数在原来的格子里更新，应用、托盘和时钟留在原位', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      const patch = Scenes.worldFor(Scenes.byId('scene-taskbar-full'), Fixtures)
+      const layout = patch.taskbarLayout
+      patch.taskbarLayout = { ...layout, right: ['monitor', ...layout.right.filter(e => e.type !== 'stack')] }
+      Fake.set({ ...patch, sessions: [Fixtures.session('working')], reducedMotion: true })
+      Fake.push()
+      window.sample = Fake.payload()
+    })()`)
+    await eventually(() => evaluate("document.querySelector('#bar-rest .mon .wcell b')?.textContent"))
+    const result = await evaluate(`(() => {
+      const bar = document.getElementById('bar-rest')
+      const before = [...bar.querySelectorAll('.wcell, .win, .ticon, .tclock b')]
+      const monitor = sample.widgets.find(w => w.id === 'monitor')
+      const observer = new MutationObserver(() => {})
+      observer.observe(bar, { attributes: true, subtree: true, childList: true })
+      monitor.value.parts[0].text = '96%'
+      Fake.emit('pet:widgets', { widgets: sample.widgets })
+      sample.step.vars.file = 'another.js'
+      Fake.emit('pet:update', sample)
+      const mutations = observer.takeRecords()
+      observer.disconnect()
+      const changed = bar.querySelector('.mon .wcell')
+      const kept = before.every(n => n.isConnected)
+      Fake.emit('taskbar:look', { mode: 'dark', seconds: true })
+      return { value: changed.textContent, high: changed.classList.contains('high'), kept,
+        children: mutations.filter(m => m.type === 'childList').length,
+        labelWrites: mutations.filter(m => m.attributeName === 'data-label').length,
+        withSeconds: bar.querySelector('.tclock b')?.textContent }
+    })()`)
+    assert.match(result.value, /96%/)
+    assert.equal(result.high, true)
+    assert.ok(result.kept)
+    assert.equal(result.children, 0)
+    assert.equal(result.labelWrites, 0)
+    assert.match(result.withSeconds, /\d+:\d+:\d+/)
+  })
+})
+
+test('任务栏堆叠组件的第二项变化时保留封面，打开后显示最新读数', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      const patch = Scenes.worldFor(Scenes.byId('scene-taskbar-full'), Fixtures)
+      Fake.set({ ...patch, sessions: [Fixtures.session('working')], reducedMotion: true })
+      Fake.push()
+    })()`)
+    await eventually(() => evaluate("!!document.querySelector('#bar-rest .tw-stack > *')"))
+    const kept = await evaluate(`(() => {
+      const original = document.querySelector('#bar-rest .tw-stack > *')
+      const sample = Fake.payload()
+      const monitor = sample.widgets.find(w => w.id === 'monitor')
+      monitor.value.parts[0].text = '97%'
+      Fake.emit('pet:widgets', { widgets: sample.widgets })
+      return original.isConnected
+    })()`)
+    assert.equal(kept, true)
+    await evaluate("Preview.click('#bar-rest .tw-stack')")
+    await eventually(() => evaluate("document.querySelector('#bar-rest .srow[data-widget=monitor]')?.textContent.includes('97%')"))
+  })
+})

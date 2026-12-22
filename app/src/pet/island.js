@@ -281,7 +281,7 @@
       root.style.removeProperty('--oled-x')
       root.style.removeProperty('--oled-y')
     }
-    if (home() === 'taskbar') requestAnimationFrame(sendTrayRects)
+    if (home() === 'taskbar') scheduleTrayRects()
   }
 
   // 定时换步没有 pet:update，补送位置并移动原生背板。设置开关走正常更新流程。
@@ -1454,31 +1454,27 @@
   barRest.setAttribute('role', 'application')
   island.after(barRest)
 
-  // The widget shown, and the monitor, pinned: always there by the settings.
-  // In the taskbar only the monitor (before the tray), in two rows as the
-  // clock has its two, coloured as Windows' own taskbar would (style.css):
-  // the widgets take their turns at its left end, in her place (fillCompact).
-  function widgetFaces() {
-    const faces = []
-    const w = widgets.length && home() !== 'taskbar' ? widgets[widgetAt % widgets.length] : null
-    if (w) {
-      const { label, value } = Widgets.words(lang, w, isDetailed())
-      const face = el('span', 'face')
-      face.insertAdjacentHTML('afterbegin', Widgets.iconHTML(w, lang))
-      face.firstChild.style.color = stripInk(w.color) || stripHue().idle
-      const v = el('span', 'v', value)
-      v.style.color = stripInk(w.color) || stripHue().idle
-      if (Widgets.partsOf(w)) v.innerHTML = Widgets.partsHTML(w)
-      face.append(Widgets.partsOf(w) ? '' : label, v)
-      faces.push(face)
+  // 任务栏这一格只负责固定的系统监控。主岛内的其他小工具由胶囊和条目各自绘制。
+  function drawMonitor() {
+    if (!isPinned()) {
+      if (facesBox.firstChild) facesBox.replaceChildren()
+      return
     }
-    if (isPinned()) {
-      const inRows = home() === 'taskbar'
-      const readings = el('span', inRows ? 'face mon rows' : 'face mon')
-      readings.innerHTML = inRows ? Widgets.rowsHTML(monitor, isSide()) : Widgets.partsHTML(monitor)
-      faces.push(readings)
+    const rows = Widgets.readingRows(monitor, isSide())
+    let face = facesBox.firstElementChild
+    if (!face) {
+      face = el('span', 'face mon rows')
+      facesBox.append(face)
     }
-    return faces
+    while (face.childElementCount > rows.length) face.lastChild.remove()
+    rows.forEach((parts, i) => {
+      let row = face.children[i]
+      if (!row) {
+        row = el('span', 'wrow')
+        face.append(row)
+      }
+      Widgets.updateParts(row, parts)
+    })
   }
 
   function fillBar() {
@@ -1521,12 +1517,13 @@
     const mark = startButton.firstElementChild
     if (!mark || !mark.isConnected || startButton.classList.contains('down')) return
     const dpr = devicePixelRatio || 1
-    mark.style.left = '0px'
-    mark.style.top = '0px'
-    const r = mark.getBoundingClientRect()
+    // 按钮内的图标居中。直接用容器和绘制尺寸求原点，避免每轮先归零再强制布局。
+    const r = startButton.getBoundingClientRect()
     const off = v => (Math.round(v * dpr) - v * dpr) / dpr
-    mark.style.left = `${off(r.left).toFixed(3)}px`
-    mark.style.top = `${off(r.top).toFixed(3)}px`
+    const x = r.left + (r.width - parseFloat(mark.style.width)) / 2
+    const y = r.top + (r.height - parseFloat(mark.style.height)) / 2
+    mark.style.left = off(x).toFixed(3) + 'px'
+    mark.style.top = off(y).toFixed(3) + 'px'
   }
   // A length that starts and ends on the screen's own pixels.
   const onPixels = v => Math.round(v * (devicePixelRatio || 1)) / (devicePixelRatio || 1)
@@ -1908,7 +1905,7 @@
     for (const node of entryNodes.values()) {
       const e = node._entry
       const name = Widgets.nameOf(lang, e, allWidgets, detailed)
-      node.dataset.label = name
+      if (node.dataset.label !== name) node.dataset.label = name
       if (Widgets.isGroup(e)) {
         drawGroup(node, e, ctx)
         continue
@@ -1974,7 +1971,9 @@
     const slides = Widgets.slidesOf(e, allWidgets)
     const size = node.dataset.size === 'S' ? 'S' : 'M'
     const face = s => (s.w ? WCards.faceHTML(s.w, sizeFor(size, s.w), ctx) : WCards.emptyFaceHTML(s.member, memberName(s.member), size, emptyState(s.member), ctx))
-    const drawn = JSON.stringify([e.type, size, slides.map(s => (s.w ? [s.w.id, s.w.label, s.w.value, s.w.detail, s.w.color, s.w.private] : [Widgets.memberKey(s.member), emptyState(s.member)])), ctx.light, ctx.detailed, lang])
+    // 堆叠封面只显示第一项，弹出层 drawStackPop 仍从最新数据读取全部成员。
+    const visible = e.type === 'stack' ? slides.slice(0, 1) : slides
+    const drawn = JSON.stringify([e.type, size, slides.length, visible.map(s => (s.w ? [s.w.id, s.w.label, s.w.value, s.w.detail, s.w.color, s.w.private] : [Widgets.memberKey(s.member), emptyState(s.member)])), ctx.light, ctx.detailed, lang])
     // A plugin's member with nothing (its settings first?).
     if (slides.some(s => !s.w && s.member.type === 'plugin')) askPlugins()
     if (e.type === 'stack') {
@@ -2145,7 +2144,7 @@
     if (isSide()) return placeSideSlot()
     herSlot.style.height = ''
     herSlot.style.marginBottom = ''
-    body.classList.remove('isl-low')
+    body.classList.toggle('isl-low', false)
     const pad = isCapsule() ? CAPSULE_X : 0
     herSlot.style.width = `${onPixels(sizeOf('compact').width + 2 * pad)}px`
     herSlot.style.marginRight = `${pad ? 2 : 4}px`
@@ -2175,7 +2174,7 @@
     const r = herSlot.getBoundingClientRect()
     const top = r.top - shifted + pad
     const low = (r.top + r.bottom) / 2 - shifted > innerHeight / 2
-    body.classList.remove('isl-right')
+    body.classList.toggle('isl-right', false)
     body.classList.toggle('isl-low', low)
     document.documentElement.style.setProperty('--isl-y', `${onPixels(low ? innerHeight - (r.bottom - shifted - pad) : top)}px`)
     const seat = Math.round(top + cap.width / 2)
@@ -2229,11 +2228,11 @@
     drawEntries()
     // The programs' buttons as icons alone (taskbarButtons), or with their titles.
     barRest.classList.toggle('icons', isSide() || config.taskbarButtons !== 'labels')
-    startButton.title = t(lang, 'taskbar.start')
-    taskViewButton.title = t(lang, 'taskbar.taskView')
-    quickBox.title = t(lang, 'taskbar.quick')
-    deskEdge.title = t(lang, 'taskbar.desktop')
-    facesBox.replaceChildren(...widgetFaces())
+    for (const [node, key] of [[startButton, 'taskbar.start'], [taskViewButton, 'taskbar.taskView'], [quickBox, 'taskbar.quick'], [deskEdge, 'taskbar.desktop']]) {
+      const title = t(lang, key)
+      if (node.title !== title) node.title = title
+    }
+    drawMonitor()
     drawWindows()
     drawTray()
     tickClock()
@@ -2303,7 +2302,7 @@
     snapStart()
     if (editLayout) window.Picker?.relaid()
     if (wgFor) drawWidgetPop()
-    requestAnimationFrame(sendTrayRects)
+    scheduleTrayRects()
   })
 
   // --- The pointer's glide --------------------------------------------------------
@@ -2415,13 +2414,19 @@
   // them lies past an end (12 px), as it scrolls.
   function fadeWins() {
     const side = isSide()
-    const more = windowsBox.scrollHeight - windowsBox.clientHeight
+    const more = side ? windowsBox.scrollHeight - windowsBox.clientHeight : 0
     windowsBox.classList.toggle('fade-start', side && more > 0 && windowsBox.scrollTop > 0)
     windowsBox.classList.toggle('fade-end', side && more > 0 && windowsBox.scrollTop < more - 1)
   }
   windowsBox.addEventListener('scroll', fadeWins, { passive: true })
 
+  let drawnWindowsList, drawnWindowsKey
   function drawWindows() {
+    // 原生窗口列表由 onWindows 整体替换。会话快照不变更窗口时，跳过图标和缩略图的重复序列化。
+    const key = JSON.stringify([config.taskbarOrder, lang])
+    if (windowsDrawn && drawnWindowsList === taskWindows && drawnWindowsKey === key) return
+    drawnWindowsList = taskWindows
+    drawnWindowsKey = key
     const apps = orderedApps()
     const drawn = JSON.stringify([apps, lang])
     if (drawn === windowsDrawn) return
@@ -4216,12 +4221,14 @@
     if (kept?.w > 0 && kept.w < 2000 && kept.n > 0) trayHold = kept
   } catch {}
   let trayKept = ''
+  let trayMeasureFrame = 0
   function holdTray() {
     if (trayHold && (trayIcons.length >= trayHold.n || performance.now() > 8000)) trayHold = null
     trayBox.style.minWidth = trayHold ? `${trayHold.w}px` : ''
     trayBox.style.justifyContent = trayHold ? 'flex-end' : ''
-    if (trayHold) return
-    requestAnimationFrame(() => {
+    if (trayHold || trayMeasureFrame) return
+    trayMeasureFrame = requestAnimationFrame(() => {
+      trayMeasureFrame = 0
       if (home() !== 'taskbar' || !trayIcons.length) return
       const w = Math.round(trayBox.getBoundingClientRect().width)
       const kept = JSON.stringify({ w, n: trayIcons.length })
@@ -4234,11 +4241,20 @@
   }
   setTimeout(holdTray, 8100)
 
+  let drawnTrayList, drawnTrayKey
   function drawTray() {
+    const key = JSON.stringify([config.trayOrder, config.trayPinned, trayOpen, lang])
+    if (trayDrawn && drawnTrayList === trayIcons && drawnTrayKey === key) {
+      holdTray()
+      scheduleTrayRects()
+      return
+    }
+    drawnTrayList = trayIcons
+    drawnTrayKey = key
     const icons = orderedTray()
     const folded = icons.filter(i => !isOut(i))
     if (!folded.length) trayOpen = false
-    const drawn = JSON.stringify([icons.map(i => [i.key, i.png.length, i.png.slice(-24), i.tip, isOut(i), i.reach]), trayOpen])
+    const drawn = JSON.stringify([icons.map(i => [i.key, i.png.length, i.png.slice(-24), i.tip, isOut(i), i.reach]), trayOpen, lang])
     if (drawn !== trayDrawn) {
       trayDrawn = drawn
       chevron.hidden = !folded.length
@@ -4251,7 +4267,7 @@
       if (trayBox.firstChild !== flyout) trayBox.replaceChildren(flyout, chevron, outBox)
     }
     holdTray()
-    requestAnimationFrame(sendTrayRects)
+    scheduleTrayRects()
   }
 
   function openTray(open) {
@@ -4272,6 +4288,14 @@
 
   // Where each icon is, for the programs that ask (taskbar.rs): a folded
   // one, while folded, is where ^ is.
+  let trayFrame = 0
+  function scheduleTrayRects() {
+    if (trayFrame) return
+    trayFrame = requestAnimationFrame(() => {
+      trayFrame = 0
+      sendTrayRects()
+    })
+  }
   function sendTrayRects() {
     if (home() !== 'taskbar') return
     const at = node => {
@@ -4290,7 +4314,7 @@
   }
   window.addEventListener('resize', () => {
     trayRectsSent = ''
-    requestAnimationFrame(sendTrayRects)
+    scheduleTrayRects()
   })
 
   // The icons' pictures kept here: taskbar.rs (send_icons) sends each once,
@@ -5913,7 +5937,7 @@
     takeWidgets(all)
     if (!isOn()) return
     if (home() === 'taskbar' && view === 'compact' && JSON.stringify(widgets) === others) {
-      facesBox.replaceChildren(...widgetFaces())
+      drawMonitor()
       drawEntries()
     } else update()
   })

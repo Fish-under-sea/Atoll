@@ -30,9 +30,14 @@ await withPreview(async ({ evaluate, call }) => {
   const metrics = async () => Object.fromEntries((await call('Performance.getMetrics')).metrics.map(({ name, value }) => [name, value]))
   const count = 50
   const results = []
-  for (const scene of ['scene-island-home', 'scene-taskbar-full']) {
+  for (const scene of ['scene-island-home', 'scene-taskbar-full', 'scene-taskbar-monitor']) {
     await evaluate(`(() => {
-      const patch = Scenes.worldFor(Scenes.byId('${scene}'), Fixtures)
+      const visible = ${scene === 'scene-taskbar-monitor'}
+      const patch = Scenes.worldFor(Scenes.byId(visible ? 'scene-taskbar-full' : '${scene}'), Fixtures)
+      if (visible) {
+        const layout = patch.taskbarLayout
+        patch.taskbarLayout = { ...layout, right: ['monitor', ...layout.right.filter(e => e.type !== 'stack')] }
+      }
       Fake.set({ ...patch, sessions: [Fixtures.session('working')], reducedMotion: true,
         config: { ...patch.config, dockLook: { mode: 'glass', accentMode: 'system' } } })
       Fake.push()
