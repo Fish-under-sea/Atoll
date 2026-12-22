@@ -598,3 +598,77 @@ test('横向和侧边任务栏保留整段监控读数，长短切换时格宽�
     }
   })
 })
+
+// 主岛宽度由轮换项和常驻项共同决定。这里保留两侧边缘、壁纸、OLED 和实际过渡。
+async function compactGlass({ evaluate, resize }) {
+  await resize(1.5, 1280, 640)
+  await evaluate(`(() => {
+    document.getElementById('preview-still')?.remove()
+    const widgets = structuredClone(Fixtures.widgets('today', 'tokens', 'weather'))
+    widgets[0].value.vars = { turns: '60', time: '8:35', approvals: '13' }
+    widgets[2].value = '17°'
+    widgets.push({ id: 'ci', plugin: 'ci', from: 'script', on: true, icon: 'check', color: '#31cf75', label: 'CI', value: '✓ 通过' })
+    const members = [{ key: 'widget:today', mode: 'turn' }, { key: 'widget:tokens', mode: 'turn' },
+      { key: 'plugin:weather', mode: 'pin' }, { key: 'plugin:ci', mode: 'pin' }]
+    const glass = { preset: 'custom', surfaceOp: 50, surfaceBlur: 24, cardOp: 12, cardBlur: 16, overlayOp: 25, overlayBlur: 20, controlOp: 0, controlBlur: 0 }
+    const patch = Scenes.worldFor(Scenes.byId('scene-island-home'), Fixtures)
+    Fake.set({ ...patch, sessions: [], widgets, connected: true, home: 'island', lang: 'zh', reducedMotion: false, deskLayout: [],
+      config: { islandPos: 'left', islandWidth: 'normal', oledShift: true, widgetSpin: 0, widgetsOff: [], deskLayout: [],
+        capsule: { members }, plugins: { ci: { on: true }, weather: { on: true } },
+        dockLook: { mode: 'glass', wallpaper: 'wall.jpg', glass } } })
+    window.pill = document.getElementById('island')
+    window.box = () => pill.getBoundingClientRect().toJSON()
+    window.glassPage = () => Fake.emit('pet:update', { ...Fake.payload(), dockPaperUrl: Fake.ASSETS + 'wall.jpg' })
+    window.resting = () => !document.body.classList.contains('isl-firm') && !pill.getAnimations().some(a => a.playState === 'running')
+    glassPage()
+    return document.fonts.ready.then(() => true)
+  })()`)
+  await eventually(() => evaluate("pill.dataset.view === 'compact' && document.body.classList.contains('plated') && resting()"))
+}
+
+test('鼠标停在常驻读数边缘时只展开一次，换成工作会话仍覆盖原命中区', options, async () => {
+  await withPreview(async page => {
+    const { evaluate, call } = page
+    await compactGlass(page)
+    const closed = await evaluate('box()')
+    const x = closed.right - 12, y = closed.top + closed.height / 2
+    const move = (x, y) => call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    await evaluate(`(() => {
+      window.leaves = 0
+      pill.addEventListener('mouseleave', () => leaves++)
+    })()`)
+    await move(x, y)
+    await eventually(() => evaluate("leaves || (pill.dataset.view === 'expanded' && resting())"))
+    assert.equal(await evaluate('leaves'), 0, '指针未动，展开形状却把指针甩出了主岛')
+    assert.ok(await evaluate(`pill.contains(document.elementFromPoint(${x}, ${y}))`))
+    await evaluate("Fake.set({ sessions: [Fixtures.session('working')] }); glassPage()")
+    await eventually(() => evaluate('leaves || resting()'))
+    assert.equal(await evaluate('leaves'), 0)
+    assert.equal(await evaluate('pill.dataset.view'), 'expanded')
+    await move(10, 540)
+    await eventually(() => evaluate("pill.dataset.view === 'compact' && document.body.classList.contains('plated') && resting()"))
+    assert.equal(await evaluate('leaves'), 1)
+    assert.equal((await evaluate('box()')).height, 36)
+  })
+})
+
+test('展开时保留贴边圆角内的原始命中点，左中右锚点都不漂移', options, async () => {
+  await withPreview(async page => {
+    const { evaluate } = page
+    await compactGlass(page)
+    for (const side of ['left', 'center', 'right']) {
+      await evaluate(`Fake.set({config: {...Fake.payload().config, islandPos: '${side}'}}); glassPage()`)
+      const before = await evaluate('box()')
+      await evaluate("Preview.hover('#island')")
+      await eventually(() => evaluate("pill.dataset.view === 'expanded' && resting()"))
+      const after = await evaluate('box()')
+      const anchor = r => side === 'center' ? (r.left + r.right) / 2 : r[side]
+      assert.ok(Math.abs(anchor(before) - anchor(after)) < 0.6, side)
+      for (const x of [before.left + 9, before.right - 9]) {
+        assert.ok(await evaluate(`pill.contains(document.elementFromPoint(${x}, ${before.top + 4}))`), side + ' 展开后覆盖胶囊上沿')
+      }
+      await evaluate("pill.dispatchEvent(new MouseEvent('mouseleave'))")
+      await eventually(() => evaluate("pill.dataset.view === 'compact' && resting()"))
+    }
+  })
+})

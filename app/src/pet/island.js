@@ -97,6 +97,7 @@
   // Matches the springs in style.css: the window waits this long to shrink.
   const SPRING_MS = 560
   const MIN_W = 112
+  const COMPACT_H = 36
   // The compact island's width, as set (narrow, normal, wide): the same
   // whatever it holds, so it keeps its size while the words change and the
   // widgets take turns. Just her (MIN_W) when there is nothing to say.
@@ -757,8 +758,15 @@
     }
   }
 
+  // 右端的固定读数可能比整个展开区更宽。展开后若移走指针下的区域，
+  // 浏览器会在指针静止时反复派发离开和进入事件。只让顶栏主岛保留原宽。
+  const openFloor = () => home() === 'island' && !screenTop ? compactWidth : 0
+
   // 小工具提醒独占展开区，未连接提示保留其他会话和小工具。
   function fillExpanded() {
+    const floor = openFloor()
+    const min = floor > (isHome() ? 320 : 300) ? floor + 'px' : ''
+    if (expanded.style.minWidth !== min) expanded.style.minWidth = min
     const detailed = isDetailed()
     const notice = isNudging() && nudge.widget
     const hint = isHinting() && !isNudging()
@@ -1387,7 +1395,7 @@
         : screenTop
           ? // Hung from a Mac's screen top: square where it meets the edge.
             `0 0 ${view === 'compact' ? 12 : 30}px ${view === 'compact' ? 12 : 30}px`
-          : `${height > 60 ? 30 : height / 2}px`
+          : `${view === 'expanded' ? COMPACT_H / 2 : height > 60 ? 30 : height / 2}px`
   }
 
   // --- Deciding ---------------------------------------------------------------
@@ -1405,12 +1413,14 @@
       // As tall as what it says, never shorter than her.
       // 2.3.4（#88 H10）：插件浮窗登记了占位时，展开高度再让出 reserveExtra（GAP+barHeight+8），
       // 避免浮窗长条压住主岛内容。没有占位时 reserveExtra 恒为 0，高度与 2.2.3 逐像素一致。
-      return withHer
-        ? { width: Math.min(OPEN_MAX_W, Math.max(320, expanded.offsetWidth)), height: expandedReserveHeight(Math.max(OPEN_H, expanded.offsetHeight), reserveExtra) }
-        : { width: Math.min(OPEN_BARE_MAX_W, Math.max(300, expanded.offsetWidth)), height: expandedReserveHeight(Math.max(84, expanded.offsetHeight), reserveExtra) }
+      const min = withHer ? 320 : 300
+      const max = withHer ? OPEN_MAX_W : OPEN_BARE_MAX_W
+      const width = Math.max(openFloor(), Math.min(max, Math.max(min, expanded.offsetWidth)))
+      const height = expandedReserveHeight(Math.max(withHer ? OPEN_H : 84, expanded.offsetHeight), reserveExtra)
+      return { width, height }
     }
     if (isSide()) return sideCapsule(isHinting() || !!time())
-    return { width: compactWidth, height: home() === 'taskbar' ? taskCompactH() : screenTop ? screenTop.height : 36 }
+    return { width: compactWidth, height: home() === 'taskbar' ? taskCompactH() : screenTop ? screenTop.height : COMPACT_H }
   }
 
   // --- The taskbar's right part ---------------------------------------------------
