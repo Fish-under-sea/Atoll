@@ -1,30 +1,30 @@
 <div align="center">
 
 <p>
-  <a href="README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-zh-zh-dark-v303.png"><img src="assets/readme/key-zh-zh-light-v303.png" alt="中文" height="40"></picture></a>
-  <a href="README.en.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-en-zh-dark-v303.png"><img src="assets/readme/key-en-zh-light-v303.png" alt="English" height="40"></picture></a>
-  <a href="#get-started"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-start-zh-dark-v303.png"><img src="assets/readme/key-start-zh-light-v303.png" alt="入门指南" height="40"></picture></a>
+  <a href="README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-zh-zh-dark-v304.png"><img src="assets/readme/key-zh-zh-light-v304.png" alt="中文" height="40"></picture></a>
+  <a href="README.en.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-en-zh-dark-v304.png"><img src="assets/readme/key-en-zh-light-v304.png" alt="English" height="40"></picture></a>
+  <a href="#get-started"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-start-zh-dark-v304.png"><img src="assets/readme/key-start-zh-light-v304.png" alt="入门指南" height="40"></picture></a>
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-zh-dark-v303.png">
-  <img src="assets/readme/hero-zh-light-v303.png" alt="Atoll：桌面环礁与模型插件工作台" width="1448">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-zh-dark-v304.png">
+  <img src="assets/readme/hero-zh-light-v304.png" alt="Atoll：桌面环礁与模型插件工作台" width="1448">
 </picture>
 
 <p>
-  <a href="https://github.com/Fish-under-sea/Atoll/releases/tag/v3.0.3"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-version-zh-dark-v303.png"><img src="assets/readme/stat-version-zh-light-v303.png" alt="VERSION：当前版本 3.0.3" width="23%"></picture></a>
-  <a href="#features"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-desktop-zh-dark-v303.png"><img src="assets/readme/stat-desktop-zh-light-v303.png" alt="DESKTOP：桌面岛与工作台" width="23%"></picture></a>
-  <a href="#workspace"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-mail-zh-dark-v303.png"><img src="assets/readme/stat-mail-zh-light-v303.png" alt="WORKSPACE：邮件与模型工作区" width="23%"></picture></a>
-  <a href="https://github.com/Fish-under-sea/Atoll-Plugins"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-channels-zh-dark-v303.png"><img src="assets/readme/stat-channels-zh-light-v303.png" alt="PLUGINS：三个官方插件" width="23%"></picture></a>
+  <a href="https://github.com/Fish-under-sea/Atoll/releases/tag/v3.0.4"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-version-zh-dark-v304.png"><img src="assets/readme/stat-version-zh-light-v304.png" alt="VERSION：当前版本 3.0.4" width="23%"></picture></a>
+  <a href="#features"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-desktop-zh-dark-v304.png"><img src="assets/readme/stat-desktop-zh-light-v304.png" alt="DESKTOP：桌面岛与工作台" width="23%"></picture></a>
+  <a href="#workspace"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-mail-zh-dark-v304.png"><img src="assets/readme/stat-mail-zh-light-v304.png" alt="WORKSPACE：邮件与模型工作区" width="23%"></picture></a>
+  <a href="https://github.com/Fish-under-sea/Atoll-Plugins"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stat-channels-zh-dark-v304.png"><img src="assets/readme/stat-channels-zh-light-v304.png" alt="PLUGINS：三个官方插件" width="23%"></picture></a>
 </p>
 
 <p><img src="https://img.shields.io/badge/Windows-10%2F11%20x64-8fd6a0?style=flat-square&amp;logo=windows&amp;logoColor=white&amp;labelColor=5a544a" alt="Windows x64"> <img src="https://img.shields.io/badge/Rust-Tauri-8fd6a0?style=flat-square&amp;logo=rust&amp;logoColor=white&amp;labelColor=5a544a" alt="Rust Tauri"> <img src="https://img.shields.io/badge/Node.js-24.14%2B-8fd6a0?style=flat-square&amp;logo=nodedotjs&amp;logoColor=white&amp;labelColor=5a544a" alt="Node.js"> <img src="https://img.shields.io/badge/License-MIT-8fd6a0?style=flat-square&amp;labelColor=5a544a" alt="MIT License"> <img src="https://img.shields.io/badge/Official%20Plugins-3-ffd84a?style=flat-square&amp;labelColor=5a544a" alt="Three official plugins"></p>
 <p><strong>Everything is a Plugin · 一切皆插件</strong><br>一个安静的桌面环礁宿主，把会话、模型和工具收进同一个工作台。</p>
 
 <p>
-  <a href="#get-started"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-download-zh-dark-v303.png"><img src="assets/readme/key-download-zh-light-v303.png" alt="下载 / Releases" height="40"></picture></a>
-  <a href="docs/releases/release-3.0.3.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-release-zh-dark-v303.png"><img src="assets/readme/key-release-zh-light-v303.png" alt="更新记录" height="40"></picture></a>
-  <a href="https://github.com/Fish-under-sea/Atoll/issues"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-issues-zh-dark-v303.png"><img src="assets/readme/key-issues-zh-light-v303.png" alt="反馈 / Issues" height="40"></picture></a>
+  <a href="#get-started"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-download-zh-dark-v304.png"><img src="assets/readme/key-download-zh-light-v304.png" alt="下载 / Releases" height="40"></picture></a>
+  <a href="docs/releases/release-3.0.4.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-release-zh-dark-v304.png"><img src="assets/readme/key-release-zh-light-v304.png" alt="更新记录" height="40"></picture></a>
+  <a href="https://github.com/Fish-under-sea/Atoll/issues"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/key-issues-zh-dark-v304.png"><img src="assets/readme/key-issues-zh-light-v304.png" alt="反馈 / Issues" height="40"></picture></a>
 </p>
 
 </div>
@@ -76,6 +76,7 @@
 
 业务源码、插件包和商店目录由 [Atoll-Plugins](https://github.com/Fish-under-sea/Atoll-Plugins) 维护。本仓负责桌面宿主、SDK、安装器与插件管理。
 
+- **3.0.4**　恢复桌面主岛的液态玻璃透光，修复悬停在读数边缘时反复开合、收起闪黑和慢帧背板错位，减少壁纸重绘。[完整说明](docs/releases/release-3.0.4.md)。
 - **3.0.3**　新增原生 Pi 接入和 Prismux 按会话托管审批的 Atoll 端支持，修复 OLED 位移时插件错位，减少主岛刷新和玻璃重复模糊。[完整说明](docs/releases/release-3.0.3.md)。
 - **3.0.2**：外部原生插件窗口支持下发与实时广播 `atoll:theme`（#102），子灵动岛/浮窗可规范跟随主岛液态玻璃与透明外观；修复应用内静默更新后不自动重启主程序与多源校验回落问题；兼容 2.x 迁入的 `fish-dock/*` 邮件账号与备份格式标识，解决「邮件账号文件版本无效」及备份卡片对齐问题。[完整说明](docs/releases/release-3.0.2.md)。
 - **3.0.1**：全链路下载切换至多源并发测速/TTFB 延迟/Range 吞吐权重排序，并用单包读停滞保护取代 30s 硬超时避免慢速网络被误杀；液态玻璃精简收敛为「主面与卡片 / 浮层与弹窗 / 控件与胶囊」三大区域且默认折叠细节滑条，优化「全透微模糊（`0% + 8px`）」默认清晰字色并同步给插件页；合并 3.0.0 安装升级与数据迁移链接热修复。[完整说明](docs/releases/release-3.0.1.md)。
@@ -85,13 +86,13 @@
 
 <h2 id="get-started"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/section-install-dark-v3.png"><img src="assets/readme/section-install-light-v3.png" alt="INSTALL · 安装" width="100%"></picture></h2>
 
-**Atoll 3.0.3** 统一提供完整安装包 Setup。下载及校验文件见 [v3.0.3 Release](https://github.com/Fish-under-sea/Atoll/releases/tag/v3.0.3)。
+**Atoll 3.0.4** 统一提供完整安装包 Setup。下载及校验文件见 [v3.0.4 Release](https://github.com/Fish-under-sea/Atoll/releases/tag/v3.0.4)。
 
 | 安装包 | 使用场景 |
 | --- | --- |
-| `Atoll-Setup-3.0.3.exe` | 首次安装、修复安装、应用内更新及从 2.x 升级迁移，含 Node.js；**需系统已安装 Evergreen WebView2**，缺失时提示官方下载页并退出，不自动安装依赖。 |
+| `Atoll-Setup-3.0.4.exe` | 首次安装、修复安装、应用内更新及从 2.x 升级迁移，含 Node.js；**需系统已安装 Evergreen WebView2**，缺失时提示官方下载页并退出，不自动安装依赖。 |
 
-1. 从 [Releases](https://github.com/Fish-under-sea/Atoll/releases/tag/v3.0.3) 下载安装包，并用同版本 `Atoll-Setup-3.0.3.exe.sha256` 核对摘要。
+1. 从 [Releases](https://github.com/Fish-under-sea/Atoll/releases/tag/v3.0.4) 下载安装包，并用同版本 `Atoll-Setup-3.0.4.exe.sha256` 核对摘要。
 2. 安装后从桌面或开始菜单打开 Atoll；若检测到 2.x 遗留数据目录，安装器与启动引导将在逐文件 SHA-256 核验无误后自动迁移至新目录并静默清除旧数据。
 3. 打开「插件」页，点击「GitHub 登录」。弹窗显示验证码及实际复制结果；在系统浏览器中粘贴并确认，Atoll 自动检查授权。
 4. 为 [Atoll 主仓](https://github.com/Fish-under-sea/Atoll) 点 Star，再点击「检查登录与 Star」。登录和 Star 均验证通过后，官方插件安装入口及对应功能页才会显示。
