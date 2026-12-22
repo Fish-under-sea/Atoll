@@ -14,7 +14,7 @@ pub fn prepare(context:&crate::storage_context::Context,runner:&mut crate::plugi
     if index.schema!=1||index.plugins.len()>20{return Err("开发预览索引版本或数量错误".into());}
     let manager=crate::plugin_install::Manager{context};
     for entry in index.plugins{
-        if !matches!(entry.directory.as_str(),"feishu"|"clash"|"magpie")||entry.id!=format!("atoll.{}",entry.directory){return Err("开发插件身份错误".into());}
+        if !matches!(entry.directory.as_str(),"feishu"|"clash"|"magpie"|"miniskydive")||entry.id!=format!("atoll.{}",entry.directory){return Err("开发插件身份错误".into());}
         let package=crate::plugin_package::development(&root.join(&entry.directory),&entry.sha256,&context.root)?;
         if package.manifest.id!=entry.id{return Err("开发索引与清单身份不符".into());}
         let previous=manager.list()?.into_iter().find(|row|row.manifest.id==entry.id);
@@ -37,7 +37,7 @@ pub fn prepare(_: &crate::storage_context::Context,_:&mut crate::plugin_runtime:
 
 /// 开发预览接受的目录白名单（与发行版官方目录保持一致）。
 pub fn accepted_directory(directory: &str) -> bool {
-    matches!(directory, "feishu" | "clash" | "magpie")
+    matches!(directory, "feishu" | "clash" | "magpie" | "miniskydive")
 }
 
 #[cfg(test)]
@@ -45,6 +45,7 @@ mod tests {
     #[test]
     fn retired_ofm_directory_is_not_a_development_target() {
         assert!(super::accepted_directory("magpie"));
+        assert!(super::accepted_directory("miniskydive"));
         assert!(!super::accepted_directory("ofm"), "退役 OFM 不再接受开发自动安装");
         assert!(!super::accepted_directory("acme"));
     }

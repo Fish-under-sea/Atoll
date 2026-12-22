@@ -59,7 +59,7 @@ mod tests {
     #[test] fn official_release_archives_use_the_host_installation_validator() {
         let Some(folder) = std::env::var_os("ATOLL_PLUGIN_RELEASE_DIR") else { return; };
         let root = std::env::temp_dir().join("atoll-official-release-contract");
-        // 三个现行官方插件各自带自己的版本：验包只认包内清单的版本/平台/字节/SHA-256，
+        // 当前发行包各自带自己的版本：验包只认包内清单的版本/平台/字节/SHA-256，
         // 不再要求插件版本等于宿主版本——两者可以独立升级（T-O 验收口径）。
         for key in ["feishu", "clash", "magpie"] {
             let bytes = std::fs::read(Path::new(&folder).join(format!("{key}.atoll-plugin"))).unwrap();
@@ -74,7 +74,7 @@ mod tests {
             println!("{key}: {version}, {} resources verified", package.files.len());
         }
     }
-    // 退役插件不再是官方发行包：官方目录只接受登记的三个官方插件。
+    // 退役插件不再是官方发行包：官方目录只接受登记的四个官方插件。
     #[test] fn unlisted_plugin_is_rejected_by_official_catalog() {
         let entry = serde_json::json!({"schema":1,"plugins":[{"id":"atoll.legacy","name":"Legacy","description":"本地模型","authors":["FISH"],"version":"2.0.1","hostApi":1,"platform":"windows-x86_64","url":"https://github.com/Fish-under-sea/Atoll-Plugins/releases/download/v2.0.1/legacy.atoll-plugin","sha256":"a".repeat(64),"bytes":1}]});
         assert!(crate::plugin_store::parse(&serde_json::to_vec(&entry).unwrap()).is_err(), "未登记插件不得出现在官方目录");
