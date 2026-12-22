@@ -192,3 +192,72 @@ test('任务栏堆叠组件的第二项变化时保留封面，打开后显示�
     await eventually(() => evaluate("document.querySelector('#bar-rest .srow[data-widget=monitor]')?.textContent.includes('97%')"))
   })
 })
+
+test('只给可见的活动会话计时，展开时原位刷新主次会话、步骤与今日工时', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      const start = window.setInterval, stop = window.clearInterval
+      const timers = new Map()
+      window.clockIds = () => [...timers.keys()]
+      window.tick = ms => { current += ms; for (const run of [...timers.values()]) run() }
+      let current = Date.now()
+      Date.now = () => current
+      let serial = 0
+      window.setInterval = (run, ms, ...rest) => {
+        if (ms !== 1000) return start(run, ms, ...rest)
+        timers.set(--serial, run)
+        return serial
+      }
+      window.clearInterval = id => { if (!timers.delete(id)) stop(id) }
+      const today = Fixtures.widget('today')
+      today.value.agents = [{ id: 'claude', who: 'Claude', turns: 3, approvals: 1, workedMs: 0 }]
+      const other = Fixtures.session('waiting', { id: 's2', agent: 'codex', since: current - 31000 })
+      Fake.set({ home: 'island', reducedMotion: true, widgets: [today], config: { endCue: 'dot' },
+        sessions: [Fixtures.session('done'), other] })
+      Fake.push()
+      window.working = () => {
+        Fake.set({ sessions: [Fixtures.session('working', { since: current - 15000, stepSince: current - 4000 }), other] })
+        Fake.emit('pet:update', Fake.payload())
+      }
+      window.hide = value => {
+        Object.defineProperty(document, 'hidden', { value, configurable: true })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+    })()`)
+    await eventually(() => evaluate("document.getElementById('island').dataset.view === 'compact'"))
+    assert.deepEqual(await evaluate('clockIds()'), [], '已结束的会话和折叠的次要会话无需计时')
+    await evaluate('working()')
+    const ids = await evaluate('clockIds()')
+    assert.equal(ids.length, 1)
+    await evaluate('working(); working()')
+    assert.deepEqual(await evaluate('clockIds()'), ids, '新快照不重启计时')
+    await evaluate("Preview.hover('#island')")
+    await eventually(() => evaluate("document.querySelector('#island-expanded [data-widget=today]')?.offsetHeight"))
+    await evaluate("Preview.click('#island-expanded [data-widget=today]')")
+    await eventually(() => evaluate("document.querySelector('#island-expanded [data-card=today]')?.offsetHeight"))
+    const result = await evaluate(`(() => {
+      const lines = document.querySelector('#island-expanded .lines')
+      const card = lines.querySelector('[data-card=today]')
+      const sub = lines.querySelector('.sub').textContent
+      const reading = () => [lines.querySelector('.clock').textContent, lines.querySelector('.when').textContent,
+        lines.querySelector('[data-widget=today] .wv').textContent, card.querySelectorAll('.cnum b')[1].textContent]
+      const before = reading()
+      tick(1000)
+      const after = reading()
+      const kept = lines.isConnected && card.isConnected
+      tick(6000)
+      return { before, after, kept, stepChanged: sub !== document.querySelector('#island-expanded .sub').textContent }
+    })()`)
+    assert.equal(result.kept, true)
+    assert.deepEqual(result.before.slice(0, 2), ['0:15', '0:31'])
+    assert.deepEqual(result.after.slice(0, 2), ['0:16', '0:32'])
+    assert.match(result.after[2], /16/)
+    assert.match(result.after[3], /16/)
+    assert.equal(result.stepChanged, true)
+    await evaluate('hide(true); tick(15000)')
+    assert.deepEqual(await evaluate('clockIds()'), [])
+    await evaluate('hide(false)')
+    assert.equal(await evaluate("document.querySelector('#island-expanded .clock').textContent"), '0:37')
+    assert.equal(await evaluate('clockIds().length'), 1)
+  })
+})

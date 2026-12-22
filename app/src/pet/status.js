@@ -82,7 +82,7 @@
   // The one of them that most wants you, if one does.
   const urgentOf = (list, shown) => othersOf(list, shown).find(x => x.mood === 'waiting' || x.mood === 'error')
 
-  const api = { STEP_CLOCK_MS, clock, time, isEnding, nameOf, stepOf, status, brief, othersOf, urgentOf }
+  const api = { STEP_CLOCK_MS, clock, time, isBusy, isEnding, nameOf, stepOf, status, brief, othersOf, urgentOf }
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api

@@ -167,6 +167,14 @@
     return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`
   }
 
+  // 展开行、工时卡片和逐秒刷新使用同一位 Agent 的工时。
+  function todayReading(w, ctx, a = todayOf(w)) {
+    const v = varsOf(w)
+    const time = a ? liveTime(ctx, a.workedMs, a.id) : render(ctx.lang, v.time)
+    const turns = t(ctx, 'card.turns', { n: a ? a.turns : (v.turns ?? '') })
+    return { time, value: [turns, time].filter(Boolean).join(' · '), agent: a?.id }
+  }
+
   // One agent over, wrapping (a swipe on either widget: both turn to it).
   // The id it now shows, or none to swipe between (one agent, or none).
   function cycleAgents(kind, by) {
@@ -392,8 +400,7 @@
       // never another agent's sum.
       const own = a && tokenOfAgent(ctx.all, a.id)
       const tokens = own ? own.total : tokenSum(ctx.all)
-      const time = a ? liveTime(ctx, a.workedMs, a.id) : render(ctx.lang, v.time)
-      out.value = [t(ctx, 'card.turns', { n: a ? a.turns : (v.turns ?? '') }), time].filter(Boolean).join(' · ')
+      out.value = todayReading(w, ctx, a).value
       out.second = [t(ctx, 'card.approved', { n: a ? a.approvals : (v.approvals ?? '') }), tokens ? `${tokens} token` : ''].filter(Boolean).join(' · ')
     } else if (kind === 'tokens') {
       out.value = b.value
@@ -521,12 +528,12 @@
     // it has none (another agent's sum is not its own).
     const own = a && tokenOfAgent(all, a.id)
     const tokenTotal = own ? own.total : tokenSum(all)
-    const cell = (n, label) => `<span class="cnum"><b>${esc(n)}</b><span>${esc(label)}</span></span>`
+    const cell = (n, label, worked = false) => `<span class="cnum"><b${worked ? ' data-worked' : ''}>${esc(n)}</b><span>${esc(label)}</span></span>`
     const anim = swipeAnimClass()
-    const time = a ? liveTime(ctx, a.workedMs, a.id) : render(ctx.lang, v.time)
+    const { time } = todayReading(w, ctx, a)
     const turns = (a ? a.turns : v.turns) ?? '—'
     const approved = (a ? a.approvals : v.approvals) ?? '—'
-    const top = `<div class="crow nums${anim ? ` ${anim}` : ''}">${cell(turns, t(ctx, 'card.turnsUnit'))}${cell(time || '—', t(ctx, 'card.worked'))}${cell(approved, t(ctx, 'card.approvals'))}${cell(tokenTotal || '—', 'token')}</div>`
+    const top = `<div class="crow nums${anim ? ` ${anim}` : ''}">${cell(turns, t(ctx, 'card.turnsUnit'))}${cell(time || '—', t(ctx, 'card.worked'), true)}${cell(approved, t(ctx, 'card.approvals'))}${cell(tokenTotal || '—', 'token')}</div>`
     const lit = Number.isFinite(ctx.hour) ? ctx.hour : new Date().getHours()
     // The turns by the hour of the agent shown (its own, widgets.rs words),
     // the day's when no agent is to show.
@@ -630,7 +637,7 @@
     return `${d.getMonth() + 1}/${d.getDate()}`
   }
 
-  const api = { KINDS, kindOf, colorOf, trendOf, glyphOf, glyphHTML, memberGlyph, titleOf, briefOf, spark, ring, bars, hourSlots, hourBars, faceHTML, emptyFaceHTML, rowHTML, stackRowHTML, hasCard, cardHTML, cycleAgents, swipeAnimClass, upFor, whenOf, esc }
+  const api = { KINDS, kindOf, colorOf, trendOf, glyphOf, glyphHTML, memberGlyph, titleOf, briefOf, todayReading, spark, ring, bars, hourSlots, hourBars, faceHTML, emptyFaceHTML, rowHTML, stackRowHTML, hasCard, cardHTML, cycleAgents, swipeAnimClass, upFor, whenOf, esc }
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api

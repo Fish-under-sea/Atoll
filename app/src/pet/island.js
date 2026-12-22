@@ -342,7 +342,8 @@
   let lastSentView = ''
   // 2.2.3（E4）：滑出动画逐帧上报的时长。transition 是 220ms，多留尾巴。
   const CAPSULE_TRACK_MS = 320
-  let clockTimer
+  let clockTimer = 0
+  const liveLines = []
   let blinkTimer
   let herClip = null
   // Nobody at the keyboard or mouse for a while (pet:quiet): she stands still.
@@ -534,8 +535,7 @@
     return node
   }
 
-  // The frame a clip is on now, by the clock: a portrait drawn anew (the
-  // island redraws every second) carries on where the last one was.
+  // 按时间取帧，重建头像后从原来的位置接着播。
   const frameNow = clip => Math.floor(Date.now() / clip.ms) % clip.frames
 
   // Her portraits while she is out play her mood's clip (not while quiet).
@@ -685,7 +685,8 @@
   // The turns under way: each busy session's agent and when its turn began,
   // for the today card to add theirs to the day's time (wcards.js busyOf),
   // as the clock by her name runs too.
-  const busyNow = () => (now.list || []).filter(s => (s.mood === 'working' || s.mood === 'waiting') && s.since).map(s => ({ agent: s.agent, since: s.since }))
+  const running = s => Status.isBusy(s) && !!s.since
+  const busyNow = () => (now.list || []).filter(running).map(s => ({ agent: s.agent, since: s.since }))
   const isleCtx = () => ({ lang, light: inkLight, detailed: isDetailed(), width: cardWidth(), hour: new Date().getHours(), now: Date.now(), all: allWidgets, busy: busyNow() })
   // The card as wide as the open island's lines (the spec: about 270):
   // the island at its widest, less her room and its padding, the card's.
@@ -700,8 +701,7 @@
   function setRowSize(id, size) {
     window.pet.settings.set({ widgetSize: { ...(config.widgetSize || {}), [id]: size } })
   }
-  // The widget whose card is unfolded, and since when (its unfolding carries
-  // on, not begun again, as the island is drawn anew every second).
+  // 保留卡片展开的起始时间，刷新小工具时延续展开动画。
   let cardFor = null
   let cardSince = 0
   const CARD_MS = 340
@@ -712,8 +712,7 @@
     update()
   }
 
-  function widgetRow(widget, isShown) {
-    const ctx = isleCtx()
+  function widgetRow(widget, isShown, ctx) {
     const card = WCards.hasCard(widget)
     const open = card && cardFor === widget.id
     const size = rowSize(widget)
@@ -724,6 +723,17 @@
     if (swiped) row.classList.add(...swiped.split(' '))
     row.innerHTML = WCards.rowHTML(widget, size, ctx, { open, card })
     fillHer(row, 14)
+    if (WCards.kindOf(widget) === 'today' && ctx.busy.length) {
+      const agent = WCards.todayReading(widget, ctx).agent
+      if (agent && ctx.busy.some(s => s.agent === agent)) {
+        const value = row.querySelector('.wv')
+        liveLines.push(put => {
+          const reading = WCards.todayReading(widget, { ...ctx, now: Date.now() })
+          put(value, reading.value)
+          if (open) put(expanded.querySelector('[data-worked]'), reading.time || '—')
+        })
+      }
+    }
     if (!open) return row
     const unfolded = el('span', 'icard')
     unfolded.dataset.card = widget.id
@@ -745,9 +755,9 @@
     const detailed = isDetailed()
     const name = Status.nameOf(now, detailed)
     const title = (isNudging() && nudge.text) || (detailed && name) || t(lang, `mood.${now.mood}`)
-    const sub = detailed
+    const subtitle = () => (detailed
       ? [Status.status(lang, now), name !== now.project ? now.project : '']
-      : [now.project, say(lang, now.detail)]
+      : [now.project, say(lang, now.detail)]).filter(p => p && p !== title).join(' · ')
     const others = Status.othersOf(now.list, now)
 
     const head = el('span', 'head')
@@ -759,8 +769,9 @@
     canJump(me, now)
     me.append(head)
     // Not the title again (resting, with no name: both would say so).
-    const subText = sub.filter(p => p && p !== title).join(' · ')
-    if (subText) me.append(el('span', 'sub', subText))
+    const subText = subtitle()
+    const sub = el('span', 'sub', subText)
+    if (subText) me.append(sub)
     if (detailed && Status.isEnding(now) && now.reply) me.append(el('span', 'reply', now.reply))
     // How far down the to-do list, and the item it is on.
     if (detailed && now.todo?.total) {
@@ -786,7 +797,17 @@
       go.dataset.connect = '1'
       go.append(el('span', '', t(lang, 'hint.go')), el('span', '', '›'))
       lines.append(card, go)
-    } else lines.append(me)
+    } else {
+      lines.append(me)
+      if (running(now)) liveLines.push(put => put(clockText, time()))
+      if (detailed && now.mood === 'working' && now.stepSince) {
+        liveLines.push(put => {
+          const text = subtitle()
+          if (text && !sub.parentNode) head.after(sub)
+          put(sub, text)
+        })
+      }
+    }
     if (others.length) {
       const list = el('span', 'others')
       for (const x of others.slice(0, OTHERS_SHOWN)) {
@@ -796,6 +817,7 @@
         dot.style.background = hue()[x.mood] || hue().idle
         const what = detailed ? Status.status(lang, x, { withClock: false }) : t(lang, `island.${x.mood}`)
         const when = el('span', 'when', Status.time(x))
+        if (running(x)) liveLines.push(put => put(when, Status.time(x)))
         when.style.color = hue()[x.mood] || hue().idle
         row.append(dot, el('span', 'who', Status.nameOf(x, detailed)), el('span', 'what', what), when)
         list.append(row)
@@ -810,7 +832,8 @@
     if (listedNow.length && !(isNudging() && nudge.widget)) {
       const list = el('span', 'wlist')
       const shown = shownWidget()
-      for (const w of listedNow) list.append(widgetRow(w, w === shown))
+      const ctx = isleCtx()
+      for (const w of listedNow) list.append(widgetRow(w, w === shown, ctx))
       lines.append(list)
     }
     // A widget that asked to open the island: what it says, over all else.
@@ -828,6 +851,7 @@
       top.append(el('span', 'title', words || label || value))
       card.append(top, el('span', 'sub', words ? [label, value].filter(Boolean).join(' · ') : label ? value : ''))
       lines.replaceChildren(card)
+      liveLines.length = 0
     }
     // Not connected: at its foot, "don't remind me".
     if (isHinting() && !isNudging()) {
@@ -835,9 +859,7 @@
       off.dataset.hintOff = '1'
       lines.append(off)
     }
-    // On the taskbar, no taller than there is room for (openMaxH, #55): its
-    // lines scroll (style.css), kept where they were scrolled to as it is
-    // drawn anew (every second while a clock runs).
+    // 任务栏按可用高度限制列表（#55），重新生成行时保留滚动位置。
     const most = openMaxH()
     const old = expanded.querySelector(':scope > .lines')
     if (old && view === 'expanded') linesTop = old.scrollTop
@@ -4924,9 +4946,8 @@
   )
 
   function update() {
-    clearInterval(clockTimer)
     // While she is being pulled out, the pull has the island.
-    if (!isOn() || (pull?.started && !pull.carrying) || isAbsorbing) return
+    if (!isOn() || (pull?.started && !pull.carrying) || isAbsorbing) return stopSessionClock()
     // A prompt answered: the island closes rather than lingering open.
     if (view === 'ask' && !isAsking()) nudge = null
     const was = view
@@ -4994,6 +5015,7 @@
     body.classList.toggle('compact-her', view === 'compact' || view === 'settings')
     if (spriteUrl) sheetImage(herSheet, spriteUrl)
     fillCompact()
+    liveLines.length = 0
     // 关闭时保留淡出所需的旧行，完成后释放。关闭详情立即清空，避免旧文件名留在隐藏节点。
     if (view === 'expanded') fillExpanded()
     else if (expanded.firstChild) {
@@ -5087,10 +5109,7 @@
       } else later()
     }
 
-    // The clocks run: the turn's, the step's, the other sessions'. Their words
-    // may grow (a step timed once it has run a while), so the shape follows.
-    const isTimed = time() || now.stepSince || Status.othersOf(now.list, now).some(x => Status.time(x))
-    if (isTimed && (view === 'compact' || view === 'expanded')) clockTimer = setInterval(tickTimes, 1000)
+    syncSessionClock()
     spin()
     // Editing the layout: kept as it goes (picker.js); where its bar and the
     // rest are now (the picker's too, editing or not), for the Rust side.
@@ -5102,22 +5121,39 @@
     openedUp('island', view !== 'compact')
   }
 
-  // Each second while something is timed: the times' words alone, put in
-  // place (the compact island's clock); the island drawn
-  // anew (update) only when a word grew or shrank, as the shape follows the
-  // words, or while the island is open, whose lines carry the step's time
-  // too. It was drawn anew every second (2026-10-11).
+  function stopSessionClock() {
+    if (clockTimer) clearInterval(clockTimer)
+    clockTimer = 0
+  }
+
+  // 完结耗时是常量。只有屏幕上的活动计时需要唤醒，连续的会话快照共用同一个计时器。
+  function syncSessionClock() {
+    const active = view === 'compact' ? running(now) && !isHinting() : view === 'expanded' && liveLines.length
+    if (!active || document.hidden || (pull?.started && !pull.carrying) || isAbsorbing) return stopSessionClock()
+    if (!clockTimer) clockTimer = setInterval(tickTimes, 1000)
+  }
+
+  // 只改计时文字，保留滚动位置、展开卡片和指针目标。文字位数变化时再检查所需尺寸。
   function tickTimes() {
-    if (view !== 'compact') return update()
     let resized = false
     const put = (node, text) => {
       if (!node || node.textContent === text) return
       if (node.textContent.length !== text.length) resized = true
-      node.textContent = text
+      if (node.firstChild) node.firstChild.data = text
+      else node.textContent = text
     }
-    put(compact.querySelector('[data-live="time"]'), time())
-    if (resized) update()
+    if (view === 'compact') put(compact.querySelector('[data-live="time"]'), time())
+    else for (const read of liveLines) read(put)
+    if (!resized) return
+    if (view === 'compact') return update()
+    const want = sizeOf(view)
+    if (island.style.width !== `${want.width}px` || island.style.height !== `${want.height}px`) update()
   }
+
+  document.addEventListener('visibilitychange', () => {
+    syncSessionClock()
+    if (clockTimer) tickTimes()
+  })
 
   // Open by itself for ms: what the 「她有事告诉你时」 setting governs as
   // long as the hold says (Flow.openFor, upstream #65), Infinity
@@ -5572,7 +5608,7 @@
     pull.started = true
     nudge = null
     clearTimeout(nudgeTimer)
-    clearInterval(clockTimer)
+    stopSessionClock()
     // Room to stretch in, then the drop: she hangs in it kicking her legs.
     setRoom(PULL_ROOM)
     startDropHer()
@@ -5855,7 +5891,7 @@
     if (!isOn() && panel.parentElement !== stage) stage.prepend(panel)
     if (!isOn()) {
       hidePlate(0)
-      clearInterval(clockTimer)
+      stopSessionClock()
       clearTimeout(herTimer)
       clearTimeout(dropTimer)
       clearTimeout(roomTimer)
