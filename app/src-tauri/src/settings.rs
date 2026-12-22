@@ -650,7 +650,7 @@ fn is_ok(sh: &Shared, key: &str, v: &Value) -> bool {
         // How much mail is kept whole offline (mail/store.rs Offline).
         "mailOffline" => matches!(v.as_str(), Some("90d" | "year" | "all" | "opened")),
         "mailCodes" => is_bool,
-        "appAsks" => is_bool,
+        "appAsks" | "askApi" => is_bool,
         "mailAgentConf" => mail::agent::is_conf_ok(v),
         // How mail reaches its servers (mail/proxy.rs): its own way, or the General page's.
         "mailProxy" => mail::proxy::is_page_way(v),
@@ -695,6 +695,7 @@ pub fn apply_patch(sh: &Arc<Shared>, patch: &Value) -> Value {
         sh.push_asks();
     }
     let plugins = rest.contains_key("plugins");
+    let revoke_approvals = rest.get("appAsks") == Some(&Value::Bool(false)) || rest.get("askApi") == Some(&Value::Bool(false));
     let offline = rest.contains_key("mailOffline");
     let net_way = rest.contains_key("netProxy");
     let mail_way = rest.contains_key("mailProxy") || net_way;
@@ -702,6 +703,9 @@ pub fn apply_patch(sh: &Arc<Shared>, patch: &Value) -> Value {
     let island_pos = rest.contains_key("islandPos");
     if !rest.is_empty() {
         sh.change(Value::Object(rest));
+    }
+    if revoke_approvals && crate::app_asks::disable() > 0 {
+        sh.push_asks();
     }
     // The web another way: taken at the next request.
     if net_way {

@@ -899,7 +899,7 @@ fn info(api: &Arc<AgentApi>, req: Request, query: &str) {
         "epoch": epoch,
         "seq": seq,
         "details": details,
-        "capabilities": ["sessions", "events", "proof"],
+        "capabilities": ["sessions", "events", "proof", "approval-claims-v1"],
     });
     if let Some(nonce) = param(query, "nonce") {
         if nonce.is_empty() || nonce.len() > NONCE_MAX || !nonce.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') {

@@ -190,6 +190,7 @@ fn defaults() -> Map<String, Value> {
         "mailCodes": true,
         // Other programs' approvals on her prompt panel (app_asks.rs).
         "appAsks": true,
+        "askApi": false,
         // Dock's own appearance (light / dark / glass, accent, wallpaper, liquid glass, typography).
         "dockLook": {
             "mode": "dark",

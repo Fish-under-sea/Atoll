@@ -155,6 +155,8 @@
       'settings.prompts': '提示',
       'settings.promptWait': '面板最多等',
       'settings.appAsks': '其他程序的审批',
+      'settings.askApi': '允许本机程序接入审批',
+      'settings.askApiNote': '允许持有本机 Agent API 令牌的程序请求单次审批。Prismux 可接管已选会话的工具审批，断开后最多 30 秒恢复。需同时开启「其他程序的审批」。',
       'settings.appAsksNote': '本机的程序可以请你在面板上批准或拒绝（POST /ask），比如把聊天软件里等你处理的审批转过来。关掉后它们会被告知，自己另想办法。',
       'settings.promptWaitNote': '时间到了就交给终端处理。Claude Code 的确认框一直都在；Codex 要等面板交出才弹自己的确认框，所以 Codex 的请求最多等 1 分钟。',
       'settings.seconds': '{n} 秒',
@@ -1845,6 +1847,8 @@
       'settings.prompts': 'Prompts',
       'settings.promptWait': 'Panel waits up to',
       'settings.appAsks': "Other programs' approvals",
+      'settings.askApi': 'Allow local approval requests',
+      'settings.askApiNote': 'Programs with your local Agent API token can request one-time approvals. Prismux can manage tool prompts for selected sessions. They return within 30 seconds of disconnecting. Requires other programs’ approvals.',
       'settings.appAsksNote': 'Programs on this computer can ask you to allow or deny something on the panel (POST /ask), such as an approval waiting for you in a chat app. Turned off, they are told so and ask their own way.',
       'settings.promptWaitNote':
         "Then the terminal takes over. Claude Code's dialog is there the whole time; Codex shows its own only once the panel lets go, so a Codex prompt waits 1 minute at most.",

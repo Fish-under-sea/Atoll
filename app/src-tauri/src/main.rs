@@ -42,6 +42,7 @@
 
 mod agent_hub;
 mod app_asks;
+mod approval_claims;
 mod appbar;
 // DEC-7：外部程序审批 POST /ask（仅 loopback、默认关闭、每请求确认、超时拒绝、审计）。
 mod askapi;
@@ -1186,9 +1187,7 @@ async fn pet_answer(app: AppHandle, id: u64, choice: Value) -> bool {
         let action = choice["action"].as_str().unwrap_or("?");
         let ok = app_asks::answer(id, action);
         sh.log(&format!("app ask {id}: {action} -> {ok}"));
-        if ok {
-            sh.push_asks();
-        }
+        sh.push_asks();
         return ok;
     }
     if mail::codes::holds(id) {

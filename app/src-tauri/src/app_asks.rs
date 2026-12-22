@@ -37,6 +37,7 @@ use sha2::{Digest, Sha256};
 use tauri::Emitter;
 
 use crate::{now_ms, Shared};
+use crate::approval_claims::{Binding, Claims};
 
 // How the held request is answered: its status and body.
 pub type Reply = Box<dyn FnOnce(u16, Value) + Send>;
@@ -62,6 +63,7 @@ pub struct Asked {
     pub text: String,
     pub wait_ms: u64,
     pub cancel: bool,
+    claim: Option<Binding>,
 }
 
 // A text field: given (when it must be), a string, no longer than `most`
@@ -90,7 +92,7 @@ pub fn asked_of(v: &Value) -> Result<Asked, String> {
     }
     let key = field(v, "id", MOST_ID, true, false)?;
     if v.get("cancel").and_then(Value::as_bool) == Some(true) {
-        return Ok(Asked { key, app: String::new(), title: String::new(), text: String::new(), wait_ms: 0, cancel: true });
+        return Ok(Asked { key, app: String::new(), title: String::new(), text: String::new(), wait_ms: 0, cancel: true, claim: None });
     }
     let app = field(v, "app", MOST_APP, true, false)?;
     let title = field(v, "title", MOST_TITLE, true, false)?;
@@ -100,13 +102,19 @@ pub fn asked_of(v: &Value) -> Result<Asked, String> {
         Some(e) => e.as_f64().filter(|s| s.is_finite()).ok_or("expires is not a number")?.round().clamp(MIN_WAIT_S as f64, MAX_WAIT_S as f64) as u64,
     };
     let wait_ms = v.get("wait_ms").and_then(Value::as_u64).map(|n| n.clamp(1_000, 600_000)).unwrap_or(wait_s * 1000);
-    Ok(Asked { key, app, title, text, wait_ms, cancel: false })
+    let claim = v.get("claim").map(Binding::parse).transpose()?;
+    Ok(Asked { key, app, title, text, wait_ms, cancel: false, claim })
 }
 
 impl Asked {
     // 重试时同时比对面板内容。缓存只保留摘要，不保留可能含命令或路径的正文。
     fn fingerprint(&self) -> [u8; 32] {
-        Sha256::digest(format!("{}\0{}\0{}", self.app, self.title, self.text).as_bytes()).into()
+        let mut hash = Sha256::new();
+        hash.update(format!("{}\0{}\0{}\0", self.app, self.title, self.text).as_bytes());
+        if let Some(claim) = &self.claim {
+            claim.fingerprint(&mut hash);
+        }
+        hash.finalize().into()
     }
 }
 
@@ -128,6 +136,7 @@ struct Waiting<R> {
 pub struct Store<R: FnOnce(u16, Value)> {
     list: Vec<Waiting<R>>,
     decided: Vec<(String, [u8; 32], &'static str, u64)>,
+    claims: Claims,
 }
 
 // What became of one asked (add).
@@ -143,7 +152,7 @@ pub enum Added {
 
 impl<R: FnOnce(u16, Value)> Store<R> {
     pub const fn new() -> Self {
-        Store { list: Vec::new(), decided: Vec::new() }
+        Store { list: Vec::new(), decided: Vec::new(), claims: Claims::new() }
     }
 
     fn finish(&mut self, index: usize, body: Value) {
@@ -154,6 +163,10 @@ impl<R: FnOnce(u16, Value)> Store<R> {
     // One asked, to wait as `id` (the panel's). The same id still waiting:
     // that one is let go (replaced) and this one waits.
     pub fn add(&mut self, id: u64, asked: Asked, reply: R, now: u64) -> Added {
+        if !self.claims.accepts(asked.claim.as_ref(), now) {
+            reply(409, json!({ "error": "inactive registration" }));
+            return Added::Conflict;
+        }
         self.decided.retain(|(_, _, _, until)| *until > now);
         if let Some((_, fingerprint, decision, _)) = self.decided.iter().find(|(key, _, _, _)| *key == asked.key) {
             if *fingerprint != asked.fingerprint() {
@@ -189,7 +202,7 @@ impl<R: FnOnce(u16, Value)> Store<R> {
         };
         let Some(i) = self.list.iter().position(|w| w.id == id) else { return false };
         let key = self.list[i].asked.key.clone();
-        if now >= self.list[i].deadline {
+        if now >= self.list[i].deadline || !self.claims.accepts(self.list[i].asked.claim.as_ref(), now) {
             self.finish(i, undecided(&key, "expired"));
             return false;
         }
@@ -219,7 +232,7 @@ impl<R: FnOnce(u16, Value)> Store<R> {
     // Those whose time is up; how many.
     pub fn expire(&mut self, now: u64) -> usize {
         let mut n = 0;
-        while let Some(i) = self.list.iter().position(|w| w.deadline <= now) {
+        while let Some(i) = self.list.iter().position(|w| w.deadline <= now || !self.claims.accepts(w.asked.claim.as_ref(), now)) {
             let key = self.list[i].asked.key.clone();
             self.finish(i, undecided(&key, "expired"));
             n += 1;
@@ -261,6 +274,37 @@ static NEXT: AtomicU64 = AtomicU64::new(1 << 41);
 
 fn store() -> MutexGuard<'static, Store<Reply>> {
     STORE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn native_reply(event: &Value) -> Option<Value> {
+    store().claims.handed_to_owner(event, now_ms())
+}
+
+pub fn synchronize(sh: &Shared, body: &Value) -> Result<Value, (u16, &'static str)> {
+    let now = now_ms();
+    let (result, changed) = {
+        // 与推送面板保持锁顺序一致。原生请求先到时也能在本次登记中交还。
+        let mut native = sh.asks.lock().unwrap();
+        let mut apps = store();
+        if sh.setting("appAsks") == false {
+            return Err((403, "app approvals disabled"));
+        }
+        let result = apps.claims.replace(body, now)?;
+        let expired = apps.expire(now);
+        let handed = native.hand_over(&apps.claims, now);
+        (result, expired + handed)
+    };
+    if changed > 0 {
+        sh.push_asks();
+    }
+    Ok(result)
+}
+
+pub fn disable() -> usize {
+    let mut apps = store();
+    apps.claims = Claims::new();
+    apps.decided.clear();
+    apps.clear("off")
 }
 
 // --- For her ---------------------------------------------------------------------------------
@@ -371,6 +415,44 @@ mod tests {
     }
 
     #[test]
+    fn an_unregistered_session_can_never_open_a_delegated_prompt() {
+        let body = json!({
+            "id": "a", "app": "Prismux", "title": "运行测试",
+            "claim": { "owner":"1234567890abcdef", "revision":1, "agent":"codex", "sessionKey":"a".repeat(64) }
+        });
+        let mut queue = Store::new();
+        let got = Got::default();
+        let request = asked_of(&body).unwrap();
+        queue.add(42, request, replier(&got), 0);
+        assert!(queue.is_empty(), "没有当前会话的有效登记时必须拒绝上岛");
+    }
+
+    #[test]
+    fn losing_ownership_revokes_open_prompts_even_before_the_next_timer_tick() {
+        let session = json!({"agent":"pi","sessionKey":"b".repeat(64)});
+        let update = |revision: u64, sessions: Value| json!({"owner":"1234567890abcdef", "revision":revision,"sessions":sessions});
+        let mut body = json!({"id":"once", "app":"Prismux","title":"执行工具","claim":session});
+        body["claim"]["owner"] = json!("1234567890abcdef");
+        body["claim"]["revision"] = json!(1);
+        let mut queue = Store::new();
+        let got = Got::default();
+        let request = || asked_of(&body).unwrap();
+        queue.claims.replace(&update(1, json!([session])), 0).unwrap();
+        assert_eq!(queue.add(1, request(), replier(&got), 1), Added::Waits);
+        queue.claims.replace(&update(2, json!([session])), 3).unwrap();
+        assert!(queue.answer(1, "allow", 5));
+        assert_eq!(queue.add(2, request(), replier(&got), 6), Added::Again);
+        queue.claims.replace(&update(3, json!([])), 7).unwrap();
+        queue.claims.replace(&update(4, json!([session])), 8).unwrap();
+        assert_eq!(queue.add(3, request(), replier(&got), 9), Added::Conflict);
+        body["id"] = json!("next");
+        body["claim"]["revision"] = json!(4);
+        assert_eq!(queue.add(4, asked_of(&body).unwrap(), replier(&got), 10), Added::Waits);
+        assert!(!queue.answer(4, "allow", 30_008));
+        assert_eq!(got.lock().unwrap().last().unwrap().1["reason"], "expired");
+    }
+
+    #[test]
     fn approval_cannot_be_reused_for_a_different_operation_or_after_a_deadline() {
         let got = Got::default();
         let mut queue = Store::new();
@@ -388,7 +470,7 @@ mod tests {
     #[test]
     fn what_a_program_asks_is_read_and_checked() {
         let a = asked_of(&json!({ "id": "req-1", "app": " Discord 桥 ", "title": "运行\u{7}命令", "text": "rm -rf build/\r\nline two\u{1b}" })).unwrap();
-        assert_eq!(a, Asked { key: "req-1".into(), app: "Discord 桥".into(), title: "运行 命令".into(), text: "rm -rf build/\nline two".into(), wait_ms: 300_000, cancel: false });
+        assert_eq!(a, Asked { key: "req-1".into(), app: "Discord 桥".into(), title: "运行 命令".into(), text: "rm -rf build/\nline two".into(), wait_ms: 300_000, cancel: false, claim: None });
         assert_eq!(asked_of(&json!({ "id": "x", "app": "a", "title": "t", "expires": 1 })).unwrap().wait_ms, 10_000, "10 s at least");
         assert_eq!(asked_of(&json!({ "id": "x", "app": "a", "title": "t", "expires": 99999 })).unwrap().wait_ms, 3_600_000, "an hour at most");
         assert_eq!(asked_of(&json!({ "id": "x", "app": "a", "title": "t", "expires": 89.6 })).unwrap().wait_ms, 90_000);

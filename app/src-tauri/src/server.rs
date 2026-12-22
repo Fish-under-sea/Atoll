@@ -179,12 +179,20 @@ pub fn serve(sh: Arc<Shared>, server: Server) {
 
 fn reply(req: Request, code: u16, body: Value) {
     let header = Header::from_bytes("content-type", "application/json").expect("a valid header");
-    let _ = req.respond(Response::from_string(body.to_string()).with_status_code(code).with_header(header));
+    let no_store = Header::from_bytes("cache-control", "no-store").expect("a valid header");
+    let _ = req.respond(Response::from_string(body.to_string()).with_status_code(code).with_header(header).with_header(no_store));
 }
 
 fn read_json(req: &mut Request) -> Option<Value> {
+    read_limited_json(req, MAX_BODY)
+}
+
+fn read_limited_json(req: &mut Request, limit: u64) -> Option<Value> {
     let mut bytes = Vec::new();
-    req.as_reader().take(MAX_BODY).read_to_end(&mut bytes).ok()?;
+    req.as_reader().take(limit + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > limit {
+        return None;
+    }
     serde_json::from_slice(&bytes).ok()
 }
 
@@ -285,6 +293,11 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
             // plugin cannot take an answer to.
             let agy_cid = event["conversationId"].as_str().unwrap_or("").to_string();
             let is_agy_q = events_agy::is_question(&event);
+            if matches!(event["hook_event_name"].as_str(), Some("PermissionRequest" | "PreToolUse")) {
+                if let Some(out) = crate::app_asks::native_reply(&event) {
+                    return reply(req, 200, out);
+                }
+            }
             if agent == Some("agy") && event["hook_event_name"] == "PreToolUse" {
                 if !is_agy_q {
                     let agy_session_turbo = !agy_cid.is_empty()
@@ -510,7 +523,7 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
         // DEC-7：外部程序经本机 loopback 请求一次人工审批（上游 v0.4.3 #149 的等价实现）。
         // 默认关闭（ATOLL_ASK=1 或设置 askApi=true 才开）；复用 /v1 的 Host/Origin/
         // Bearer 校验；每请求弹一次原生确认，超时按拒绝；拒绝与超时可区分；记审计日志。
-        ("POST", "/ask") => {
+        ("POST", "/ask" | "/v1/approval-claims") => {
             let setting = sh.setting("askApi").as_bool();
             if !crate::askapi::enabled_from(std::env::var("ATOLL_ASK").ok().as_deref(), setting) {
                 return reply(req, 404, json!({ "error": "ask api not enabled" }));
@@ -521,7 +534,13 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                 sh.log(&format!("ask: refused ({why})"));
                 return reply(req, code, json!({ "error": why }));
             }
-            let Some(body) = read_json(&mut req) else { return reply(req, 400, json!({ "error": "bad json" })) };
+            let Some(body) = read_limited_json(&mut req, 64 * 1024) else { return reply(req, 400, json!({ "error": "bad json" })) };
+            if path == "/v1/approval-claims" {
+                return match crate::app_asks::synchronize(sh, &body) {
+                    Ok(result) => reply(req, 200, result),
+                    Err((code, reason)) => reply(req, code, json!({ "error": reason })),
+                };
+            }
             if body.get("cancel") == Some(&Value::Bool(true)) {
                 if !body["id"].as_str().is_some_and(crate::askapi::valid_request_id) {
                     return reply(req, 400, json!({ "error": "bad id" }));
@@ -532,7 +551,10 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                 Ok(a) => a,
                 Err(why) => return reply(req, 400, json!({ "error": why })),
             };
-            let event = crate::askapi::event_for(&ask);
+            let mut event = crate::askapi::event_for(&ask);
+            if let Some(claim) = body.get("claim") {
+                event["claim"] = claim.clone();
+            }
             let data_dir = sh.dir.clone();
             crate::app_asks::take(sh, &event, Box::new(move |code, result| {
                 if code != 200 {

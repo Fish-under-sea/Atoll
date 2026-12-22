@@ -2347,7 +2347,8 @@
     const s = snap.settings
     const waits = WAITS.map(w => [w, w >= 60 ? T('settings.minutes', { n: Math.round(w / 60) }) : T('settings.seconds', { n: w })])
     return `${sec(T('settings.prompts'))}<div class="grp">${row(esc(T('settings.promptWait')), esc(T('settings.promptWaitNote')), seg('promptWaitSec', waits, s.promptWaitSec))}
-      ${row(esc(T('settings.appAsks')), esc(T('settings.appAsksNote')), sw('appAsks', s.appAsks !== false))}</div>`
+      ${row(esc(T('settings.appAsks')), esc(T('settings.appAsksNote')), sw('appAsks', s.appAsks !== false))}
+      ${row(esc(T('settings.askApi')), esc(T('settings.askApiNote')), sw('askApi', s.askApi === true))}</div>`
   }
 
   // 安静：勿扰与全屏时隐藏——留在通用页（#23）。
@@ -5247,6 +5248,7 @@
       if (key === 'widgetNudge') return patch({ widgetNudge: s.widgetNudge === false })
       if (key === 'mailCodes') return patch({ mailCodes: s.mailCodes === false })
       if (key === 'appAsks') return patch({ appAsks: s.appAsks === false })
+      if (key === 'askApi') return patch({ askApi: s.askApi !== true })
       if (key === 'agyEfficiencyMode') return patch({ agyEfficiencyMode: s.agyEfficiencyMode === false })
       // One of the monitor's parts on or off.
       if (key.startsWith('mon:')) return patch({ monitor: { ...(s.monitor || {}), [key.slice(4)]: (s.monitor || {})[key.slice(4)] === false } })
