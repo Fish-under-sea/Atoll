@@ -6069,8 +6069,9 @@ body.home-island.dock-has-paper #island[data-view='expanded']::before {
   transition: none;
 }
 
-body.home-island.dock-glass.dock-has-paper #island[data-view='expanded']::after {
-  box-shadow: none;
+/* 壁纸会遮住外壳内沿。外壳只投影，高光由上方的调暗层绘制一次。 */
+body.home-island.dock-glass.dock-has-paper #island[data-view='expanded'] {
+  box-shadow: var(--glass-lift) !important;
 }
 
 /* 选了背景图时，深色/浅色模式下的卡片也轻度半透明磨砂，让底图温柔透出且文字清晰 */

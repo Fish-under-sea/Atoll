@@ -749,6 +749,8 @@ test('桌面开合时壁纸只按展开终点取景，收回时不逐帧模糊�
       Preview.hover('#island')
     })()`)
     await eventually(() => evaluate("moves.length && pill.dataset.view === 'expanded' && resting()"))
+    assert.match(await evaluate("getComputedStyle(pill, '::after').boxShadow"), /inset/, '高光应位于壁纸上方')
+    assert.doesNotMatch(await evaluate("getComputedStyle(pill).boxShadow"), /inset/, '壁纸底下不重复绘制内沿')
     await evaluate("pill.dispatchEvent(new MouseEvent('mouseleave'))")
     await eventually(() => evaluate("moves.length >= 2 && pill.dataset.view === 'compact' && resting()"))
     const [open, close] = await evaluate('moves')
