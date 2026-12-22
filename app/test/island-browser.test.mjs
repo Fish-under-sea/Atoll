@@ -600,7 +600,9 @@ test('横向和侧边任务栏保留整段监控读数，长短切换时格宽�
 })
 
 // 主岛宽度由轮换项和常驻项共同决定。这里保留两侧边缘、壁纸、OLED 和实际过渡。
-async function compactGlass({ evaluate, resize }) {
+async function compactGlass({ evaluate, resize, call }) {
+  // Fake.set 只改变脚本读到的偏好。让样式表也启用过渡，避免继承运行机关闭动画的设置。
+  await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] })
   await resize(1.5, 1280, 640)
   await evaluate(`(() => {
     document.getElementById('preview-still')?.remove()
