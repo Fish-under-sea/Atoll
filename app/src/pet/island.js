@@ -1483,6 +1483,7 @@
 
   function fillBar() {
     if (home() === 'taskbar') fillTaskbar()
+    else tickClock()
   }
 
   // The taskbar's parts that stay put: rebuilt every second with the
@@ -1618,12 +1619,7 @@
   // the volume, in its own icon font (.fi: Segoe Fluent Icons).
   const quickBox = el('span', 'tquick')
   quickBox.dataset.bar = 'quick'
-  // 2.0.4 T-G/T-H：时钟秒与 Wi-Fi 格数的纯函数来自 indicators.js（index.html 在 island.js
-  // 之前加载）。测试夹具若只拼了 island.js，用同语义的兜底，免得整页因缺一个全局而崩。
-  const INDICATORS = globalThis.FishIndicators || {
-    clockTime: (d, lang, seconds) => d.toLocaleTimeString(lang === 'zh' ? 'zh-CN' : undefined, seconds ? { hour: '2-digit', minute: '2-digit', second: '2-digit' } : { hour: '2-digit', minute: '2-digit' }),
-    signalBars: value => (Number.isInteger(value) && value >= 0 && value <= 5 ? value : null),
-  }
+  const INDICATORS = globalThis.FishIndicators
   const NET = { wired: '', wifi: '', other: '', none: '' }
   // The icon and, for Wi-Fi, its signal's bars (2.0.4 T-H): as many of five lit
   // as Windows reports (taskbar.rs keys bars, 0..5; null = unknown, none lit).
@@ -4105,24 +4101,19 @@
     }
   })
 
-  // The time and the date, as Windows' taskbar has them.
-  // 2.0.4 T-G：Windows 开着「显示秒」时画 HH:mm:ss 并每秒重绘（tickClock 按文本去重，
-  // 秒没变就不重画）。
   let secondsOn = false
-  function tickClock() {
-    const d = new Date()
-    const time = INDICATORS.clockTime(d, lang, secondsOn)
-    const date = d.toLocaleDateString(lang === 'zh' ? 'zh-CN' : undefined, isSide() ? { month: 'numeric', day: 'numeric' } : { year: 'numeric', month: 'numeric', day: 'numeric' })
-    if (clockBox.dataset.at !== time + date) {
-      clockBox.dataset.at = time + date
-      clockBox.replaceChildren(el('b', '', time), el('i', '', date))
-      tipClock()
-    }
-  }
-  // 任务栏模式下时钟刷新间隔：一秒一次（是否真的重画由 tickClock 的文本比较决定；
-  // 关秒时文本一分钟才变，同样不会多画）。
-  const CLOCK_TICK_MS = 1000
-  setInterval(() => isOn() && home() === 'taskbar' && tickClock(), CLOCK_TICK_MS)
+  const tickClock = INDICATORS.clockTicker(
+    () => !document.hidden && isOn() && home() === 'taskbar' && clockBox.isConnected
+      ? { lang, seconds: secondsOn, side: isSide() } : null,
+    (time, date, tip) => {
+      if (clockBox.dataset.at !== time + date) {
+        clockBox.dataset.at = time + date
+        clockBox.replaceChildren(el('b', '', time), el('i', '', date))
+      }
+      if (tip) tipClock()
+    },
+  )
+  document.addEventListener('visibilitychange', tickClock)
   // Its tip as Windows' own (upstream #36, clock.rs): the date in
   // full with its weekday, in the person's own format, and Windows'
   // additional clocks; read anew each minute and as the pointer comes.

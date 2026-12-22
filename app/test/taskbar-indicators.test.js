@@ -34,3 +34,55 @@ test('an unknown strength stays unknown, and 0 to 5 pass through', () => {
     assert.equal(signalBars(unknown), null, `${unknown} 必须按未知处理`)
   }
 })
+
+test('时钟对齐下一秒或下一分钟，连续重绘不重建定时器，隐藏期间停止', () => {
+  const { clockTicker } = loadIndicators()
+  let now = new Date(2026, 10, 3, 15, 6, 9, 250).getTime()
+  const tasks = new Map()
+  let id = 0
+  const timers = {
+    now: () => now,
+    set: (fn, ms) => { tasks.set(++id, { fn, ms }); return id },
+    clear: key => tasks.delete(key),
+  }
+  const advance = () => {
+    const task = tasks.get(id)
+    tasks.delete(id)
+    now += task.ms
+    task.fn()
+  }
+  const output = []
+  let settings = { lang: 'zh', seconds: false, side: false }
+  const tick = clockTicker(() => settings, (time, date, tip) => output.push({ time, date, tip }), timers)
+  tick()
+  tick()
+  assert.equal(id, 1)
+  assert.equal(tasks.get(id).ms, 50750)
+  assert.equal(output.length, 1)
+  assert.equal(output[0].time, '15:06')
+  assert.equal(output[0].tip, true)
+  settings.seconds = true
+  tick()
+  assert.equal(tasks.size, 1)
+  assert.equal(tasks.get(id).ms, 750)
+  assert.equal(output.at(-1).time, '15:06:09')
+  assert.equal(output.at(-1).tip, false)
+  advance()
+  assert.equal(output.at(-1).time, '15:06:10')
+  assert.equal(output.at(-1).tip, false)
+  settings.seconds = false
+  settings.side = true
+  tick()
+  assert.ok(output.at(-1).date.length < output[0].date.length)
+  advance()
+  assert.equal(output.at(-1).time, '15:07')
+  assert.equal(output.at(-1).tip, true)
+  settings = null
+  tick()
+  assert.equal(tasks.size, 0)
+  settings = { lang: 'zh', seconds: false, side: false }
+  now -= 6 * 60 * 1000
+  tick()
+  assert.equal(output.at(-1).time, '15:01')
+  assert.equal(tasks.size, 1)
+})
