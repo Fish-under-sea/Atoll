@@ -815,7 +815,7 @@
     applyDockThemeVars()
     syncDockLookDOM()
     if (!wpModal.hidden) syncWpModalUI()
-    extensionPage.refreshTheme?.()
+    extensionPage.refreshTheme?.({ changedOnly: true })
   }
   function probeWallpaperMeta(url) {
     if (url) DockAppearance.probe(url, paperReady)
@@ -1399,14 +1399,14 @@
     if (!snap?.settings) return
     snap.settings.dockLook = next
     applyDockThemeVars()
-    extensionPage.refreshTheme?.()
+    extensionPage.refreshTheme?.({ changedOnly: true })
     const synced = syncDockLookDOM()
     if (keep) {
       if (synced) {
         window.pet.settings.set({ dockLook: next }).then(got => {
           snap = got
           applyDockThemeVars()
-          extensionPage.refreshTheme?.()
+          extensionPage.refreshTheme?.({ changedOnly: true })
           if (!syncDockLookDOM()) draw()
         })
       } else {
@@ -4692,7 +4692,7 @@
     // 2026-11-01：把「跟随系统」的强调色发布成 CSS 变量，供插件进度弹窗的弹性动效取值
     // （用户要求动效配色跟随 Windows 主题色，而不是写死一套示例色）。
     applyDockThemeVars()
-    extensionPage.refreshTheme?.()
+    extensionPage.refreshTheme?.({ changedOnly: true })
     // 关于页的公告：还在读就排一次「八秒后改成超时」的重绘（见 aboutHTML）。
     noteNotesLoading(tab === 'now' ? snap.update?.notes?.state || 'loading' : 'ok')
     // 打开关于页且缓存超过 5 分钟：问一次宿主（#39；同一份缓存只问一次）。
@@ -5232,7 +5232,7 @@
       return window.pet.settings.dockWallpaper(action).then(got => {
         snap = got
         applyDockThemeVars()
-        extensionPage.refreshTheme?.()
+        extensionPage.refreshTheme?.({ changedOnly: true })
         if (action === 'remove' || !snap?.dockPaperUrl) closeWpModal()
         else if (!wpModal.hidden) {
           probeWallpaperMeta(snap.dockPaperUrl)

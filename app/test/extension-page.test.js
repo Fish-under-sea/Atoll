@@ -335,3 +335,48 @@ test('Issue #99：插件页与服务子 iframe 随宿主 dark/glass/light 同步
 
   page.dispose()
 })
+
+test('主题投递跳过空列表和无关样式变化，保留重新握手与显式刷新', async t => {
+  const f = fixture()
+  let reads = 0, changed
+  const appearance = { mode: 'glass', accent: '#aabbcc', glass: { enabled: true } }
+  f.hostWindow.MutationObserver = class {
+    constructor(fn) { changed = fn }
+    observe() {}
+    disconnect() {}
+  }
+  const page = window.ExtensionPage.create({
+    invoke: f.invoke, lang: () => 'zh', hostWindow: f.hostWindow, document: f.document,
+    getAppearance() { reads++; return { ...appearance } },
+  })
+  t.after(() => page.dispose())
+  page.refreshTheme()
+  changed()
+  assert.equal(reads, 0)
+  const root = f.document.createElement('div')
+  await page.enter(root, { key: 'atoll.magpie/main', title: 'Magpie', digest: 'd1' })
+  const frame = root.children[0].children[0]
+  const posted = []
+  frame.contentWindow.postMessage = row => posted.push(row)
+  const ready = () => send(f, frame, { type: 'atoll:ready', ticket: f.tickets[0] })
+  ready()
+  const initial = reads
+  changed()
+  changed()
+  assert.equal(reads, initial)
+  assert.equal(posted.length, 1)
+  page.refreshTheme({ changedOnly: true })
+  assert.equal(posted.length, 1)
+  appearance.accent = '#fefefe'
+  page.refreshTheme({ changedOnly: true })
+  assert.equal(posted.length, 2)
+  assert.equal(posted[1].colors['--dock-accent'], '#fefefe')
+  appearance.mode = 'light'
+  f.document.body.dataset.dockMode = 'light'
+  changed()
+  assert.equal(posted.length, 3)
+  assert.equal(frame.style.colorScheme, 'light')
+  ready()
+  page.refreshTheme()
+  assert.equal(posted.length, 5)
+})
