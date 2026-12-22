@@ -604,6 +604,8 @@ async function compactGlass({ evaluate, resize }) {
   await resize(1.5, 1280, 640)
   await evaluate(`(() => {
     document.getElementById('preview-still')?.remove()
+    // 固定在同一 OLED 步内比较开合前后的几何。跨步与换屏由 #103 用例覆盖。
+    Date.now = () => 24 * 150000
     const widgets = structuredClone(Fixtures.widgets('today', 'tokens', 'weather'))
     widgets[0].value.vars = { turns: '60', time: '8:35', approvals: '13' }
     widgets[2].value = '17°'
@@ -701,7 +703,7 @@ test('常驻读数和工作会话共用胶囊玻璃，单独调整卡片透明�
   await withPreview(async page => {
     const { evaluate, call } = page
     await compactGlass(page)
-    const [idle, busy, cards] = await evaluate(`(() => {
+    const [idle, busy, cards, label] = await evaluate(`(() => {
       window.material = () => {
         const s = getComputedStyle(pill)
         const rim = getComputedStyle(pill, '::before')
@@ -716,8 +718,9 @@ test('常驻读数和工作会话共用胶囊玻璃，单独调整卡片透明�
       config.dockLook.glass.cardOp = 65
       Fake.set({ config })
       glassPage()
-      return [idle, busy, material()]
+      return [idle, busy, material(), document.getElementById('island-compact').textContent]
     })()`)
+    assert.match(label, /思考中/)
     assert.deepEqual(busy, idle)
     assert.deepEqual(cards, idle)
     assert.equal(idle.plated, true)
