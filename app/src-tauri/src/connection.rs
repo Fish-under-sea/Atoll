@@ -1194,14 +1194,15 @@ pub fn omp_here() -> bool {
 // 这里两套都填。旧名不能删——已经发出去的 2.0.0 插件副本只认旧字面量，删了它们
 // 读到的就是未填的占位符；读取侧也两套都认（模板里的 choose）。
 pub fn omp_extension(port: u16, exe: &str, data: &str) -> String {
-    agent_extension(port, exe, data, "omp", "")
+    agent_extension(port, exe, data, "omp", "", "")
 }
 
-fn agent_extension(port: u16, exe: &str, data: &str, agent: &str, token_path: &str) -> String {
+fn agent_extension(port: u16, exe: &str, data: &str, agent: &str, token_path: &str, config_path: &str) -> String {
     let filled = |source: String| {
         source
             .replace("\"__ATOLL_AGENT__\"", &json!(agent).to_string())
             .replace("\"__ATOLL_TOKEN_PATH__\"", &json!(token_path).to_string())
+            .replace("\"__ATOLL_PI_CONFIG_PATH__\"", &json!(config_path).to_string())
             .replace("\"__ATOLL_PORT__\"", &format!("\"{port}\""))
             .replace("\"__FISH_DOCK_PORT__\"", &format!("\"{port}\""))
             .replace("\"__ATOLL_EXE__\"", &json!(exe).to_string())
@@ -1312,7 +1313,8 @@ fn pi_wanted(port: u16, dir: &Path) -> String {
     use sha2::{Digest, Sha256};
     let data = crate::config::user_data_override().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let file = crate::agent_hub::token_path(dir);
-    let source = agent_extension(port, &launch_command(), &data, "pi", &file.to_string_lossy());
+    let config = crate::data::configuration_file(dir);
+    let source = agent_extension(port, &launch_command(), &data, "pi", &file.to_string_lossy(), &config.to_string_lossy());
     format!("{PI_MARK}{:x}\n{source}", Sha256::digest(&source))
 }
 
@@ -3603,6 +3605,7 @@ mod tests {
         assert!(want.contains(r#"filled("pi")"#));
         assert!(!want.contains("__ATOLL_"));
         assert!(!is_our_omp(&want));
+        assert!(want.contains(&json!(crate::data::configuration_file(&root)).to_string()));
         write_pi_file(&file, "install", &want).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), want);
         write_pi_file(&file, "install", &pi_wanted(47215, &root)).unwrap();
