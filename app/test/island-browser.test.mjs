@@ -558,3 +558,43 @@ test('展开区按会话与小工具复用节点，保留打开的卡片，撤�
     assert.equal(result.stale, false)
   })
 })
+
+test('横向和侧边任务栏保留整段监控读数，长短切换时格宽和相邻位置不变', options, async () => {
+  await withPreview(async ({ evaluate, resize }) => {
+    for (const dpr of [1, 1.25, 1.5, 1.75, 2]) {
+      await resize(dpr)
+      for (const edge of ['bottom', 'top', 'left', 'right']) {
+        await evaluate(`(() => {
+          const patch = Scenes.worldFor(Scenes.byId('scene-taskbar-full'), Fixtures)
+          const layout = patch.taskbarLayout
+          patch.taskbarLayout = { ...layout, right: ['monitor', ...layout.right.filter(e => e.type !== 'stack')] }
+          Fake.set({ ...patch, edge: '${edge}', reducedMotion: true })
+          Fake.push()
+          return document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => r(true))))
+        })()`)
+        const bad = await evaluate(`(() => {
+          const data = Fake.payload()
+          const monitor = data.widgets.find(w => w.id === 'monitor')
+          const [cell, next] = document.querySelectorAll('#bar-rest .mon .wcell')
+          const bounds = () => [cell.offsetWidth, cell.offsetHeight, next.offsetLeft, next.offsetTop].join()
+          const start = bounds()
+          const range = document.createRange()
+          const bad = []
+          for (const value of ['1%', '100%', '337K', '122W', '1023M', '1180', '9%']) {
+            monitor.value.parts[0].text = value
+            Fake.emit('pet:widgets', { widgets: data.widgets })
+            const number = cell.querySelector('b')
+            const box = cell.getBoundingClientRect()
+            range.selectNodeContents(number)
+            const text = range.getBoundingClientRect()
+            if (!box.width || bounds() !== start || number.textContent !== value ||
+                text.left < cell.firstElementChild.getBoundingClientRect().right - 0.1 ||
+                text.right > box.right + 0.1 || text.top < box.top - 0.1 || text.bottom > box.bottom + 0.1) bad.push(value)
+          }
+          return bad
+        })()`)
+        assert.deepEqual(bad, [], edge + ' @ ' + dpr + ' 倍缩放')
+      }
+    }
+  })
+})

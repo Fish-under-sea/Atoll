@@ -1024,6 +1024,17 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* 固定格宽，五位读数（如 1023M）让出内边距，避免压住下一格或截断单位。 */
+.wcell.long {
+  padding-inline: 1px;
+  gap: 1px;
+}
+
+.wcell.long b {
+  font-size: 0.9em;
+  letter-spacing: -0.04em;
+}
+
 .tb-light #bar-rest,
 .isl-light #island {
   --cell-ink: #1b1b1b;
@@ -4089,6 +4100,8 @@ html.handoff-wait body #island-row {
   width: 42px;
   height: 16px;
   font-size: 10px;
+  gap: 1px;
+  padding-inline: 1px;
 }
 
 /* The tray: its ^ into the screen, its icons a column; what uses the

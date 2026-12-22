@@ -147,9 +147,10 @@
   // has the network's small triangle, down or up, at its glyph's corner
   // (.wg.rd, .wg.wr), the cell no wider.
   const MARK = { read: ' rd', write: ' wr' }
+  const longReading = p => String(p.text ?? '').length > 4
   const glyphClass = p => 'wg' + (p.icon === 'down' || p.icon === 'up' ? ' tri' : MARK[p.kind] || '')
   const cellHTML = p =>
-    `<span class="wcell${isHigh(p) ? ' high' : ''}" style="--p:${shareOf(p)}%"><span class="${glyphClass(p)}" aria-hidden="true">&#x${glyphOf(p)};</span><b>${esc(p.text)}</b></span>`
+    `<span class="wcell${isHigh(p) ? ' high' : ''}${longReading(p) ? ' long' : ''}" style="--p:${shareOf(p)}%"><span class="${glyphClass(p)}" aria-hidden="true">&#x${glyphOf(p)};</span><b>${esc(p.text)}</b></span>`
 
   // 复用原有格子。文本变化直接更新文本节点，图标和告警仍取自与首绘一致的函数。
   function updateParts(box, parts) {
@@ -170,6 +171,7 @@
       write(glyph, String.fromCodePoint(parseInt(glyphOf(p), 16) || 0xfffd))
       write(cell.lastElementChild, String(p.text ?? ''))
       cell.classList.toggle('high', isHigh(p))
+      cell.classList.toggle('long', longReading(p))
       const share = shareOf(p) + '%'
       if (cell.style.getPropertyValue('--p') !== share) cell.style.setProperty('--p', share)
     })
