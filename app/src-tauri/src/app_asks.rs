@@ -64,6 +64,7 @@ pub struct Asked {
     pub wait_ms: u64,
     pub cancel: bool,
     claim: Option<Binding>,
+    source_digest: Option<[u8; 32]>,
 }
 
 // A text field: given (when it must be), a string, no longer than `most`
@@ -92,7 +93,7 @@ pub fn asked_of(v: &Value) -> Result<Asked, String> {
     }
     let key = field(v, "id", MOST_ID, true, false)?;
     if v.get("cancel").and_then(Value::as_bool) == Some(true) {
-        return Ok(Asked { key, app: String::new(), title: String::new(), text: String::new(), wait_ms: 0, cancel: true, claim: None });
+        return Ok(Asked { key, app: String::new(), title: String::new(), text: String::new(), wait_ms: 0, cancel: true, claim: None, source_digest: None });
     }
     let app = field(v, "app", MOST_APP, true, false)?;
     let title = field(v, "title", MOST_TITLE, true, false)?;
@@ -103,7 +104,23 @@ pub fn asked_of(v: &Value) -> Result<Asked, String> {
     };
     let wait_ms = v.get("wait_ms").and_then(Value::as_u64).map(|n| n.clamp(1_000, 600_000)).unwrap_or(wait_s * 1000);
     let claim = v.get("claim").map(Binding::parse).transpose()?;
-    Ok(Asked { key, app, title, text, wait_ms, cancel: false, claim })
+    Ok(Asked { key, app, title, text, wait_ms, cancel: false, claim, source_digest: None })
+}
+
+pub fn asked_for(request: &crate::askapi::AskRequest, claim: Option<&Value>) -> Result<Asked, String> {
+    let mut event = crate::askapi::event_for(request);
+    if let Some(claim) = claim {
+        event["claim"] = claim.clone();
+    }
+    let mut asked = asked_of(&event)?;
+    // 面板会整理空白和换行。重试应绑定原始来源与操作，不能仅凭显示结果复用决定。
+    let mut digest = Sha256::new();
+    for field in [&request.caller, &request.purpose] {
+        digest.update((field.len() as u64).to_be_bytes());
+        digest.update(field.as_bytes());
+    }
+    asked.source_digest = Some(digest.finalize().into());
+    Ok(asked)
 }
 
 impl Asked {
@@ -111,6 +128,9 @@ impl Asked {
     fn fingerprint(&self) -> [u8; 32] {
         let mut hash = Sha256::new();
         hash.update(format!("{}\0{}\0{}\0", self.app, self.title, self.text).as_bytes());
+        if let Some(digest) = self.source_digest {
+            hash.update(digest);
+        }
         if let Some(claim) = &self.claim {
             claim.fingerprint(&mut hash);
         }
@@ -324,8 +344,8 @@ pub fn disable() -> usize {
 // answered at once (wrong, taken back, off, nobody here, decided before,
 // too many). The store's lock is let go before her prompts are pushed,
 // which read it.
-pub fn take(sh: &Shared, body: &Value, reply: Reply) {
-    let asked = match asked_of(body) {
+pub fn take(sh: &Shared, request: Result<Asked, String>, reply: Reply) {
+    let asked = match request {
         Ok(asked) => asked,
         Err(why) => return reply(400, json!({ "error": why })),
     };
@@ -473,6 +493,25 @@ mod tests {
     }
 
     #[test]
+    fn identical_display_text_does_not_authorize_different_request_bytes() {
+        let got = Got::default();
+        let mut queue = Store::new();
+        let request = |purpose: &str| {
+            let ask = crate::askapi::parse(&json!({ "id": "same", "caller": "Prismux", "purpose": purpose })).unwrap();
+            asked_for(&ask, None).unwrap()
+        };
+        let one = request("运行测试\nprintf 'a b'");
+        let another = request("运行测试\nprintf 'a\tb'");
+        assert_eq!(one.title, another.title);
+        assert_eq!(one.text, another.text);
+        assert_eq!(queue.add(1, one, replier(&got), 0), Added::Waits);
+        assert_eq!(queue.add(2, another, replier(&got), 1), Added::Conflict);
+        assert!(queue.answer(1, "allow", 2));
+        assert_eq!(queue.add(3, request("运行测试\nprintf 'a\tb'"), replier(&got), 3), Added::Conflict);
+        assert_eq!(queue.add(4, request("运行测试\nprintf 'a b'"), replier(&got), 4), Added::Again);
+    }
+
+    #[test]
     fn approval_cannot_be_reused_for_a_different_operation_or_after_a_deadline() {
         let got = Got::default();
         let mut queue = Store::new();
@@ -490,7 +529,7 @@ mod tests {
     #[test]
     fn what_a_program_asks_is_read_and_checked() {
         let a = asked_of(&json!({ "id": "req-1", "app": " Discord 桥 ", "title": "运行\u{7}命令", "text": "rm -rf build/\r\nline two\u{1b}" })).unwrap();
-        assert_eq!(a, Asked { key: "req-1".into(), app: "Discord 桥".into(), title: "运行 命令".into(), text: "rm -rf build/\nline two".into(), wait_ms: 300_000, cancel: false, claim: None });
+        assert_eq!(a, Asked { key: "req-1".into(), app: "Discord 桥".into(), title: "运行 命令".into(), text: "rm -rf build/\nline two".into(), wait_ms: 300_000, cancel: false, claim: None, source_digest: None });
         assert_eq!(asked_of(&json!({ "id": "x", "app": "a", "title": "t", "expires": 1 })).unwrap().wait_ms, 10_000, "10 s at least");
         assert_eq!(asked_of(&json!({ "id": "x", "app": "a", "title": "t", "expires": 99999 })).unwrap().wait_ms, 3_600_000, "an hour at most");
         assert_eq!(asked_of(&json!({ "id": "x", "app": "a", "title": "t", "expires": 89.6 })).unwrap().wait_ms, 90_000);

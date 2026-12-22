@@ -571,18 +571,15 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                 if !body["id"].as_str().is_some_and(crate::askapi::valid_request_id) {
                     return reply(req, 400, json!({ "error": "bad id" }));
                 }
-                return crate::app_asks::take(sh, &body, Box::new(move |code, result| reply(req, code, result)));
+                return crate::app_asks::take(sh, crate::app_asks::asked_of(&body), Box::new(move |code, result| reply(req, code, result)));
             }
             let ask = match crate::askapi::parse(&body) {
                 Ok(a) => a,
                 Err(why) => return reply(req, 400, json!({ "error": why })),
             };
-            let mut event = crate::askapi::event_for(&ask);
-            if let Some(claim) = body.get("claim") {
-                event["claim"] = claim.clone();
-            }
+            let request = crate::app_asks::asked_for(&ask, body.get("claim"));
             let data_dir = sh.dir.clone();
-            crate::app_asks::take(sh, &event, Box::new(move |code, result| {
+            crate::app_asks::take(sh, request, Box::new(move |code, result| {
                 if code != 200 {
                     return reply(req, code, result);
                 }
