@@ -492,14 +492,16 @@ pub fn private_dir_sddl(sid: &str) -> String {
 /// 其他显式主体。只看主体字段，不依赖 ACE 顺序与继承标志。
 #[allow(dead_code)]
 pub fn acl_is_private(sddl: &str, sid: &str) -> bool {
+    // 单独传入以空字符结尾的 SDDL 时只去掉末尾一个，不能截断后续 ACE。
+    let sddl = sddl.strip_suffix('\0').unwrap_or(sddl);
     let base = sid.trim();
-    if base.is_empty() {
+    if base.is_empty() || sddl.contains('\0') {
         return false;
     }
     let allowed = ["SY", "BA", base];
     let mut seen_user = false;
     for ace in sddl.split('(').skip(1) {
-        let Some(trustee) = ace.split(';').nth(5) else { continue };
+        let Some(trustee) = ace.split(';').nth(5) else { return false };
         let trustee = trustee.trim().trim_end_matches(')');
         if trustee == base {
             seen_user = true;
@@ -674,6 +676,18 @@ fn set_private_acl(path: &Path, sddl: &str) -> Result<(), String> {
     Ok(())
 }
 
+// Windows 回报的是 WCHAR 缓冲区容量，结尾可能有填充。
+// 安全前提：text 指向系统返回的非空、以空字符结尾的有效宽字符串。
+#[cfg(windows)]
+unsafe fn sddl_from_windows(text: *const u16) -> String {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn lstrlenW(text: *const u16) -> i32;
+    }
+    let used = unsafe { lstrlenW(text) } as usize;
+    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, used) })
+}
+
 #[cfg(all(windows, not(test)))]
 fn read_acl(path: &Path) -> Result<String, String> {
     use std::{ffi::c_void, os::windows::ffi::OsStrExt};
@@ -699,11 +713,10 @@ fn read_acl(path: &Path) -> Result<String, String> {
             return Err(format!("无法读取 agent-api 权限（{}）：{}", path.display(), std::io::Error::last_os_error()));
         }
         let mut text: *mut u16 = std::ptr::null_mut();
-        let mut length = 0u32;
-        if ConvertSecurityDescriptorToStringSecurityDescriptorW(buffer.as_mut_ptr() as *mut c_void, 1, DACL_SECURITY_INFORMATION, &mut text, &mut length) == 0 || text.is_null() {
+        if ConvertSecurityDescriptorToStringSecurityDescriptorW(buffer.as_mut_ptr() as *mut c_void, 1, DACL_SECURITY_INFORMATION, &mut text, std::ptr::null_mut()) == 0 || text.is_null() {
             return Err("无法把 agent-api 权限读成文本".into());
         }
-        let sddl = String::from_utf16_lossy(std::slice::from_raw_parts(text, length as usize));
+        let sddl = sddl_from_windows(text);
         LocalFree(text as *mut c_void);
         Ok(sddl)
     }
@@ -1091,16 +1104,32 @@ mod tests {
     }
 
     // A5：回读的 DACL 只认 SY/BA/当前用户；广主体（Everyone/Users）一律不私有。
+    #[cfg(windows)]
+    #[test]
+    fn windows_acl_capacity_is_not_the_length_of_the_text() {
+        let sid = "S-1-5-21-1-2-3-1001";
+        let expected = private_dir_sddl(sid);
+        let padded: Vec<u16> = expected.encode_utf16().chain([0, 0, 0]).collect();
+        // padded 在调用期间始终有效，以空字符结尾。
+        let sddl = unsafe { sddl_from_windows(padded.as_ptr()) };
+        assert_eq!(sddl, expected);
+        assert!(acl_is_private(&sddl, sid));
+    }
+
     #[test]
     fn only_the_current_user_acl_counts_as_private() {
         let sid = "S-1-5-21-1-2-3-1001";
         let good = format!("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{sid})");
         assert!(acl_is_private(&good, sid));
+        assert!(acl_is_private(&format!("{good}\0"), sid), "Windows 返回的结尾空字符不属于 SID");
+        assert!(!acl_is_private(&format!("{good}\0(A;;FA;;;BU)"), sid), "空字符不能隐藏其他主体");
+        assert!(!acl_is_private(&format!("{good}\0\0"), sid), "只允许一个字符串终止符");
         assert_eq!(private_dir_sddl(sid), good);
         let inherited = format!("D:AI(A;ID;FA;;;BA)(A;ID;FA;;;{sid})");
         assert!(acl_is_private(&inherited, sid), "继承标志不改变主体判定");
         let everyone = format!("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{sid})(A;OICI;FA;;;WD)");
         assert!(!acl_is_private(&everyone, sid), "Everyone 不算私有");
+        assert!(!acl_is_private(&format!("{everyone}\0"), sid));
         let users = format!("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{sid})(A;OICI;FA;;;BU)");
         assert!(!acl_is_private(&users, sid));
         let without_user = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)".to_string();
