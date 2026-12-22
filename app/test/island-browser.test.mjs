@@ -672,3 +672,25 @@ test('展开时保留贴边圆角内的原始命中点，左中右锚点都不�
     }
   })
 })
+
+test('背板等待真实的尺寸动画结束，慢帧时不把半途宽度当成最终值', options, async () => {
+  await withPreview(async page => {
+    const { evaluate } = page
+    await compactGlass(page)
+    const result = await evaluate(`(async () => {
+      // 刻意让宽度过渡长于旧的超时兜底，模拟合成线程慢于页面计时器。
+      pill.style.setProperty('transition', 'width 1s linear', 'important')
+      const before = box().width
+      Fake.set({ config: { ...Fake.payload().config, islandWidth: 'wide' } })
+      glassPage()
+      const width = pill.getAnimations().find(a => a.transitionProperty === 'width')
+      await width.finished
+      await new Promise(requestAnimationFrame)
+      const r = box()
+      const p = Fake.called('island_plate').at(-1).args.rect
+      return { before, after: r.width, offset: p.x + p.width / 2 - (r.left + r.width / 2) }
+    })()`)
+    assert.ok(result.after > result.before)
+    assert.ok(Math.abs(result.offset) < 0.1, '背板中心偏移 ' + result.offset)
+  })
+})

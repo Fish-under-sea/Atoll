@@ -1006,23 +1006,27 @@
     return { grows: false, ready: null }
   }
 
-  // fn once the island's size spring is over: its width's or height's
-  // transitionend, or a little after the spring's length should none come
-  // (the size unchanged, a spring cut short). Returns what calls it off.
-  function afterSpring(fn, late = 0) {
-    let timer
-    const stop = () => {
-      clearTimeout(timer)
-      island.removeEventListener('transitionend', done)
+  // 同一次开合的宽、高和圆角可能分帧结束。以真实动画为准，免得慢帧时
+  // 把途中的矩形留给 DWM。收回到屏幕边缘的位移则发生在上一层。
+  function afterSpring(fn) {
+    let stopped = false
+    const settle = () => {
+      if (stopped) return
+      const pending = island.getAnimations().filter(a =>
+        !a.effect?.pseudoElement && /^(width|height|border-.*-radius)$/.test(a.transitionProperty))
+      if (home() === 'island') {
+        for (const a of island.parentElement.getAnimations()) if (a.transitionProperty === 'transform') pending.push(a)
+      }
+      const moving = pending.filter(a => a.pending || a.playState === 'running')
+      if (!moving.length) return fn()
+      // 反向开合会取消原过渡。若等待未被撤销，再核对是否有接替的动画。
+      Promise.allSettled(moving.map(a => a.finished)).then(settle)
     }
-    const done = e => {
-      if (e && (e.target !== island || (e.propertyName !== 'width' && e.propertyName !== 'height'))) return
-      stop()
-      fn()
+    const frame = requestAnimationFrame(settle)
+    return () => {
+      stopped = true
+      cancelAnimationFrame(frame)
     }
-    island.addEventListener('transitionend', done)
-    timer = setTimeout(done, SPRING_MS + 50 + late)
-    return stop
   }
 
   // Collapsing on the taskbar, the open island's ground, edge and shadow
@@ -1034,11 +1038,11 @@
   let groundWait = null
   const stillMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  function holdGround(was, late) {
+  function holdGround(was) {
     if (home() === 'taskbar' && view === 'compact' && was && was !== 'compact') {
       groundWait?.()
       island.classList.add('shrinking')
-      groundWait = afterSpring(fadeGround, late)
+      groundWait = null
       return
     }
     if (view === 'compact' && home() === 'taskbar') return
@@ -4989,7 +4993,7 @@
     }
     // Closing on the taskbar, the blur under it goes first, then it shrinks.
     const late = plateSent && home() === 'taskbar' && view === 'compact' && was !== 'compact' && !stillMotion() ? PLATE_OUT_MS : 0
-    holdGround(was, late)
+    holdGround(was)
     // The deeper ground at once as it opens; changing, over a moment.
     setDeep(was === view || view === 'compact')
     setInk()
@@ -5028,6 +5032,8 @@
       const from = resized && plateSent ? island.getBoundingClientRect() : null
       const fromRadius = from ? parseFloat(getComputedStyle(island).borderTopLeftRadius) : 0
       setSize(want)
+      // 任务栏有时要先等背板淡出，到真正开始收起时才等尺寸过渡。
+      if (island.classList.contains('shrinking') && !groundWait) groundWait = afterSpring(fadeGround)
       const snap = isHome() && !herShown
       if (snap) her.classList.add('snap')
       placeHer(want)
