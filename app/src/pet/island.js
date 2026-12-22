@@ -514,7 +514,8 @@
   }
 
   // The portraits' clock (playPortraits).
-  let portraitTimer = null
+  let portraitTimer = 0
+  let portraitSheet = null
 
   // Her in the island's line while she is out on the desktop (her own
   // element went with her): a round portrait, her mood's first frame, ringed
@@ -531,31 +532,28 @@
     sheetImage(sheet, spriteUrl)
     showFrame(sheet, CLIPS[clip].row, frameNow(CLIPS[clip]))
     node.append(sheet)
-    playPortraits()
     return node
   }
 
   // 按时间取帧，重建头像后从原来的位置接着播。
   const frameNow = clip => Math.floor(Date.now() / clip.ms) % clip.frames
 
-  // Her portraits while she is out play her mood's clip (not while quiet).
-  // Its timer runs only while there are any to play, started as one is
-  // drawn or the quiet ends: it woke 17 times a second all day for none
-  // (#14).
+  // 离岛时只有当前视图的头像需要播放。按素材帧边界唤醒，避免每 60 毫秒扫整页。
   function playPortraits() {
-    if (portraitTimer) return
-    portraitTimer = setInterval(() => {
-      const sheets = document.querySelectorAll('.still-her .sheet[data-clip]')
-      if (!sheets.length || !isOn() || document.hidden || quiet) {
-        clearInterval(portraitTimer)
-        portraitTimer = null
-        return
-      }
-      for (const sheet of sheets) {
-        const clip = CLIPS[sheet.dataset.clip]
-        if (clip) showFrame(sheet, clip.row, frameNow(clip))
-      }
-    }, 60)
+    const target = view === 'expanded' ? expanded : view === 'compact' ? compact : null
+    const sheet = !isHome() && isOn() && spriteUrl && !document.hidden && !quiet && target
+      ? target.querySelector('.still-her .sheet[data-clip]') : null
+    if (portraitSheet === sheet) return
+    if (portraitTimer) clearTimeout(portraitTimer)
+    portraitTimer = 0
+    portraitSheet = sheet
+    if (!sheet) return
+    const clip = CLIPS[sheet.dataset.clip]
+    const step = () => {
+      showFrame(sheet, clip.row, frameNow(clip))
+      portraitTimer = setTimeout(step, clip.ms - Date.now() % clip.ms)
+    }
+    step()
   }
 
   // The sheet (the film) behind a cell-sized box, moved to the frame's cell
@@ -901,7 +899,7 @@
   // at about 80 wakes a second between them, against 18 held still.
   function spin() {
     const sec = Number(config.widgetSpin ?? 8)
-    if (!(isQuiet() && !quiet && widgets.length > 1 && sec > 0 && view === 'compact')) {
+    if (!(isQuiet() && !quiet && !document.hidden && widgets.length > 1 && sec > 0 && view === 'compact')) {
       clearTimeout(spinTimer)
       spinTimer = null
       return
@@ -975,7 +973,12 @@
   const IDLE_HOLD_MS = 4000
 
   function animateHer() {
-    if (!isHome()) return
+    playPortraits()
+    if (!isOn() || !isHome() || document.hidden) {
+      clearTimeout(herTimer)
+      herClip = null
+      return
+    }
     // Quiet (nobody at the keyboard or mouse): still, on her mood's first frame.
     // A reaction inside a turn (playReaction) over her mood while it plays.
     const reacts = reacting && Date.now() < reacting.until
@@ -1501,7 +1504,10 @@
 
   function fillBar() {
     if (home() === 'taskbar') fillTaskbar()
-    else tickClock()
+    else {
+      tickClock()
+      if (entryTimer || carouselTimer) wakeEntries()
+    }
   }
 
   // The taskbar's parts that stay put: rebuilt every second with the
@@ -1901,6 +1907,27 @@
   // CI runs) shows them in turn. Several in one place: a carousel (in turn,
   // drawGroup) or a stack (the first, its others opened over it).
   const ENTRY_TURN_MS = 5000
+  let entryTimer = 0
+  // 多条读数和等待中的插件按原来 5 秒一档的时间切换。静态条目只响应数据推送。
+  function planEntries(needed) {
+    if (!needed || quiet || document.hidden || !isOn() || home() !== 'taskbar') {
+      if (entryTimer) clearTimeout(entryTimer)
+      entryTimer = 0
+    } else if (!entryTimer) {
+      entryTimer = setTimeout(() => {
+        entryTimer = 0
+        drawEntries()
+      }, ENTRY_TURN_MS - Date.now() % ENTRY_TURN_MS)
+    }
+  }
+
+  function wakeEntries() {
+    if (isOn() && taskbarBuilt && home() === 'taskbar' && !quiet && !document.hidden) drawEntries()
+    else {
+      planEntries(false)
+      tickCarousels()
+    }
+  }
   // What the widgets on the strip are drawn with (wcards.js ctx).
   const barCtx = () => ({ lang, light: isLight(), detailed: isDetailed(), width: STACK_CARD_W, hour: new Date().getHours(), now: Date.now(), busy: busyNow() })
   // Placed this long ago at most, a widget with nothing yet is loading.
@@ -1921,6 +1948,7 @@
   const sizeFor = (size, w) => (size === 'M' && (!w || Widgets.sizesOf(w).includes('m')) ? 'M' : 'S')
 
   function drawEntries() {
+    let periodic = false
     const turn = Math.floor(Date.now() / ENTRY_TURN_MS)
     const detailed = isDetailed()
     const ctx = barCtx()
@@ -1929,7 +1957,9 @@
       const name = Widgets.nameOf(lang, e, allWidgets, detailed)
       if (node.dataset.label !== name) node.dataset.label = name
       if (Widgets.isGroup(e)) {
-        drawGroup(node, e, ctx)
+        const slides = Widgets.slidesOf(e, allWidgets)
+        if (slides.some(s => !s.w && (s.member.type === 'plugin' || emptyState(s.member) === 'loading'))) periodic = true
+        drawGroup(node, e, ctx, slides)
         continue
       }
       if (!Widgets.isSource(e)) continue
@@ -1938,6 +1968,7 @@
       // A plugin with nothing to say: maybe it wants its settings first.
       if (!w && e.type === 'plugin') askPlugins()
       const state = w ? '' : emptyState(e)
+      if (from.length > 1 || (!w && e.type === 'plugin') || state === 'loading') periodic = true
       const size = sizeFor(node.dataset.size, w)
       const drawn = JSON.stringify([size, name, w && [w.label, w.value, w.detail, w.color, w.private], state, ctx.light, detailed, lang])
       if (node._drawn === drawn) continue
@@ -1951,6 +1982,7 @@
     }
     if (wgFor) drawWidgetPop()
     if (stackFor) drawStackPop()
+    planEntries(periodic || !!wgFor)
     tickCarousels()
   }
 
@@ -1989,8 +2021,7 @@
   let carouselTimer = 0
   const stillMotionNow = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  function drawGroup(node, e, ctx) {
-    const slides = Widgets.slidesOf(e, allWidgets)
+  function drawGroup(node, e, ctx, slides) {
     const size = node.dataset.size === 'S' ? 'S' : 'M'
     const face = s => (s.w ? WCards.faceHTML(s.w, sizeFor(size, s.w), ctx) : WCards.emptyFaceHTML(s.member, memberName(s.member), size, emptyState(s.member), ctx))
     // 堆叠封面只显示第一项，弹出层 drawStackPop 仍从最新数据读取全部成员。
@@ -2129,7 +2160,7 @@
     { passive: false },
   )
   matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => tickCarousels())
-  document.addEventListener('visibilitychange', () => tickCarousels())
+  document.addEventListener('visibilitychange', wakeEntries)
 
   // A member's name, as put there (a plugin's, a widget's label as it was).
   const memberName = m => Widgets.nameOf(lang, { ...m, id: 'w0' }, allWidgets, isDetailed())
@@ -2151,9 +2182,6 @@
     if (taskbarBuilt && home() === 'taskbar') drawEntries()
   }
   const needsSettings = e => e.type === 'plugin' && !!pluginsSaid.list.find(p => p.id === e.of)?.missing
-  setInterval(() => {
-    if (taskbarBuilt && home() === 'taskbar' && entryNodes.size) drawEntries()
-  }, ENTRY_TURN_MS)
 
   // Her island over its slot, as wide as it is: from the strip's left, or,
   // its slot past the middle, from the right (what it grows into goes the
@@ -2594,6 +2622,7 @@
     wgFor = id
     wgPick = pick
     drawWidgetPop()
+    if (wgFor) planEntries(true)
     watchPresses()
   }
 
@@ -5153,6 +5182,8 @@
   document.addEventListener('visibilitychange', () => {
     syncSessionClock()
     if (clockTimer) tickTimes()
+    spin()
+    animateHer()
   })
 
   // Open by itself for ms: what the 「她有事告诉你时」 setting governs as
@@ -5969,12 +6000,14 @@
   })
 
   window.pet.onWidgets(({ widgets: all }) => {
-    const others = JSON.stringify(widgets)
+    const bar = isOn() && home() === 'taskbar' && view === 'compact' && !editLayout && !pinsNow.length
+    const shown = bar && JSON.stringify(shownWidget())
     takeWidgets(all)
     if (!isOn()) return
-    if (home() === 'taskbar' && view === 'compact' && JSON.stringify(widgets) === others) {
+    if (bar && !pinsNow.length && JSON.stringify(shownWidget()) === shown) {
       drawMonitor()
       drawEntries()
+      spin()
     } else update()
   })
 
@@ -5984,13 +6017,12 @@
     quiet = on === true
     herClip = null
     animateHer()
-    playPortraits()
     // The blur behind the island too: none while nobody is about.
     if (isOn()) placePlate(false)
     // The carousels on the strip hold still while nobody is about, and go
     // on (their turns anew) once someone is.
     if (!quiet) for (const [id, state] of carousels) carousels.set(id, { ...state, since: Date.now() })
-    tickCarousels()
+    wakeEntries()
     // The capsule's widgets the same: held, or taking turns again.
     spin()
   })

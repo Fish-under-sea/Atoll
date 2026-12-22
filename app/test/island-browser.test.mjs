@@ -261,3 +261,80 @@ test('只给可见的活动会话计时，展开时原位刷新主次会话、�
     assert.equal(await evaluate('clockIds().length'), 1)
   })
 })
+
+test('任务栏多读数按需轮换，静默、隐藏、单条目和离开任务栏时停表', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    const first = await evaluate(`(() => {
+      let current = Math.floor(Date.now() / 5000) * 5000
+      Date.now = () => current
+      const start = window.setTimeout, stop = window.clearTimeout
+      const timers = new Map()
+      let sequence = -100
+      window.setTimeout = (run, ms, ...args) => {
+        if (ms !== 5000) return start(run, ms, ...args)
+        timers.set(--sequence, run)
+        return sequence
+      }
+      window.clearTimeout = id => { if (!timers.delete(id)) stop(id) }
+      window.turn = () => {
+        current += 5000
+        for (const [id, f] of [...timers]) { timers.delete(id); f() }
+      }
+      window.entryInfo = () => [timers.size, document.querySelector('[data-entry=wprices]')?.title]
+      window.hide = value => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+      const taskbarLayout = { ...Fixtures.TASKBAR.win11, left: ['her', { type: 'plugin', of: 'stock', id: 'wprices', size: 'M' }] }
+      Fake.set({ home: 'taskbar', taskbarLayout, reducedMotion: true, plugins: Fixtures.PLUGINS, widgets: Fixtures.widgets('stock-aapl', 'stock-nvda') })
+      Fake.push()
+      return entryInfo()
+    })()`)
+    assert.ok(first[1])
+    assert.equal(first[0], 1)
+    const second = await evaluate("Fake.emit('pet:update', Fake.payload()); turn(); entryInfo()")
+    assert.notEqual(second[1], first[1])
+    assert.equal(second[0], 1)
+    assert.equal(await evaluate("Fake.emit('pet:quiet', { on: true }); entryInfo()[0]"), 0)
+    assert.equal(await evaluate("Fake.emit('pet:quiet', { on: false }); entryInfo()[0]"), 1)
+    assert.equal(await evaluate('hide(true); entryInfo()[0]'), 0)
+    assert.equal(await evaluate('hide(false); entryInfo()[0]'), 1)
+    assert.equal(await evaluate("Fake.emit('pet:widgets', { widgets: Fixtures.widgets('stock-aapl') }); entryInfo()[0]"), 0)
+    assert.equal(await evaluate("Fake.emit('pet:update', Fake.payload()); entryInfo()[0]"), 1)
+    assert.equal(await evaluate("Fake.set({ home: 'island' }); Fake.push(); entryInfo()[0]"), 0)
+  })
+})
+
+test('宠物离岛或页面隐藏后停止原来的动画，恢复时只播放当前头像', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      Fake.set({ home: 'island', config: { out: false }, sessions: [Fixtures.session('working')] })
+      Fake.push()
+      window.frame = selector => document.querySelector(selector + ' .film')?.style.transform
+      window.changes = async selector => {
+        const node = document.querySelector(selector + ' .film')
+        const buffered = []
+        const record = new MutationObserver(list => buffered.push(...list))
+        record.observe(node, { attributes: true, attributeFilter: ['style'] })
+        await new Promise(r => setTimeout(r, 450))
+        record.disconnect()
+        return buffered.length
+      }
+      window.hide = value => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+    })()`)
+    await eventually(() => evaluate("frame('#island-her')"))
+    await evaluate("hide(true)")
+    assert.equal(await evaluate("changes('#island-her')"), 0)
+    await evaluate("hide(false)")
+    assert.ok(await evaluate("changes('#island-her')") > 0)
+    await evaluate("Fake.set({ config: { out: true } }); Fake.emit('pet:update', Fake.payload())")
+    await eventually(() => evaluate("frame('#island-compact .still-her')"))
+    assert.equal(await evaluate("changes('#island-her')"), 0)
+    assert.ok(await evaluate("changes('#island-compact .still-her')") > 0)
+    await evaluate("hide(true); hide(false)")
+    assert.ok(await evaluate("changes('#island-compact .still-her')") > 0)
+  })
+})
