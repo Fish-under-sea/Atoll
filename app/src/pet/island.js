@@ -261,42 +261,35 @@
   let lang = 'en'
   let now = { mood: 'idle', detail: '', project: '', since: null, took: null, others: 0, sessions: 0, list: [] }
   let config = {}
-  // OLED's guard against burn-in (the settings' oledShift): what stays put
-  // all day, the taskbar's icons, words and clock and the island, a screen
-  // pixel off every 2.5 minutes, round a 5 x 5 square row by row and back
-  // (two hours), one pixel a step: too little to see. Whole screen pixels
-  // (a part of one blurs the words); by the clock, so a restart goes on
-  // where it was. The strip's own ground stays put (style.css --oled-x).
-  // Up here: what lays the taskbar out (alignApps) reads it.
-  const OLED_STEP_MS = 150000
-  const OLED_PATH = (() => {
-    const square = []
-    for (let y = -2; y <= 2; y++) {
-      const xs = [-2, -1, 0, 1, 2]
-      square.push(...(y % 2 ? xs.reverse() : xs).map(x => [x, y]))
-    }
-    return [...square, ...square.slice(1, -1).reverse()]
-  })()
+  // 同一份物理位移供绘制、任务栏布局和宿主锚点使用。任务栏底板始终固定。
+  const OLED_OFF = { x: 0, y: 0, dpr: 1 }
+  let oled = OLED_OFF
   let oledOn = false
   let oledTimer
   function oledShift() {
     clearTimeout(oledTimer)
     const root = document.documentElement
     if (oledOn) {
-      const at = Date.now()
-      const [x, y] = OLED_PATH[Math.floor(at / OLED_STEP_MS) % OLED_PATH.length]
-      const dpr = devicePixelRatio || 1
-      root.style.setProperty('--oled-x', `${x / dpr}px`)
-      root.style.setProperty('--oled-y', `${y / dpr}px`)
+      oled = Anchor.oledAt(Date.now(), devicePixelRatio || 1)
+      root.style.setProperty('--oled-x', `${oled.x / oled.dpr}px`)
+      root.style.setProperty('--oled-y', `${oled.y / oled.dpr}px`)
       root.classList.add('oled-shift')
-      oledTimer = setTimeout(oledShift, OLED_STEP_MS - (at % OLED_STEP_MS) + 50)
+      oledTimer = setTimeout(stepOled, oled.next)
     } else {
+      oled = OLED_OFF
       root.classList.remove('oled-shift')
       root.style.removeProperty('--oled-x')
       root.style.removeProperty('--oled-y')
     }
-    // The tray's icons where they are drawn now, for the menus they open.
-    requestAnimationFrame(sendTrayRects)
+    if (home() === 'taskbar') requestAnimationFrame(sendTrayRects)
+  }
+
+  // 定时换步没有 pet:update，补送位置并移动原生背板。设置开关走正常更新流程。
+  function stepOled() {
+    oledShift()
+    setStow()
+    if (plateSent && !plateMove) showPlate(0)
+    sendSolid()
   }
   // Windows' look as taskbar.rs sent it last: its mode (dark, light) and
   // accent colour; and whether its End task is on (a program's menu offers it).
@@ -1339,6 +1332,7 @@
   // Resized for its room, the window moves the island in the page.
   window.addEventListener('resize', () => {
     syncScreenH()
+    if (oledOn && oled.dpr !== devicePixelRatio) return stepOled()
     if (plateSent && !plateMove) showPlate(0)
   })
 
@@ -1401,10 +1395,11 @@
     // 旧条件 `&& !screenTop` 在贴顶时上报 (0,0) → 宿主 closed_rect=None，导致文件拖不到
     // 主岛、anchorBase:'capsule' 的窗口回落整窗。
     const { width, height } = home() === 'island' ? sizeOf('compact') : { width: 0, height: 0 }
-    const sent = JSON.stringify([on, width, height])
+    const { x, y } = width ? oled : OLED_OFF
+    const sent = JSON.stringify([on, width, height, x, y])
     if (sent !== stowSent) {
       stowSent = sent
-      window.pet.stow(on, width, height)
+      window.pet.stow(on, width, height, [x, y])
     }
     // The blur under it goes with it, and comes back once it is down, the
     // ground as solid as DEEP_OP till then, as when it opens.
@@ -1425,8 +1420,8 @@
     if (!capsuleTrack) {
       const step = () => {
         if (!watchDock) { capsuleTrack = 0; window.pet.capsuleRect(null); return }
-        const row = document.getElementById('island-row') || island
-        const rect = row.getBoundingClientRect()
+        // 行只含滑动变换，胶囊还含 OLED 位移。直接取可见外框，宿主不再叠加。
+        const rect = island.getBoundingClientRect()
         window.pet.capsuleRect({ x: rect.left, y: rect.top, width: rect.width, height: rect.height })
         if (performance.now() - start < CAPSULE_TRACK_MS) {
           capsuleTrack = requestAnimationFrame(step)
@@ -2232,7 +2227,7 @@
     const pad = isCapsule() ? CAPSULE_X : 0
     herSlot.style.width = `${onPixels(sizeOf('compact').width + 2 * pad)}px`
     herSlot.style.marginRight = `${pad ? 2 : 4}px`
-    const shifted = (oledOn && parseFloat(document.documentElement.style.getPropertyValue('--oled-x'))) || 0
+    const shifted = oled.x / oled.dpr
     const r = herSlot.getBoundingClientRect()
     const left = r.left - shifted + pad
     const atRight = (r.left + r.right) / 2 - shifted > innerWidth / 2
@@ -2254,7 +2249,7 @@
     herSlot.style.marginRight = ''
     herSlot.style.height = `${onPixels(cap.height + 2 * pad)}px`
     herSlot.style.marginBottom = `${pad ? 2 : 4}px`
-    const shifted = (oledOn && parseFloat(document.documentElement.style.getPropertyValue('--oled-y'))) || 0
+    const shifted = oled.y / oled.dpr
     const r = herSlot.getBoundingClientRect()
     const top = r.top - shifted + pad
     const low = (r.top + r.bottom) / 2 - shifted > innerHeight / 2
@@ -2356,7 +2351,7 @@
       // Where it lies without OLED's shift (which moves the bar after): the
       // margin taken from where it is drawn undid the shift, and the middle
       // ones stayed put across.
-      const shifted = (oledOn && parseFloat(document.documentElement.style.getPropertyValue(isSide() ? '--oled-y' : '--oled-x'))) || 0
+      const shifted = (isSide() ? oled.y : oled.x) / oled.dpr
       want = Math.round(Math.max(0, Math.min(((isSide() ? innerHeight : innerWidth) - length) / 2 - (lo(start) - shifted - now), room)))
       // A side bar's middle run gives way when crowded (its programs then
       // scroll), so its own height and the room left are worked out from
@@ -6056,8 +6051,8 @@
     now = data
     lang = data.lang || lang
     config = data.config || {}
-    if (!!config.oledShift !== oledOn) {
-      oledOn = !!config.oledShift
+    if ((isOn() && !!config.oledShift) !== oledOn) {
+      oledOn = isOn() && !!config.oledShift
       oledShift()
     }
     applyDockLook()

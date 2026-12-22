@@ -1169,7 +1169,7 @@ async fn pet_panel(app: AppHandle, window: WebviewWindow, measured: Value) {
     if is_island(&window) {
         island::set_room(&sh, &measured);
         // 2.2.2：room 变化会改变主岛窗口尺寸，胶囊位置随之变化（C3）。
-        island::hook_changed();
+        island::hook_changed(&sh);
     } else {
         let size = match (measured["width"].as_f64(), measured["height"].as_f64()) {
             (Some(w), Some(h)) if w > 0.0 && h > 0.0 => Some((w.ceil(), h.ceil())),
@@ -1332,12 +1332,9 @@ async fn island_raise(app: AppHandle, window: WebviewWindow) {
 // under it or not, and its closed size (logical px), for the look for a
 // window under it and the pointer calling it down (island.rs set_stow).
 #[tauri::command]
-async fn island_stow(app: AppHandle, window: WebviewWindow, stowed: bool, width: f64, height: f64) {
+async fn island_stow(app: AppHandle, window: WebviewWindow, stowed: bool, width: f64, height: f64, oled: Option<[i32; 2]>) {
     if is_island(&window) {
-        island::set_stow(&shared(&app), stowed, width, height);
-        // 2.2.2：胶囊尺寸或滑出状态变了，外部窗口要能跟（C3）。没有订阅者时
-        // hook_changed 里的快照比较会直接返回，不产生任何工作。
-        island::hook_changed();
+        island::set_stow(&shared(&app), stowed, width, height, oled);
     }
 }
 

@@ -23,6 +23,10 @@ use crate::screen::Area;
 use crate::appbar::Edge;
 use crate::{appbar, taskbar, Shared};
 
+mod geometry;
+use geometry::closed_rect;
+pub use geometry::DockSnapshot;
+
 // The window without extra room, by home (island.js BASE): the island as
 // wide as pulling her out needs, so it only ever grows down. A window whose
 // top-left corner moves shows its old picture from there for a frame or two,
@@ -189,6 +193,8 @@ struct Stow {
     // The closed island's size as the page has it (logical), and whether
     // the page has it up out of the way now.
     closed: (f64, f64),
+    // OLED 防烧屏路径在页面计算，偏移单位为屏幕物理像素。
+    oled: [i32; 2],
     stowed: bool,
     // A window under the closed island, and the pointer having called it
     // down: as the page was told (island:under, island:called).
@@ -205,17 +211,6 @@ struct Stow {
 }
 
 impl Island {
-    /// 动画期间上报的胶囊外框，只在足够新的时候采用。
-    ///
-    /// 页面用 `requestAnimationFrame` 逐帧上报，但 rAF 在窗口不可见时会被系统
-    /// 暂停、页面崩溃时更是直接停掉。没有这道时效判断，胶囊就会永久停在最后
-    /// 一帧的位置上，订阅者看到的几何从此是错的。
-    fn fresh_capsule_anim(&self) -> Option<(i32, i32, i32, i32)> {
-        let (rect, at) = self.capsule_anim?;
-        // 动画本身 220ms，上报循环 320ms；给到 1 秒的宽容，之后交还 closed_rect。
-        ((crate::now_ms() as u64).saturating_sub(at) <= 1000u64).then_some(rect)
-    }
-
     fn sf(&self) -> f64 {
         if self.sf > 0.0 { self.sf } else { 1.0 }
     }
@@ -398,6 +393,8 @@ pub fn side_changed(sh: &Shared) {
     }
     place(sh);
     sh.log(&format!("island: at the {} of the top of the screen", side(sh).name()));
+    // 主岛窗口铺满工作区，单独换侧时不会产生原生移动事件。
+    hook_changed(sh);
     sh.redraw();
     crate::fullscreen::ask();
 }
@@ -748,7 +745,7 @@ fn create(sh: &Arc<Shared>) {
                         // 2.2.3：主岛自己动了/换屏了/DPI 变了，锚定窗口要重排，
                         // **订阅者也要收到新的几何**——这正是 dock.onEvent 的用途之一。
                         // 只调 dock_changed 会让订阅者一直拿着旧位置。
-                        hook_changed();
+                        hook_changed(&crate::shared(&app));
                     }
                     // Not when it is her own window being shown (Shared::show_window).
                     if let WindowEvent::Focused(false) = event {
@@ -844,83 +841,19 @@ const BAND_SIDE: f64 = 24.0;
 const BAND_BELOW: f64 = 12.0;
 const LEAVE_MS: u128 = 600;
 
-// The closed island on the screen (physical x, y, w, h), TOP below its
-// window's top edge: in the middle of the window's width, or at a top
-// corner (zhoupengjie/Wakuwaku#59) TOP in from the window's side there, as
-// the page lays it out (anchor.js, style.css isl-at-left / isl-at-right);
-// the stowed band and the edge that calls it down (call_look) follow from
-// this. None before the page said its size, or in another home.
-fn closed_rect(isl: &Island) -> Option<(i32, i32, i32, i32)> {
-    // 2.2.0 §7：页面还没报过 closed 尺寸时**不再**用 500×36 的虚构矩形兜底——那个默认
-    // 值会在没有任何订阅者、也没有真实胶囊的区域上捕获拖入（旧 stash 子岛就靠它）。
-    // 没有真实尺寸就当作「胶囊不在」，拖放检测区随之不存在。
-    let (w0, h0) = isl.stow.closed;
-    let (w, h) = if w0 > 0.0 && h0 > 0.0 { (w0, h0) } else { return None };
-    if !isl.created || w <= 0.0 || h <= 0.0 {
-        return None;
-    }
-    // In the page's px, by its scale (origin).
-    let sf = isl.page_sf();
-    let (w, h) = ((w * sf).round() as i32, (h * sf).round() as i32);
-    let top = (TOP * sf).round() as i32;
-    let x = match isl.at {
-        Side::Left => isl.pos.0 + top,
-        Side::Right => isl.pos.0 + isl.size.0 - w - top,
-        Side::Center => isl.pos.0 + (isl.size.0 - w) / 2,
-    };
-    Some((x, isl.pos.1 + top, w, h))
-}
-
-// ---------------------------------------------------------------------------------------
-// 2.2.2：给外部窗口 Hook 读的几何与状态（只读，不改变任何绘制）
-// ---------------------------------------------------------------------------------------
-
-/// 主岛的实时几何与状态，供 `plugin_window` 的 `dock.rect()` 与几何事件使用。
-/// 只读快照：不改动 `island` 的任何字段，也不触发重排。
-#[derive(Clone, Debug, PartialEq)]
-pub struct DockSnapshot {
-    /// 主岛窗口矩形（物理像素）：非任务栏形态下宽 = 工作区宽、高 132 逻辑像素。
-    pub window: Option<(i32, i32, i32, i32)>,
-    /// 可见胶囊矩形（物理像素）；页面还没报过尺寸时为 None。
-    pub capsule: Option<(i32, i32, i32, i32)>,
-    /// 页面视图形态：compact / expanded / settings / ask。
-    pub view: &'static str,
-    /// 已滑出屏幕（isl-stowed）。
-    pub stowed: bool,
-    /// Dock 全局隐藏。
-    pub hidden: bool,
-    /// 有窗口全屏，主岛避让（over-full）。
-    pub fullscreen: bool,
-    /// 该屏 DPI。
-    pub scale: f64,
-}
-
 /// 读一次主岛的几何与状态。**纯读**：只拿锁复制字段，不写、不触发任何副作用。
 pub fn snapshot(sh: &Shared) -> DockSnapshot {
     let isl = sh.island.lock().unwrap_or_else(|poison| poison.into_inner());
-    let window = if isl.created && isl.size.0 > 0 && isl.size.1 > 0 {
-        Some((isl.pos.0, isl.pos.1, isl.size.0, isl.size.1))
-    } else {
-        None
-    };
-    DockSnapshot {
-        window,
-        capsule: isl.fresh_capsule_anim().or_else(|| closed_rect(&isl)),
-        // 页面还没上报过（或上报了不认识的值）时按 compact 算：那是默认形态。
-        view: if isl.view.is_empty() { "compact" } else { isl.view },
-        stowed: isl.stow.stowed,
-        hidden: !isl.shown,
-        fullscreen: isl.over_full,
-        scale: isl.sf(),
-    }
+    isl.dock_snapshot()
 }
 
 /// 主岛的几何或状态变了：重排锚定在它旁边的插件窗口，并把快照推给订阅者。
 /// 两个消费者分属 `plugin_window`（窗口）与 `plugin_dock`（主岛订阅），
 /// 这里只做一次分发，免得每个调用点各写一遍、漏掉一个。
-pub fn hook_changed() {
-    crate::plugin_window::dock_changed();
-    crate::plugin_dock::notify_changed();
+pub fn hook_changed(sh: &Shared) {
+    let current = snapshot(sh);
+    crate::plugin_window::dock_changed(current);
+    crate::plugin_dock::notify_changed(current);
 }
 
 /// 2.2.3（E4）：滑出动画期间页面逐帧上报的胶囊外框（物理像素）。
@@ -930,10 +863,8 @@ pub fn hook_changed() {
 /// 页面在动画那一小段里逐帧报真实外框，这里换算成物理像素存下来，`snapshot`
 /// 优先用它；`None` 表示交还给宿主自己的算法。
 pub fn set_capsule_rect(sh: &Shared, rect: Option<&Value>) {
-    let (pos, page_sf) = {
-        let isl = sh.island.lock().unwrap_or_else(|poison| poison.into_inner());
-        (isl.pos, isl.page_sf())
-    };
+    let mut isl = sh.island.lock().unwrap_or_else(|poison| poison.into_inner());
+    let (pos, page_sf) = (isl.pos, isl.page_sf());
     let converted = rect.and_then(|value| {
         let num = |key: &str| value.get(key).and_then(Value::as_f64).filter(|v| v.is_finite());
         let (x, y, w, h) = (num("x")?, num("y")?, num("width")?, num("height")?);
@@ -948,11 +879,12 @@ pub fn set_capsule_rect(sh: &Shared, rect: Option<&Value>) {
             (h * page_sf).round() as i32,
         ))
     });
-    {
-        let mut isl = sh.island.lock().unwrap_or_else(|poison| poison.into_inner());
-        isl.capsule_anim = converted.map(|rect| (rect, crate::now_ms() as u64));
+    let previous = isl.capsule_anim.map(|(rect, _)| rect);
+    isl.capsule_anim = converted.map(|rect| (rect, crate::now_ms()));
+    drop(isl);
+    if previous != converted {
+        hook_changed(sh);
     }
-    hook_changed();
 }
 
 /// 页面报告当前视图形态（`island.js` 设 `dataset.view` 之后调用）。
@@ -977,7 +909,7 @@ pub fn set_view(sh: &Shared, name: &str) {
     };
     // 只有真的变了才通知外部窗口：视图切换是低频事件，但仍要去重。
     if changed {
-        hook_changed();
+        hook_changed(sh);
     }
 }
 
@@ -1011,22 +943,29 @@ pub fn look_under(sh: &Arc<Shared>) {
 
 // The page's island at the top of the screen: up out of the way or not, and
 // its closed size (logical). Of another size, looked at again at once.
-pub fn set_stow(sh: &Shared, stowed: bool, width: f64, height: f64) {
-    let resized = {
+pub fn set_stow(sh: &Shared, stowed: bool, width: f64, height: f64, oled: Option<[i32; 2]>) {
+    let (moved, changed) = {
         let mut isl = sh.island.lock().unwrap();
         let s = &mut isl.stow;
         let size = (width.max(0.0), height.max(0.0));
-        if stowed != s.stowed {
-            sh.log(&format!("island: {}", if stowed { "up out of the way of the window under it" } else { "down again" }));
-        }
-        s.stowed = stowed;
+        // 旧页面没有 oled 字段，任务栏没有胶囊，两者都按原位处理。
+        let offset = oled.filter(|v| width > 0.0 && height > 0.0 && v.iter().all(|n| (-2..=2).contains(n))).unwrap_or_default();
+        let moved = s.closed != size || s.oled != offset;
+        s.closed = size;
+        s.oled = offset;
         if !stowed {
             s.edge_since = None;
         }
-        std::mem::replace(&mut s.closed, size) != size
+        (moved, std::mem::replace(&mut s.stowed, stowed) != stowed)
     };
-    if resized {
+    if changed {
+        sh.log(&format!("island: {}", if stowed { "up out of the way of the window under it" } else { "down again" }));
+    }
+    if moved {
         crate::fullscreen::ask();
+    }
+    if moved || changed {
+        hook_changed(sh);
     }
 }
 
@@ -1095,8 +1034,8 @@ pub fn ready(sh: &Arc<Shared>) {
     let pending = {
         let mut isl = sh.island.lock().unwrap();
         isl.ready = true;
-        let closed = isl.stow.closed;
-        isl.stow = Stow { closed, ..Stow::default() };
+        // 新页面第一次上报前沿用上次完整的静态几何，避免重载时锚点跳回原位。
+        isl.stow = Stow { closed: isl.stow.closed, oled: isl.stow.oled, ..Stow::default() };
         // 2.2.3（E4）：新页面还没跑过任何动画，上一帧的胶囊外框必须丢掉，
         // 否则订阅者会拿到崩溃前那个值（时效判断要等一秒才兜底）。
         isl.capsule_anim = None;
@@ -1634,11 +1573,12 @@ pub(crate) fn valid_scale(scale: Option<f64>) -> Option<f64> {
 pub fn set_editing(sh: &Shared, on: bool, rects: Vec<[f64; 4]>, page_sf: Option<f64>) {
     let rects: Vec<[f64; 4]> = rects.into_iter().filter(|r| r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0).take(8).collect();
     let solid = !rects.is_empty();
-    let (was, had) = {
+    let (was, had, scaled) = {
         let mut isl = sh.island.lock().unwrap();
+        let before = isl.page_sf();
         if let Some(scale) = valid_scale(page_sf) { isl.page_sf = scale; }
         let had = !std::mem::replace(&mut isl.solid, rects).is_empty();
-        (std::mem::replace(&mut isl.editing, on), had)
+        (std::mem::replace(&mut isl.editing, on), had, before != isl.page_sf())
     };
     if was != on {
         sh.log(&format!("island: taskbar layout {}", if on { "being edited: the window takes the mouse over its bar" } else { "edited no more" }));
@@ -1646,6 +1586,9 @@ pub fn set_editing(sh: &Shared, on: bool, rects: Vec<[f64; 4]>, page_sf: Option<
         sh.log(&format!("island: {}", if solid { "the window takes the mouse over the picker or a panel" } else { "nothing of the picker's open: the mouse as ever" }));
     }
     fit_zoom(sh);
+    if scaled {
+        hook_changed(sh);
+    }
 }
 
 // The page's zoom (its webview's): in the taskbar home, Windows' text size
@@ -2057,6 +2000,37 @@ mod stow_tests {
         let mut isl = stowed();
         isl.stow.closed = (0.0, 0.0);
         assert_eq!(closed_rect(&isl), None, "no size said yet");
+    }
+
+    #[test]
+    fn oled_offset_moves_the_capsule_once_in_physical_pixels() {
+        let mut isl = Island { pos: (0, 0), size: (1920, 132), sf: 1.0, ..stowed() };
+        isl.stow.oled = [2, 2];
+        let snap = isl.dock_snapshot();
+        assert_eq!(snap.window, Some((0, 0, 1920, 132)));
+        assert_eq!(snap.capsule, Some((812, 10, 300, 36)));
+        let plugin = crate::plugin_dock::rect_value(&snap);
+        assert_eq!(plugin["capsule"]["y"], 10);
+        assert_eq!(plugin["window"]["y"], 0);
+
+        isl.page_sf = 1.375;
+        isl.pos = (-1920, 48);
+        for side in [Side::Left, Side::Center, Side::Right] {
+            isl.at = side;
+            isl.stow.oled = [0, 0];
+            let (x, y, w, h) = closed_rect(&isl).unwrap();
+            isl.stow.oled = [-2, 1];
+            let shifted = Some((x - 2, y + 1, w, h));
+            assert_eq!(isl.dock_snapshot().capsule, shifted);
+            // 动画上报的外框已包含位移，过期后才回到带偏移的静态几何。
+            let frame = (x - 2, y - 15, w, h);
+            isl.capsule_anim = Some((frame, crate::now_ms() as u64));
+            assert_eq!(isl.dock_snapshot().capsule, Some(frame));
+            isl.capsule_anim = Some((frame, 0));
+            assert_eq!(isl.dock_snapshot().capsule, shifted);
+        }
+        isl.stow.closed = (0.0, 0.0);
+        assert_eq!(isl.dock_snapshot().capsule, None);
     }
 
     // Windows' text size at 110 %: the page's px bigger than the display's

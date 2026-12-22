@@ -237,7 +237,7 @@ test('窗口生命周期接线：全局隐藏先于主岛早退，拖入服务�
 })
 
 test('主岛拖放检测不再用虚构的 500×36 矩形', () => {
-  const source = read('src-tauri', 'src', 'island.rs')
+  const source = read('src-tauri', 'src', 'island', 'geometry.rs')
   const production = source.split('#[cfg(test)]')[0]
   assert.ok(!production.includes('(500.0, 36.0)'), 'closed_rect 不再用默认虚构尺寸兜底')
 })

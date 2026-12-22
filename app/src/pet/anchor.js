@@ -22,6 +22,23 @@
   // From the screen's side at a corner: as far as from its top (island.js TOP).
   const SIDE = 8
 
+  // 每 150 秒移动一个物理像素，沿 5×5 方阵蛇形往返。重启后按时钟继续走。
+  const OLED_STEP_MS = 150000
+  const OLED_PATH = (() => {
+    const square = []
+    for (let y = -2; y <= 2; y++) {
+      const xs = [-2, -1, 0, 1, 2]
+      square.push(...(y % 2 ? xs.reverse() : xs).map(x => [x, y]))
+    }
+    return [...square, ...square.slice(1, -1).reverse()]
+  })()
+
+  // 宿主和页面共用这一步。只在写 CSS 时换算为逻辑像素。
+  function oledAt(at, dpr) {
+    const [x, y] = OLED_PATH[Math.floor(at / OLED_STEP_MS) % OLED_PATH.length]
+    return { x, y, dpr, next: OLED_STEP_MS - (at % OLED_STEP_MS) + 50 }
+  }
+
   // The setting as kept (settings.rs is_island_pos): anything else, the centre.
   const posOf = v => (POSITIONS.includes(v) ? v : 'center')
 
@@ -59,7 +76,7 @@
     return x + (w - winWidth) / 2
   }
 
-  const api = { POSITIONS, SIDE, posOf, anchorOf, grown, under, windowLeft }
+  const api = { POSITIONS, SIDE, posOf, anchorOf, grown, under, windowLeft, oledAt }
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api

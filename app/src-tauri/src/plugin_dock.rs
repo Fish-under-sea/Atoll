@@ -242,16 +242,16 @@ pub fn state_event(snapshot: &crate::island::DockSnapshot, before: Option<&crate
 ///
 /// 先去重：与上次相同就直接返回，不产生任何重排或 IPC。这条是滑动动画期间
 /// 不刷爆队列的关键——页面每帧都报，但只有真正的变化才继续往下走。
-pub fn notify_changed() {
-    let Some(snapshot) = snapshot() else { return };
+pub fn notify_changed(snapshot: crate::island::DockSnapshot) {
+    if watchers() == 0 {
+        return;
+    }
     let before = {
         let mut last = last();
         if last.as_ref() == Some(&snapshot) {
             return;
         }
-        let before = last.clone();
-        *last = Some(snapshot.clone());
-        before
+        last.replace(snapshot)
     };
     broadcast(&json!({"event":"dock","type":"geometry","rect":rect_value(&snapshot)}));
     if let Some(event) = state_event(&snapshot, before.as_ref()) {
@@ -261,6 +261,9 @@ pub fn notify_changed() {
 
 /// 指针进入/离开主岛胶囊。由 `island.rs` 的轮询在跨过边界时调用。
 pub fn notify_pointer(on: bool) {
+    if watchers() == 0 {
+        return;
+    }
     broadcast(&json!({
         "event": "dock",
         "type": "pointer",
