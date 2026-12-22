@@ -92,7 +92,7 @@ src-tauri/
 ```text
 integrations/claude-code/ Claude Code 插件 wakuwaku（只有 HTTP hooks）
 integrations/opencode/    OpenCode 2 的插件 wakuwaku.js（打进 exe，安装时写上端口放进 OpenCode 的插件文件夹）
-integrations/omp/         omp 的扩展 wakuwaku.ts（connection.rs 填上端口、程序路径后写进 omp 的 agent 文件夹）
+integrations/omp/         Pi 与 omp 共享的扩展模板 atoll.ts，connection.rs 分别填入客户端、端口、程序路径
 .claude-plugin/           插件市场入口 marketplace.json（位置是 Claude Code 规定的）
 app/scripts/make-icons.js  画图标（node + ImageMagick），输出提交在 src-tauri/icons
 app/test/                 页面的单元测试（node --test，不需要 npm install）；fake-imap.js、fake-smtp.js 是试邮件用的假 IMAP、SMTP 服务器；fake-relay.js 是假的崩溃报告中转；fake-lhm.js 是假的 LibreHardwareMonitor 网页服务器
@@ -180,6 +180,14 @@ OpenCode 2（zhoupengjie/Wakuwaku#31；2026-10-15 在测试机的 2.0.29 上做�
 - **没有的**：OpenCode 不会把她叫醒（插件不知道 exe 在哪，也不该从服务里起进程），靠开机自启；今天的 token 不算 OpenCode 的（它记在 `~/.local/share/opencode/opencode.db`，`session.step.ended` 里也有用量，可以另做）；1.x 的 OpenCode 不认这个插件。
 - **测试**：`opencode run` 遇到确认会自己拒掉（noninteractive.ts：不能问人），测不了确认；用 `opencode api` 走服务：`POST /api/session`（`{ location: { directory }, model, permissions: [{ action: "shell", resource: "*", effect: "ask" }] }` 让这个会话每条命令都问）、`POST /api/session/<id>/prompt`（`{ text }`）、`GET /api/session/<id>/permission`、`POST /api/session/<id>/permission/<请求 id>/reply`（`{ decision }`，就是 TUI 答的那一下）。`test/opencode.test.js` 用假的她和假的 `ctx` 测插件本身（端口换掉，不会打到真的她）。
 
+## 原生 Pi
+
+在「设置 → Agent」选择 Pi 并连接。Atoll 在 `~/.pi/agent/extensions/atoll-pi.ts` 写入扩展，设置 `PI_CODING_AGENT_DIR` 后以该目录作为 Agent 根目录。新开会话或执行 `/reload` 生效。卸载和修复会验证文件标记及内容摘要，同名用户文件和手工修改过的文件保留。
+
+扩展按 `session_start`、`before_agent_start`、工具执行、`agent_end` 和 `session_shutdown` 报告状态。与 omp 共用一份模板，分别走 `/hook?agent=pi` 和 `/hook?agent=omp`。会话文件路径只用于本机计算摘要。统计按文件和消息 ID 增量去重。若两个 CLI 指向同一个会话目录，有 Pi 扩展时归入 Pi，否则保留原有 omp 归属，不重复相加。
+
+默认只跟踪状态。打开「独立 Pi 的工具审批」后，从下一轮开始，`bash`、`write` 和 `edit` 会等待本次授权。文件操作只展示目标路径，不发送待写正文。允许回复须匹配本次随机数、会话、工具调用、工具名和目标，使用本地 Agent API 令牌核验。敏感或过长的命令、交回与断线走 Pi 的原生确认，无界面则阻止执行。Prismux 注入自己的权限扩展时，由该扩展负责计划模式、免审规则和确认，Atoll 扩展只跟踪状态。
+
 ## oh-my-pi（omp）
 
 omp（`can1357/oh-my-pi`，zhoupengjie/Wakuwaku#47）没有 Claude Code 那样的 hooks，只有**扩展**：一个 TS/JS 模块（`export default (pi) => { pi.on(...) }`），在 omp.exe 自带的 Bun 里运行。她带一个 `integrations/omp/wakuwaku.ts`（`connection.rs` 用 `include_str!` 打进 exe），「Agent」页连接时把端口、程序路径（叫醒她用）和 `WAKUWAKU_USER_DATA`（只有测试副本有）填进去，写到 `<agent 文件夹>/extensions/wakuwaku.ts`。omp.exe 是 Bun 编译的，打包的 JS 源码原样在 exe 里（一段段以 `// packages/coding-agent/src/…` 开头），下面的说法以 18.11.1 的源码和 2026-10-15 在测试 VM 里的实测为准（API 几乎每天在变）：
@@ -238,6 +246,8 @@ hook 事件在 `events.rs`（Codex 的在 `events_codex.rs`，omp 的在 `events
 | `GET /health` | `{ ok, app: "wakuwaku", runtime: "tauri", state, ready: { pet, island }, waiting }`：`ready` 是两个页面各自说过就绪（`pet_ready`）没有，`waiting` 是另一份她占着任务栏、这份在等（这时不建岛的窗口，`island` 一直是 false）；调试模式下还有 `window`、`island`、`settings`。测试里启动一份副本后等 `ready`，别只等端口或日志里的某一行：起来一两秒内就被杀掉或 `/quit` 的副本，日志停在 `started … after logon`，两个页面都还没就绪，看着像起不来（2026-10-16 测试虚拟机里"新复制的 exe 两次启动都没有页面"就是这样：等日志的那段脚本多了一个 `}`，VM 的代理回了 `ERROR: …`，被 `Out-Null` 吞掉，没等就杀了、退了；同一份 exe、同一个数据目录，等 15 秒的第三次就好了） |
 | `POST /hook` | Claude Code 的 hook 事件；一般立刻回 `{}`，`PermissionRequest` 等面板上的回答。正文上限 16 MB（Edit 的 PostToolUse 带着改之前的整个文件）。带 `?agent=codex` 的是 Codex 的事件（由 `--wakuwaku-codex-hook` 转来），`?agent=opencode` 的是 OpenCode 里她的插件发来的（见 OpenCode 一节），`?agent=omp` 的是 omp 里她的扩展发来的 |
 | `POST /state` | 一条消息 |
+| `POST /v1/approval-claims` | 已鉴权的本机程序按会话登记、续期或释放工具审批 |
+| `POST /ask` | 已鉴权的本机程序请求一次决定或撤回尚未回答的请求 |
 | `POST /widget` | 岛上的一个插件（见"岛上的插件"）；回 `{ ok: true }`，或者 400 和 `{ error }` |
 | `POST /come-home` | 再次启动时用：她重新出现 |
 | `POST /after-update` | `{ pid, version }`：更新或重启时她启动的新版说自己起来了；她收到后再看 3 秒才退出（见"软件更新"） |
@@ -260,6 +270,26 @@ hook 事件在 `events.rs`（Codex 的在 `events_codex.rs`，omp 的在 `events
 被拒的请求写进日志，格式 `http: <方法> <路径> from <来源>, turned away (a web page's)`，每种只写一次（复用 `first_time`，上限 8 种）。正文没读完的请求也不影响同一条连接上的下一个请求。
 
 **不带 `Origin` 的本地客户端照常工作**：Claude Code 的 axios HTTP hook、Codex/Antigravity/ZCode/Reasonix/DSH 经本程序 `ureq` 或命令转发的、Node 的 `fetch` / `http`、`curl`、PowerShell 的 `Invoke-RestMethod`、Thunderbird 扩展的 `moz-extension://`、她自己的 `ureq` 转发 `/v1`。设置页「插件示例」里的 `Invoke-RestMethod … /widget` 也不带 `Origin`，可直接复制使用。网页、`file://` 页面则一律 403。
+
+### Prismux 接管会话的工具审批
+
+1. 在「设置 → Agent」同时启用「其他程序的审批」和「允许本机程序接入审批」。后者默认关闭，也可通过进程环境变量 `ATOLL_ASK=1` 开启。需要从设置完全关闭时，请同时移除该环境变量并重启，或关闭「其他程序的审批」。
+2. 在 Prismux 安装并启用 Atoll 桥接插件。默认端口为 `127.0.0.1:47213`。先用随机 `nonce` 请求 `GET /v1/info?nonce=…`，按 Agent API 的 `HMAC-SHA256(token, nonce)` 校验身份，并检查能力列表包含 `approval-claims-v1`。仅向通过验证的本机服务发送 Bearer。两条 POST 路由都校验 Host、Origin 和令牌，正文上限为 64 KiB。
+3. 按托管方发送全量快照，每 10 秒续期。每次更新都递增 `revision`，空列表立即释放，断开后 30 秒失效。一个托管方最多登记 128 个会话，最多同时允许 8 个托管方。会话重复占用、旧修订和失效登记返回 409。仅精确匹配的工具审批交回宿主，保留其他会话、提问、计划和统计。
+
+```json
+{
+  "owner": "01234567-89ab-4def-8123-456789abcdef",
+  "revision": 1,
+  "sessions": [
+    { "agent": "codex", "sessionKey": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" }
+  ]
+}
+```
+
+`sessionKey` 是原生会话 ID 的 UTF-8 字节经 SHA-256 后的小写十六进制值，示例原文为 `abc`。Pi 使用原生会话文件路径，先将反斜杠统一为正斜杠。托管请求必须携带匹配的 `claim`，包含 `owner`、`revision`、`agent` 和 `sessionKey`。续期期间已打开的请求继续有效，释放或失效后立即作废。
+
+发送 `POST /ask` 时给出唯一 `id`、来源 `caller`、完整目的 `purpose` 和等待时长 `wait_ms`。面板最多同时等待 5 项。只有同一请求的 HTTP 200 与 `decision: "allow"` 表示允许本次操作，403 与 `decision: "deny"` 表示拒绝。超时、交回、服务不可用或其他异常均保留宿主的原有处理流程。其他位置先回答时，向同一路由发送 `{"id":"原请求标识","cancel":true}`。不要将某次结果扩展为会话授权。
 
 ## 在宠物上确认
 
