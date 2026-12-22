@@ -2734,6 +2734,9 @@ fn end_now() -> ! {
 }
 
 #[cfg(test)]
+mod benchmarks;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
