@@ -2,9 +2,19 @@
 
 ## 真实页面性能对照
 
-在仓库根目录运行 `node tools/preview/benchmark.mjs`。脚本复用模拟器的页面和数据，在独立的无头 Chrome 中测量玻璃模式下灵动岛、满载任务栏处理会话步骤与监控读数更新的开销。可用 `ATOLL_TEST_BROWSER` 指向本机 Chromium。浏览器使用 `.work/preview/` 下独立的临时配置，进程退出后仅回收本轮创建的目录，不连接日常浏览器。
+在仓库根目录运行 `node tools/preview/benchmark.mjs`。脚本复用模拟器的页面和数据，在独立的无头 Chrome 中测量玻璃模式下灵动岛、满载任务栏和监控可见的任务栏处理会话步骤与监控读数更新的开销。可用 `ATOLL_TEST_BROWSER` 或 `EDGE_BINARY` 指向本机 Chromium。浏览器使用 `.work/preview/` 下独立的临时配置，进程退出后仅回收本轮创建的目录，不连接日常浏览器。
 
 每组先预热 10 次，再跑 7 轮，每轮连续派发 50 条变化的消息，每条之后读取布局，输出各指标的中位数。`ms` 包含模拟桥的数据复制、同步脚本和强制布局，`mutations` 和 `childLists` 是 DOM 变更记录数与其中的子节点变更数，`layouts` 和 `styles` 来自 Chrome 的布局和样式重算计数。对照时使用同一台机器、浏览器版本和脚本，避免与编译等负载并行。该测量不包含原生窗口、桌面合成、屏幕刷新和网络耗时。
+
+要单独测宿主，在仓库根目录运行以下命令。
+
+```powershell
+cargo test --locked --no-default-features --manifest-path app/src-tauri/Cargo.toml --release --bin Atoll render_hot_paths -- --ignored --nocapture --test-threads=1
+```
+
+这项测试在内存里构造 32 个会话和 32 个小工具，分别测量指针读取心情、会话快照与小工具快照。每项预热 20 次，取 7 轮每次耗时的中位数。结果只用于同机、同配置对照，CI 的回归断言检查输出、节点复用与更新次数，不设机器相关的耗时门槛。
+
+## 共用场景
 
 用**真实的页面代码**（`app/src/pet` 的 index.html、desk.html、bar.html 和它们的脚本、样式）在浏览器里跑她的界面，Tauri 换成一个替身（`fake-tauri.js`）。不改产品代码。三样东西共用一份**场景**（`scenes.js`）：
 
