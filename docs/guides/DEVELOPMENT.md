@@ -257,7 +257,8 @@ hook 事件在 `events.rs`（Codex 的在 `events_codex.rs`，omp 的在 `events
 | `POST /hook` | Claude Code 的 hook 事件；一般立刻回 `{}`，`PermissionRequest` 等面板上的回答。正文上限 16 MB（Edit 的 PostToolUse 带着改之前的整个文件）。带 `?agent=codex` 的是 Codex 的事件（由 `--wakuwaku-codex-hook` 转来），`?agent=opencode` 的是 OpenCode 里她的插件发来的（见 OpenCode 一节），`?agent=omp` 的是 omp 里她的扩展发来的 |
 | `POST /state` | 一条消息 |
 | `POST /v1/approval-claims` | 已鉴权的本机程序按会话登记、续期或释放工具审批 |
-| `POST /ask` | 已鉴权的本机程序请求一次决定或撤回尚未回答的请求 |
+| `POST /ask` | 已鉴权的本机程序发起或撤回审批，默认只允许本次或拒绝 |
+| `POST /v1/interactions` | 持有会话租约的本机程序发起结构化问答，或撤回待答卡片 |
 | `POST /widget` | 岛上的一个插件（见"岛上的插件"）；回 `{ ok: true }`，或者 400 和 `{ error }` |
 | `POST /come-home` | 再次启动时用：她重新出现 |
 | `POST /after-update` | `{ pid, version }`：更新或重启时她启动的新版说自己起来了；她收到后再看 3 秒才退出（见"软件更新"） |
@@ -284,7 +285,7 @@ hook 事件在 `events.rs`（Codex 的在 `events_codex.rs`，omp 的在 `events
 ### Prismux 接管会话的工具审批
 
 1. 在「设置 → Agent」同时启用「其他程序的审批」和「允许本机程序接入审批」。后者默认关闭，也可通过进程环境变量 `ATOLL_ASK=1` 开启。需要从设置完全关闭时，请同时移除该环境变量并重启，或关闭「其他程序的审批」。
-2. 在 Prismux 安装并启用 Atoll 桥接插件。默认端口为 `127.0.0.1:47213`。先用随机 `nonce` 请求 `GET /v1/info?nonce=…`，按 Agent API 的 `HMAC-SHA256(token, nonce)` 校验身份，并检查能力列表包含 `approval-claims-v1`。仅向通过验证的本机服务发送 Bearer。两条 POST 路由都校验 Host、Origin 和令牌，正文上限为 64 KiB。
+2. 在 Prismux 安装并启用 Atoll 桥接插件。默认端口为 `127.0.0.1:47213`。先用随机 `nonce` 请求 `GET /v1/info?nonce=…`，按 Agent API 的 `HMAC-SHA256(token, nonce)` 校验身份，并检查能力列表包含 `approval-claims-v1`。仅向通过验证的本机服务发送 Bearer。登记、审批和问答这三条 POST 路由均校验 Host、Origin 和令牌，请求体上限为 64 KiB。
 3. 按托管方发送全量快照，每 10 秒续期。每次更新都递增 `revision`，空列表立即释放，断开后 30 秒失效。一个托管方最多登记 128 个会话，最多同时允许 8 个托管方。会话重复占用、旧修订和失效登记返回 409。仅精确匹配的工具审批交回宿主，保留其他会话、提问、计划和统计。
 
 ```json
@@ -299,7 +300,48 @@ hook 事件在 `events.rs`（Codex 的在 `events_codex.rs`，omp 的在 `events
 
 `sessionKey` 是原生会话 ID 的 UTF-8 字节经 SHA-256 后的小写十六进制值，示例原文为 `abc`。Pi 使用原生会话文件路径，先将反斜杠统一为正斜杠。托管请求必须携带匹配的 `claim`，包含 `owner`、`revision`、`agent` 和 `sessionKey`。续期期间已打开的请求继续有效，释放或失效后立即作废。
 
-发送 `POST /ask` 时给出唯一 `id`、来源 `caller`、完整目的 `purpose` 和等待时长 `wait_ms`。面板最多同时等待 5 项。只有同一请求的 HTTP 200 与 `decision: "allow"` 表示允许本次操作，403 与 `decision: "deny"` 表示拒绝。超时、交回、服务不可用或其他异常均保留宿主的原有处理流程。其他位置先回答时，向同一路由发送 `{"id":"原请求标识","cancel":true}`。不要将某次结果扩展为会话授权。
+审批和问答共用 5 个等待位置。`id` 取 1 至 64 个可见 ASCII 字符，每次操作使用新值。`caller` 最多 200 字。`wait_ms` 默认 30000，限制在 1000 至 600000 毫秒。其他位置先回答时，向原路由发送 `{"id":"原请求标识","cancel":true}`，响应中的 `ok` 表示是否撤回了待答卡片。请求格式错误返回 400，登记失效或标识冲突返回 409，队列已满返回 429。超时、交回、服务不可用或其他异常均交回调用方处理。
+
+#### 长命令和审批范围
+
+旧版 `POST /ask` 继续接受 `purpose`。当 `GET /v1/info` 返回 `interactions-v1` 时，可将上限从 500 字提高到 2000 字，或改传单行 `title`（最多 120 字）和 `text`（最多 2000 字）。不要同时传 `text` 和 `purpose`。调用方裁减过正文时传 `truncated: true`，可用 `riskLabel` 标明自身的风险判断。正文可含换行和制表符。请勿发送凭据。
+
+默认仅 HTTP 200 且同一 `id` 的 `decision: "allow"` 表示允许本次。HTTP 403 的 `deny` 表示用户拒绝，`timeout` 表示未作决定。若要提供扩展范围，须携带有效 `claim`，并在 `actions` 中保留 `allow`、`deny`，可另加 `allow_session` 或 `allow_prefix`。后者必须同时提供明确的 `prefixLabel`。两个标签各限单行 120 字。用户点击扩展按钮后，HTTP 200 的 `decision` 原样返回所选标识。调用方应核对请求、会话和所选范围，自行执行相应策略。Atoll 不保存授权规则，快捷键只允许本次或拒绝。
+
+#### 结构化问答
+
+发现 `interactions-v1` 后，向 `POST /v1/interactions` 发送以下格式的请求。示例沿用上方的登记，实际使用时替换为当前租约。
+
+```json
+{
+  "id": "f918d979-7428-4395-8f47-cd221e979be4",
+  "kind": "question",
+  "caller": "Prismux · Codex",
+  "wait_ms": 120000,
+  "claim": {
+    "owner": "01234567-89ab-4def-8123-456789abcdef",
+    "revision": 1,
+    "agent": "codex",
+    "sessionKey": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  },
+  "questions": [
+    {
+      "id": "channel",
+      "header": "发布通道",
+      "question": "本次构建发往哪个通道？",
+      "multiSelect": false,
+      "allowCustom": false,
+      "options": [{"label": "先行版"}, {"label": "正式版"}]
+    }
+  ]
+}
+```
+
+每次 1 至 8 题，题目 `id` 必须唯一且不超过 128 字，`header` 最多 160 字，`question` 最多 1000 字。每题最多 12 个选项，`label` 不得重复且最多 200 字，`description` 最多 500 字。默认单选，`multiSelect: true` 启用多选。默认允许自填，禁用时必须给出选项。省略选项或传空数组可收集纯文本。
+
+- 提交成功返回 HTTP 200 和 `{"id":"…","action":"answer","answers":[{"id":"channel","selected":["正式版"],"custom":""}]}`。选项按原标签回传，自填内容单独放在 `custom`，每题最多 2000 字。调用方负责将标签映射回自己的选项值。Prismux 桥接客户端目前限制整份响应为 16 KiB，多题长文本超出时会转回本地处理。
+- 主动拒绝返回 HTTP 403 和 `{"id":"…","action":"deny"}`。交回、过期、不可见、撤回、重试替换或关闭接入时返回 HTTP 200 和 `{"id":"…","action":"dismissed","reason":"…"}`，对应 `dismissed`、`expired`、`away`、`cancelled`、`replaced`、`off`。
+- 只有原始内容、调用方、租约和授权选项都相同的待答请求可替换旧连接。已答问卷不会重放答案，重复使用仍在去重记录中的标识返回 409。原生 Hook 的问答和计划审批仍沿用原有处理方式。
 
 ## 在宠物上确认
 

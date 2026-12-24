@@ -167,9 +167,41 @@ body {
   font-family: inherit;
 }
 
-#panel .code.app-ask {
-  max-height: 140px;
-  font-family: inherit;
+#panel:has(.app-source) {
+  max-height: calc(var(--screen-h, 900px) - 84px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+#panel .app-source .chip,
+#panel .app-source ~ .foot .more,
+#panel .app-source ~ .foot .danger {
+  flex: none;
+}
+
+#panel .app-source ~ .foot {
+  gap: 6px;
+}
+
+#panel .app-source ~ .foot .ghost {
+  flex-shrink: 1;
+}
+
+#panel .app-question {
+  max-height: min(calc(var(--screen-h, 900px) * 0.42), 320px);
+  overflow-y: auto;
+}
+
+#panel .app-question .text,
+#panel .app-question .option,
+#panel .app-scopes .btn {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#panel .app-scopes {
+  margin-top: 6px;
+  flex-direction: column;
 }
 
 #panel .code.mail-code {
@@ -194,7 +226,7 @@ body {
   margin-bottom: 8px;
 }
 
-#panel .row {
+#panel .row:not([hidden]) {
   display: flex;
   gap: 6px;
 }

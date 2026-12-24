@@ -1085,10 +1085,9 @@ async fn pet_panel(app: AppHandle, window: WebviewWindow, measured: Value) {
 #[tauri::command]
 async fn pet_answer(app: AppHandle, id: u64, choice: Value) -> bool {
     let sh = shared(&app);
-    if app_asks::holds(id) {
-        let action = choice["action"].as_str().unwrap_or("?");
-        let ok = app_asks::answer(id, action);
-        sh.log(&format!("app ask {id}: {action} -> {ok}"));
+    if app_asks::is_external_id(id) {
+        let ok = app_asks::answer(id, &choice);
+        sh.log(&format!("app ask {id} -> {ok}"));
         sh.push_asks();
         return ok;
     }
@@ -1118,7 +1117,7 @@ async fn pet_answer(app: AppHandle, id: u64, choice: Value) -> bool {
     let agent = ask_view.as_ref().and_then(|v| v["agent"].as_str()).unwrap_or("").to_string();
     let from = ask_view.as_ref().and_then(|v| v["from"].as_str()).unwrap_or("").to_string();
     let ok = sh.asks.lock().unwrap().answer(id, &choice, lang);
-    sh.log(&format!("answer {id}: {choice} -> {ok}"));
+    sh.log(&format!("answer {id} -> {ok}"));
     if ok {
         sh.push_asks();
         if from == "agy" {

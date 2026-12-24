@@ -550,7 +550,7 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
         // DEC-7：外部程序经本机 loopback 请求一次人工审批（上游 v0.4.3 #149 的等价实现）。
         // 默认关闭（ATOLL_ASK=1 或设置 askApi=true 才开）；复用 /v1 的 Host/Origin/
         // Bearer 校验；每请求弹一次原生确认，超时按拒绝；拒绝与超时可区分；记审计日志。
-        ("POST", "/ask" | "/v1/approval-claims") => {
+        ("POST", "/ask" | "/v1/approval-claims" | "/v1/interactions") => {
             if !crate::app_asks::api_enabled(sh) {
                 return reply(req, 404, json!({ "error": "ask api not enabled" }));
             }
@@ -567,25 +567,42 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool) {
                     Err((code, reason)) => reply(req, code, json!({ "error": reason })),
                 };
             }
+            let question = path == "/v1/interactions";
             if body.get("cancel") == Some(&Value::Bool(true)) {
-                if !body["id"].as_str().is_some_and(crate::askapi::valid_request_id) {
+                let Some(id) = body["id"].as_str().filter(|id| crate::askapi::valid_request_id(id)) else {
                     return reply(req, 400, json!({ "error": "bad id" }));
-                }
-                return crate::app_asks::take(sh, crate::app_asks::asked_of(&body), Box::new(move |code, result| reply(req, code, result)));
+                };
+                let taken = crate::app_asks::take_back(sh, id, question);
+                return reply(req, 200, json!({ "ok": taken }));
+            }
+            let data_dir = sh.dir.clone();
+            if question {
+                let request = crate::app_asks::question_for(&body);
+                return crate::app_asks::take(sh, request, Box::new(move |code, result| {
+                    if code != 200 {
+                        return reply(req, code, result);
+                    }
+                    let action = result["action"].as_str().unwrap_or("dismissed");
+                    // 题目和回答仅交还发起连接，不进审计日志。
+                    crate::crash::guard_said(&data_dir, &format!("question {}: {action}", result["id"]));
+                    reply(req, if action == "deny" { 403 } else { 200 }, result);
+                }));
             }
             let ask = match crate::askapi::parse(&body) {
                 Ok(a) => a,
                 Err(why) => return reply(req, 400, json!({ "error": why })),
             };
             let request = crate::app_asks::asked_for(&ask, body.get("claim"));
-            let data_dir = sh.dir.clone();
             crate::app_asks::take(sh, request, Box::new(move |code, result| {
                 if code != 200 {
                     return reply(req, code, result);
                 }
                 let decision = crate::askapi::classify(Some(&result));
                 crate::crash::guard_said(&data_dir, &crate::askapi::audit_line(&ask, decision));
-                let status = if decision == crate::askapi::Decision::Allow { 200 } else { 403 };
+                let status = match decision {
+                    crate::askapi::Decision::Deny | crate::askapi::Decision::Timeout => 403,
+                    _ => 200,
+                };
                 reply(req, status, json!({ "id": ask.request_id, "decision": decision.as_str() }));
             }));
         }

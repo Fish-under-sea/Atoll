@@ -912,7 +912,7 @@ fn info(api: &Arc<AgentApi>, req: Request, query: &str) {
         "epoch": epoch,
         "seq": seq,
         "details": details,
-        "capabilities": ["sessions", "events", "proof", "approval-claims-v1"],
+        "capabilities": ["sessions", "events", "proof", "approval-claims-v1", "interactions-v1"],
     });
     if let Some(nonce) = param(query, "nonce") {
         if nonce.is_empty() || nonce.len() > NONCE_MAX || !nonce.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') {
@@ -1462,6 +1462,7 @@ mod tests {
         let (code, body) = get(port, "/v1/info", "");
         assert_eq!(code, 200);
         assert!(body.contains("\"app\":\"atoll\"") && body.contains("\"epoch\"") && body.contains("\"seq\"") && body.contains("\"details\""));
+        assert!(body.contains("\"approval-claims-v1\"") && body.contains("\"interactions-v1\""));
         assert!(!body.contains(&token) && !body.contains("agent-api"));
         // Host：缺失/重复/伪 localhost 都拒绝。
         assert_eq!(ask(port, "GET /v1/info HTTP/1.1\r\nConnection: close\r\n\r\n").0, 400, "missing host");

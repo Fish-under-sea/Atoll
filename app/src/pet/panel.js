@@ -81,7 +81,7 @@
       refreshConfirm()
     })
     box.addEventListener('keydown', e => {
-      if (e.key === 'Enter') onEnter()
+      if (e.key === 'Enter' && !e.isComposing && panel.querySelector('button[data-action="confirm"]')?.disabled === false) onEnter()
     })
     return box
   }
@@ -156,16 +156,37 @@
     return el('div', { class: 'note' }, T('panel.alwaysNote', { rules, where }))
   }
 
+  function appHeader(ask, key) {
+    return el(
+      'div',
+      { class: 'head app-source' },
+      el('span', { class: 'title' }, T(key, { app: ask.fullCaller || ask.app || '?' })),
+      el('span', { class: 'chip' }, T('panel.appChip')),
+    )
+  }
+
   function appBody(ask) {
+    const session = ask.actions?.includes('allow_session')
+    const prefix = ask.actions?.includes('allow_prefix') && ask.prefixLabel
     return [
-      el('div', { class: 'head' }, el('span', { class: 'title' }, T('panel.appAsk', { app: ask.app || '?' })), el('span', { class: 'chip' }, T('panel.appChip'))),
+      appHeader(ask, 'panel.appAsk'),
+      ask.riskLabel ? el('div', { class: 'text app-risk' }, T('panel.appRisk', { risk: ask.riskLabel })) : null,
+      ask.truncated ? el('div', { class: 'text' }, T('panel.appTruncated')) : null,
       el('pre', { class: 'code app-ask' }, [ask.title, ask.text].filter(Boolean).join('\n\n')),
       el(
         'div',
         { class: 'row' },
-        button(T('panel.allow'), 'allow', () => answer({ action: 'allow' }), 'primary', keyHintOf('shortcutApprove', ask)),
+        button(T(session || prefix ? 'panel.allowOnce' : 'panel.allow'), 'allow', () => answer({ action: 'allow' }), 'primary', keyHintOf('shortcutApprove', ask)),
         button(T('panel.deny'), 'deny', () => answer({ action: 'deny' }), 'danger', keyHintOf('shortcutDeny', ask)),
       ),
+      session || prefix
+        ? el(
+            'div',
+            { class: 'row app-scopes' },
+            session ? button(T('panel.allowSession'), 'allow_session', () => answer({ action: 'allow_session' })) : null,
+            prefix ? button(T('panel.allowPrefix', { prefix }), 'allow_prefix', () => answer({ action: 'allow_prefix' })) : null,
+          )
+        : null,
     ]
   }
 
@@ -242,7 +263,10 @@
       return typed !== '' && Number.isFinite(n) && n >= q.min && n <= q.max ? { number: n } : null
     }
     const labels = Array.isArray(picks[step]) ? picks[step] : []
-    if (text) return { text: [...labels, text].join(', ') }
+    if (text && q.allowCustom !== false) {
+      if (asks[0]?.app && labels.length) return { selected: labels, text }
+      return { text: [...labels, text].join(', ') }
+    }
     return labels.length ? labels : null
   }
 
@@ -271,21 +295,23 @@
   }
 
   function questionBody(ask) {
-    // Another app's question is named as its (Claude Code's: as Claude's).
-    const title = ask.title || (FROM[ask.from] ? T('panel.questionFrom', { app: FROM[ask.from] }) : T('panel.questionTitle'))
+    const title = ask.app ? '' : ask.title || (FROM[ask.from] ? T('panel.questionFrom', { app: FROM[ask.from] }) : T('panel.questionTitle'))
     if (!ask.canAnswer) {
-      return [header(title, ask), el('div', { class: 'text' }, T('panel.cannotAnswer'))]
+      return [ask.app ? appHeader(ask, 'panel.questionFrom') : header(title, ask), el('div', { class: 'text' }, T('panel.cannotAnswer'))]
     }
 
     const q = ask.questions[step]
     const isLast = step === ask.questions.length - 1
     const count = ask.questions.length > 1 ? ` (${step + 1}/${ask.questions.length})` : ''
     const confirm = () => button(isLast ? T('panel.confirm') : T('panel.next'), 'confirm', next, 'primary')
-    const parts = [
-      header(`${q.header || title}${count}`, ask),
+    const content = [
+      q.header || title || count ? header(`${q.header || title}${count}`, ask) : null,
       el('div', { class: 'text' }, q.question),
       q.description ? el('div', { class: 'qdesc' }, q.description) : null,
     ]
+    // 长题目和选项共用滚动区，来源与提交按钮始终留在外面。
+    const details = ask.app ? el('div', { class: 'app-question' }, ...content) : null
+    const parts = details ? [appHeader(ask, 'panel.questionFrom'), details] : content
 
     if (q.kind === 'text') {
       parts.push(el('div', { class: 'field' }, input({ type: 'text', placeholder: q.placeholder || T('panel.typeAnswer'), maxLength: 2000 }, next)))
@@ -318,10 +344,14 @@
           'data-option': o.label,
           disabled: true,
           title: o.description,
-          onclick: () => {
+          onclick: event => {
             if (q.multiSelect) {
-              picks[step] = picked.includes(o.label) ? picked.filter(l => l !== o.label) : [...picked, o.label]
-              render(0)
+              // 只更新当前选项，避免长列表回到顶部或丢失自填框焦点。
+              const labels = Array.isArray(picks[step]) ? picks[step] : []
+              const selected = !labels.includes(o.label)
+              picks[step] = selected ? [...labels, o.label] : labels.filter(l => l !== o.label)
+              event.currentTarget.classList.toggle('picked', selected)
+              refreshConfirm()
             } else {
               picks[step] = [o.label]
               typed = ''
@@ -333,9 +363,12 @@
         o.description ? el('span', { class: 'desc' }, o.description) : null,
       ),
     )
-    parts.push(el('div', { class: 'options' }, ...options))
+    const choices = el('div', { class: 'options' }, ...options)
+    if (details) details.append(choices)
+    else parts.push(choices)
     // "Other": type an answer of your own instead (or, multi-select, as well).
-    parts.push(el('div', { class: 'field' }, input({ type: 'text', placeholder: T('panel.other'), maxLength: 2000 }, next)))
+    if (q.allowCustom !== false) parts.push(el('div', { class: 'field' }, input({ type: 'text', placeholder: T('panel.other'), maxLength: 2000 }, next)))
+    else if (!q.multiSelect) return parts
     if (q.multiSelect || typed) parts.push(el('div', { class: 'row' }, confirm()))
     else parts.push(el('div', { class: 'row', hidden: true }, confirm()))
     return parts
@@ -379,6 +412,7 @@
     if (!ask) {
       panel.hidden = true
       shownId = null
+      picks = []
       typed = ''
       letGoOfKeyboard()
       // The island is still under the pointer when its prompt goes.
@@ -388,6 +422,7 @@
 
     if (ask.id !== shownId) {
       shownId = ask.id
+      panel.scrollTop = 0
       step = 0
       picks = []
       typed = ''
@@ -409,7 +444,7 @@
               { class: 'foot' },
               // An app's prompt (ZCode's, DSH's dialog stays open meanwhile) is handled there.
               button(
-                ask.kind === 'app'
+                ask.kind === 'app' || (ask.kind === 'question' && ask.app)
                   ? T('panel.backTo', { app: ask.app || '?' })
                   : ask.kind === 'question' && !ask.canAnswer
                     ? T('panel.gotIt')
@@ -420,6 +455,7 @@
                 dismiss,
                 'ghost',
               ),
+              ask.kind === 'question' && ask.app ? button(T('panel.deny'), 'deny', () => answer({ action: 'deny' }), 'danger') : null,
               ask.from === 'agy' && ask.kind === 'permission'
                 ? button(T('panel.agyTurbo'), 'turbo_session', () => answer({ action: 'turbo_session' }), 'ghost')
                 : null,

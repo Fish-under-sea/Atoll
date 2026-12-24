@@ -5,6 +5,110 @@ import { browserAvailable, eventually, withPreview } from '../../tools/preview/c
 const skip = await browserAvailable() ? false : '设置 ATOLL_TEST_BROWSER 指向已安装的 Chromium'
 const options = { timeout: 60000, skip }
 
+test('#110 外部问答区分选择、自填、拒绝和交回，超长题目仍可滚动', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      const ask = {
+        id: 41, kind: 'question', app: 'Prismux · Codex', canAnswer: true, session: '',
+        questions: [
+          { kind: 'choice', id: 'a', header: '发布通道', question: '发到哪里？', multiSelect: false, allowCustom: false, options: [{ label: '正式版' }, { label: '测试版' }] },
+          { kind: 'choice', id: 'b', header: '组件', question: '选择组件', multiSelect: true, allowCustom: true,
+            options: Array.from({ length: 12 }, (_, i) => ({ label: '组件' + i, description: 'D'.repeat(500) })) },
+          { kind: 'text', id: 'c', header: '备注', question: '需要补充什么？', allowCustom: true },
+        ],
+      }
+      window.showQuestion = id => { Fake.set({ home: 'island', lang: 'zh', reducedMotion: true, asks: [{ ...ask, id }] }); Fake.push() }
+      window.action = key => document.querySelector('#panel [data-action="' + key + '"]')
+      window.typeAnswer = value => {
+        const input = document.querySelector('#panel input')
+        input.value = value
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      showQuestion(41)
+    })()`)
+    const armed = () => eventually(() => evaluate("action('dismiss')?.disabled === false"))
+    await armed()
+    assert.equal(await evaluate("document.querySelector('#panel .chip')?.textContent"), '外部程序')
+    assert.equal(await evaluate("action('dismiss').textContent"), '交回 Prismux · Codex')
+    assert.equal(await evaluate("!!document.querySelector('#panel input')"), false)
+    await evaluate("Fake.emit('island:hotkey', { which: 'allow' }); action('option').click()")
+    await armed()
+    assert.equal(await evaluate("Fake.called('pet_answer').length"), 0)
+    assert.equal(await evaluate(`(() => {
+      const panel = document.querySelector('#panel')
+      return panel.scrollWidth === panel.clientWidth && panel.offsetHeight < innerHeight &&
+        [...panel.querySelectorAll('*')].some(el => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto')
+    })()`), true)
+    await evaluate(`(() => {
+      const options = document.querySelectorAll('#panel [data-action=option]')
+      options[0].click()
+      options[1].click()
+      options[0].click()
+      options[2].click()
+    })()`)
+    await evaluate("typeAnswer('额外组件'); action('confirm').click()")
+    await armed()
+    await evaluate(`typeAnswer('今天发布')
+      document.querySelector('#panel input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }))`)
+    assert.equal(await evaluate("Fake.called('pet_answer').length"), 0, '输入法确认候选词不能直接提交')
+    await evaluate("action('confirm').click()")
+    assert.deepEqual(await evaluate("Fake.called('pet_answer').at(-1).args"), {
+      id: 41, choice: { action: 'answer', answers: [['正式版'], { selected: ['组件1', '组件2'], text: '额外组件' }, { text: '今天发布' }] },
+    })
+    await evaluate('showQuestion(42)')
+    await armed()
+    await evaluate("action('deny').click()")
+    assert.deepEqual(await evaluate("Fake.called('pet_answer').at(-1).args"), { id: 42, choice: { action: 'deny' } })
+    await evaluate('showQuestion(43)')
+    await armed()
+    await evaluate("action('dismiss').click()")
+    assert.deepEqual(await evaluate("Fake.called('pet_dismiss').at(-1).args"), { id: 43 })
+    assert.equal(await evaluate("Fake.called('pet_answer').length"), 2)
+  })
+})
+
+test('#110 外部审批显示完整来源和长命令，仅按请求提供额外授权', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      window.showApproval = (id, extra) => {
+        Fake.set({ home: 'island', lang: 'zh', reducedMotion: true, asks: [{
+          id, kind: 'app', app: 'Prismux', fullCaller: 'Prismux-' + 'x'.repeat(190), title: '运行脚本',
+          text: 'x'.repeat(2000), ...extra,
+        }] })
+        Fake.push()
+      }
+      window.action = key => document.querySelector('#panel [data-action="' + key + '"]')
+      showApproval(51)
+    })()`)
+    const armed = () => eventually(() => evaluate("action('allow')?.disabled === false"))
+    await armed()
+    assert.equal(await evaluate("!!(action('allow_session') || action('allow_prefix'))"), false)
+    assert.equal(await evaluate(`(() => {
+      const panel = document.querySelector('#panel'), code = panel.querySelector('.app-ask')
+      return panel.textContent.includes('Prismux-' + 'x'.repeat(190)) && panel.scrollWidth === panel.clientWidth &&
+        code.textContent.endsWith('x'.repeat(2000)) && code.scrollHeight > code.clientHeight && getComputedStyle(code).overflowY === 'auto'
+    })()`), true)
+    const extra = { actions: ['allow', 'deny', 'allow_session', 'allow_prefix'], prefixLabel: 'cargo test', truncated: true, riskLabel: '需联网' }
+    await evaluate(`showApproval(52, ${JSON.stringify(extra)})`)
+    await armed()
+    assert.match(await evaluate("document.querySelector('#panel').textContent"), /截断/)
+    assert.match(await evaluate("document.querySelector('#panel .app-risk').textContent"), /外部程序.*需联网/)
+    assert.match(await evaluate("action('allow_prefix').textContent"), /cargo test/)
+    assert.match(await evaluate("action('allow_session').textContent"), /本次会话/)
+    await evaluate("action('allow_prefix').click()")
+    assert.deepEqual(await evaluate("Fake.called('pet_answer').at(-1).args"), { id: 52, choice: { action: 'allow_prefix' } })
+    await evaluate(`showApproval(53, ${JSON.stringify(extra)})`)
+    await armed()
+    await evaluate("Fake.emit('island:hotkey', { which: 'allow' })")
+    assert.deepEqual(await evaluate("Fake.called('pet_answer').at(-1).args"), { id: 53, choice: { action: 'allow' } })
+    await evaluate("showApproval(54, { actions: ['allow', 'deny', 'allow_session'] })")
+    await armed()
+    assert.equal(await evaluate("!!action('allow_prefix')"), false)
+    await evaluate("action('allow_session').click()")
+    assert.deepEqual(await evaluate("Fake.called('pet_answer').at(-1).args"), { id: 54, choice: { action: 'allow_session' } })
+  })
+})
+
 test('#103 胶囊上报与实际 OLED 位移同步，定时换步、换屏和关闭都不残留', options, async () => {
   await withPreview(async ({ evaluate, resize }) => {
     await evaluate(`(() => {

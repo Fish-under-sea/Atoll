@@ -14,7 +14,49 @@
 // 本模块只放**纯逻辑**（便于单测）：开启判定、参数校验、审计行、结论归类。真正的
 // 原生确认走宿主既有的 asks 队列（server.rs 里用 Responder 回写，与 hook 审批同一条路）。
 
+use crate::app_asks::{MOST_APP, MOST_TEXT, MOST_TITLE};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+
+/// 仅展示和回传调用方明确请求的范围，宿主自身不存储授权规则。
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ApprovalOptions {
+    pub actions: Vec<String>,
+    pub prefix_label: Option<String>,
+    pub risk_label: Option<String>,
+    pub truncated: bool,
+}
+
+impl ApprovalOptions {
+    pub fn offers(&self, action: &str) -> bool {
+        self.actions.iter().any(|a| a == action)
+    }
+
+    fn parse(body: &Value) -> Result<Self, String> {
+        let options: Self = serde_json::from_value(body.clone()).map_err(|_| "bad approval options")?;
+        if body.get("actions").is_some() && (!options.offers("allow") || !options.offers("deny")
+            || options.actions.iter().enumerate().any(|(i, name)| {
+                !matches!(name.as_str(), "allow" | "deny" | "allow_prefix" | "allow_session")
+                    || options.actions[..i].contains(name)
+            }))
+        {
+            return Err("bad actions".into());
+        }
+        if options.offers("allow_prefix") != options.prefix_label.is_some()
+            || options.prefix_label.as_deref().is_some_and(|s| !valid_line(s, MOST_TITLE))
+            || options.risk_label.as_deref().is_some_and(|s| !valid_line(s, MOST_TITLE))
+        {
+            return Err("bad approval label".into());
+        }
+        Ok(options)
+    }
+}
+
+fn valid_line(text: &str, limit: usize) -> bool {
+    !text.trim().is_empty() && text.chars().count() <= limit && crate::asks::valid_external_text(text)
+        && !text.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+}
 
 /// 一次 /ask 请求解析出的、要交给宿主确认的东西。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,8 +65,10 @@ pub struct AskRequest {
     pub request_id: String,
     /// 谁在问（可执行文件路径或名字），给确认面板显示。
     pub caller: String,
-    /// 用途（一句话，给面板显示）。
+    /// 原始正文保留到计算重试摘要，避免显示时整理空白引起歧义。
     pub purpose: String,
+    pub title: Option<String>,
+    pub options: ApprovalOptions,
     /// 等多久（毫秒），已按上限裁剪。
     pub wait_ms: u64,
 }
@@ -33,6 +77,8 @@ pub struct AskRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decision {
     Allow,
+    AllowPrefix,
+    AllowSession,
     Deny,
     Timeout,
 }
@@ -41,6 +87,8 @@ impl Decision {
     pub fn as_str(self) -> &'static str {
         match self {
             Decision::Allow => "allow",
+            Decision::AllowPrefix => "allow_prefix",
+            Decision::AllowSession => "allow_session",
             Decision::Deny => "deny",
             Decision::Timeout => "timeout",
         }
@@ -56,6 +104,8 @@ pub fn classify(outcome: Option<&Value>) -> Decision {
             if let Some(decision) = v.get("decision") {
                 return match decision.as_str() {
                     Some("allow") => Decision::Allow,
+                    Some("allow_prefix") => Decision::AllowPrefix,
+                    Some("allow_session") => Decision::AllowSession,
                     None if decision.is_null() => Decision::Timeout,
                     _ => Decision::Deny,
                 };
@@ -88,43 +138,58 @@ pub fn valid_request_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_graphic())
 }
 
-/// 把请求体解析成 AskRequest。缺字段、id 非法、wait 非法都返回给调用方的错误文案。
-/// 字段：{ "id": "...", "caller": "...", "purpose": "...", "wait_ms": 30000 }。
-pub fn parse(body: &Value) -> Result<AskRequest, String> {
-    let id = body.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    if !valid_request_id(&id) {
+/// 审批和问答共用请求标识、调用方与等待时限。
+pub fn identity(body: &Value) -> Result<(&str, &str, u64), String> {
+    let id = body["id"].as_str().unwrap_or("");
+    if !valid_request_id(id) {
         return Err("bad id".into());
     }
-    let caller = body.get("caller").and_then(|v| v.as_str()).unwrap_or("an external program");
-    let purpose = body.get("purpose").and_then(|v| v.as_str()).unwrap_or("");
-    if caller.trim().is_empty() || caller.chars().count() > 200 || caller.chars().any(char::is_control)
-        || purpose.chars().count() > 500 {
-        return Err("bad caller or purpose".into());
-    }
-    if purpose.trim().is_empty() {
-        return Err("purpose is required".into());
+    let caller = body.get("caller").map_or(Some("an external program"), Value::as_str).ok_or("bad caller")?;
+    if !valid_line(caller, 200) {
+        return Err("bad caller".into());
     }
     // 等多久：默认 30 秒，夹在 1 秒到 10 分钟之间。
     let wait_ms = body.get("wait_ms").and_then(|v| v.as_u64()).unwrap_or(30_000).clamp(1_000, 600_000);
-    Ok(AskRequest { request_id: id, caller: caller.to_owned(), purpose: purpose.to_owned(), wait_ms })
+    Ok((id, caller, wait_ms))
+}
+
+pub fn parse(body: &Value) -> Result<AskRequest, String> {
+    let (id, caller, wait_ms) = identity(body)?;
+    if body.get("kind").is_some_and(|kind| kind != "approval") || body.get("questions").is_some() {
+        return Err("expected approval".into());
+    }
+    let title = body.get("title").map(|v| v.as_str().filter(|s| valid_line(s, MOST_TITLE)).ok_or("bad title")).transpose()?;
+    let purpose = match (body.get("purpose"), body.get("text")) {
+        (Some(Value::String(text)), None) | (None, Some(Value::String(text))) => text.as_str(),
+        (None, None) if title.is_some() => "",
+        _ => return Err("expected purpose or text".into()),
+    };
+    if (title.is_none() && purpose.trim().is_empty()) || purpose.chars().count() > MOST_TEXT || !crate::asks::valid_external_text(purpose) {
+        return Err("bad approval body".into());
+    }
+    Ok(AskRequest {
+        request_id: id.to_owned(), caller: caller.to_owned(), purpose: purpose.to_owned(),
+        title: title.map(str::to_owned), options: ApprovalOptions::parse(body)?, wait_ms,
+    })
 }
 
 /// 只投影到外部程序面板，避免与 Agent 原生审批混用会话标识或长期授权选项。
 pub fn event_for(req: &AskRequest) -> Value {
-    let app = req.caller.chars().take(40).collect::<String>();
+    let app = req.caller.trim().chars().take(MOST_APP).collect::<String>();
     let purpose = req.purpose.as_str();
     let (first, rest) = purpose.split_once('\n').unwrap_or((purpose, ""));
     // 面板会同时展示标题和正文。只在换行处分段，不能把命令截成两段或重复展示。
-    let (title, text) = if app != req.caller {
-        (app.as_str(), format!("{}\n{}", req.caller, purpose))
-    } else if first.trim().is_empty() || first.chars().count() > 120 || first.trim() == app.trim() || rest.trim() != rest {
-        (app.as_str(), purpose.to_owned())
+    let (title, text) = if let Some(title) = &req.title {
+        (title.as_str(), purpose)
+    } else if first.trim().is_empty() || first.chars().count() > MOST_TITLE || first.trim() == app.trim() || rest.trim() != rest {
+        (app.as_str(), purpose)
     } else {
-        (first, rest.to_owned())
+        (first, rest)
     };
     json!({
         "id": req.request_id,
         "app": app,
+        "fullCaller": (app != req.caller).then_some(&req.caller),
         "title": title,
         "text": text,
         "wait_ms": req.wait_ms,
@@ -206,6 +271,36 @@ mod tests {
     }
 
     #[test]
+    fn long_and_structured_approvals_keep_their_entire_body() {
+        for caller in ["Prismux".to_string(), "猫".repeat(200)] {
+            let command = "🐈".repeat(2000);
+            for body in [
+                json!({"id":"long","caller":caller,"purpose":command}),
+                json!({"id":"long","caller":caller,"title":"运行","text":command,"truncated":true}),
+            ] {
+                let ask = parse(&body).unwrap();
+                let view = crate::app_asks::asked_for(&ask, None).unwrap();
+                assert_eq!(view.text, command);
+                if body.get("title").is_some() { assert_eq!(view.title, "运行"); }
+            }
+        }
+        for bad in [
+            json!({"purpose":"字".repeat(2001)}), json!({"text":"字".repeat(2001)}),
+            json!({"title":"字".repeat(121),"text":"ls"}), json!({"purpose":"ls","text":"pwd"}),
+            json!({"purpose":"ls","actions":["allow","deny","always"]}),
+            json!({"purpose":"ls","actions":["allow","deny","allow_prefix"]}),
+            json!({"purpose":"ls","actions":["allow","deny","allow_prefix"],"prefixLabel":"\u{200b}"}),
+            json!({"purpose":"cmd\u{202e}exe"}),
+            json!({"purpose":"ls","actions":["allow","allow","deny"]}),
+            json!({"purpose":"ls","prefixLabel":"ls"}), json!({"purpose":"ls","truncated":1}),
+        ] {
+            let mut body = bad;
+            body["id"] = json!("bad");
+            assert!(parse(&body).is_err());
+        }
+    }
+
+    #[test]
     fn long_single_line_keeps_the_entire_command_in_the_body() {
         let command = "命令".repeat(175);
         let req = parse(&json!({ "id": "r", "caller": "Prismux · Pi", "purpose": command })).unwrap();
@@ -215,7 +310,8 @@ mod tests {
         let caller = "程序".repeat(95);
         let req = parse(&json!({ "id": "r", "caller": caller, "purpose": command })).unwrap();
         let view = event_for(&req);
-        assert_eq!(view["text"], format!("{caller}\n{command}"));
+        assert_eq!(view["fullCaller"], caller);
+        assert_eq!(view["text"], command);
         assert!(crate::app_asks::asked_of(&view).is_ok());
     }
 

@@ -38,14 +38,15 @@ use tauri::Emitter;
 
 use crate::{now_ms, Shared};
 use crate::approval_claims::{Binding, Claims};
+use crate::askapi::{self, ApprovalOptions};
 
 // How the held request is answered: its status and body.
 pub type Reply = Box<dyn FnOnce(u16, Value) + Send>;
 
 const MOST_ID: usize = 128;
-const MOST_APP: usize = 40;
-const MOST_TITLE: usize = 120;
-const MOST_TEXT: usize = 2000;
+pub(crate) const MOST_APP: usize = 40;
+pub(crate) const MOST_TITLE: usize = 120;
+pub(crate) const MOST_TEXT: usize = 2000;
 const WAIT_S: u64 = 300;
 const MIN_WAIT_S: u64 = 10;
 const MAX_WAIT_S: u64 = 3600;
@@ -54,7 +55,12 @@ const MOST_WAITING: usize = 5;
 // A decision kept this long for the same id asked again.
 const KEPT_MS: u64 = 10 * 60 * 1000;
 
-// What a POST /ask says, read and checked (asked_of).
+#[derive(Debug, PartialEq)]
+enum Interaction {
+    Approval(ApprovalOptions),
+    Question(Vec<Value>),
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Asked {
     pub key: String,
@@ -62,7 +68,8 @@ pub struct Asked {
     pub title: String,
     pub text: String,
     pub wait_ms: u64,
-    pub cancel: bool,
+    full_caller: Option<String>,
+    interaction: Interaction,
     claim: Option<Binding>,
     source_digest: Option<[u8; 32]>,
 }
@@ -92,9 +99,6 @@ pub fn asked_of(v: &Value) -> Result<Asked, String> {
         return Err("not a JSON object".into());
     }
     let key = field(v, "id", MOST_ID, true, false)?;
-    if v.get("cancel").and_then(Value::as_bool) == Some(true) {
-        return Ok(Asked { key, app: String::new(), title: String::new(), text: String::new(), wait_ms: 0, cancel: true, claim: None, source_digest: None });
-    }
     let app = field(v, "app", MOST_APP, true, false)?;
     let title = field(v, "title", MOST_TITLE, true, false)?;
     let text = field(v, "text", MOST_TEXT, false, true)?;
@@ -104,7 +108,11 @@ pub fn asked_of(v: &Value) -> Result<Asked, String> {
     };
     let wait_ms = v.get("wait_ms").and_then(Value::as_u64).map(|n| n.clamp(1_000, 600_000)).unwrap_or(wait_s * 1000);
     let claim = v.get("claim").map(Binding::parse).transpose()?;
-    Ok(Asked { key, app, title, text, wait_ms, cancel: false, claim, source_digest: None })
+    Ok(Asked {
+        key, app, title, text, wait_ms, claim, source_digest: None,
+        full_caller: v["fullCaller"].as_str().map(str::to_owned),
+        interaction: Interaction::Approval(ApprovalOptions::default()),
+    })
 }
 
 pub fn asked_for(request: &crate::askapi::AskRequest, claim: Option<&Value>) -> Result<Asked, String> {
@@ -113,17 +121,61 @@ pub fn asked_for(request: &crate::askapi::AskRequest, claim: Option<&Value>) -> 
         event["claim"] = claim.clone();
     }
     let mut asked = asked_of(&event)?;
-    // 面板会整理空白和换行。重试应绑定原始来源与操作，不能仅凭显示结果复用决定。
-    let mut digest = Sha256::new();
-    for field in [&request.caller, &request.purpose] {
-        digest.update((field.len() as u64).to_be_bytes());
-        digest.update(field.as_bytes());
+    if (request.options.offers("allow_session") || request.options.offers("allow_prefix")) && asked.claim.is_none() {
+        return Err("extended actions require a claim".into());
     }
-    asked.source_digest = Some(digest.finalize().into());
+    asked.interaction = Interaction::Approval(request.options.clone());
+    // 面板会整理空白和换行。重试应绑定原始来源与操作，不能仅凭显示结果复用决定。
+    let source = json!(["approval", request.caller, request.title, request.purpose, request.options]);
+    asked.source_digest = Some(Sha256::digest(source.to_string()).into());
     Ok(asked)
 }
 
+pub fn question_for(body: &Value) -> Result<Asked, String> {
+    if body["kind"] != "question" || body.get("actions").is_some() || body.get("caller").is_none() {
+        return Err("expected question and caller".into());
+    }
+    let (id, caller, wait_ms) = askapi::identity(body)?;
+    let claim = Binding::parse(&body["claim"])?;
+    let questions = crate::asks::external_questions(&body["questions"])?;
+    let app: String = caller.trim().chars().take(MOST_APP).collect();
+    let source = json!(["question", caller, body["questions"]]);
+    Ok(Asked {
+        key: id.to_owned(), full_caller: (app != caller).then(|| caller.to_owned()), app,
+        title: String::new(), text: String::new(), wait_ms, claim: Some(claim),
+        interaction: Interaction::Question(questions),
+        source_digest: Some(Sha256::digest(source.to_string()).into()),
+    })
+}
+
 impl Asked {
+    fn is_question(&self) -> bool {
+        matches!(self.interaction, Interaction::Question(_))
+    }
+
+    fn undecided(&self, reason: &str) -> Value {
+        if self.is_question() {
+            json!({ "id": self.key, "action": "dismissed", "reason": reason })
+        } else {
+            json!({ "id": self.key, "decision": Value::Null, "reason": reason })
+        }
+    }
+
+    fn view(&self, id: u64, deadline: u64) -> Value {
+        let mut view = json!({ "id": id, "session": "", "app": self.app, "fullCaller": self.full_caller, "until": deadline });
+        let fields = match &self.interaction {
+            Interaction::Question(questions) => json!({ "kind": "question", "canAnswer": true, "questions": questions }),
+            Interaction::Approval(options) => json!({
+                "kind": "app", "title": self.title, "text": self.text, "actions": options.actions,
+                "prefixLabel": options.prefix_label, "riskLabel": options.risk_label, "truncated": options.truncated,
+            }),
+        };
+        if let (Value::Object(target), Value::Object(fields)) = (&mut view, fields) {
+            target.extend(fields);
+        }
+        view
+    }
+
     // 重试时同时比对面板内容。缓存只保留摘要，不保留可能含命令或路径的正文。
     fn fingerprint(&self) -> [u8; 32] {
         let mut hash = Sha256::new();
@@ -136,10 +188,6 @@ impl Asked {
         }
         hash.finalize().into()
     }
-}
-
-fn undecided(key: &str, reason: &str) -> Value {
-    json!({ "id": key, "decision": Value::Null, "reason": reason })
 }
 
 // --- The ones waiting ---------------------------------------------------------------------
@@ -155,7 +203,8 @@ struct Waiting<R> {
 // minutes by id. R: what answers a request (the held HTTP request: Reply).
 pub struct Store<R: FnOnce(u16, Value)> {
     list: Vec<Waiting<R>>,
-    decided: Vec<(String, [u8; 32], &'static str, u64)>,
+    // 问答只保留已使用的标识和摘要，绝不缓存或重放用户输入。
+    decided: Vec<(String, [u8; 32], Option<&'static str>, u64)>,
     claims: Claims,
 }
 
@@ -180,6 +229,10 @@ impl<R: FnOnce(u16, Value)> Store<R> {
         (w.reply)(200, body);
     }
 
+    fn release(&mut self, index: usize, reason: &str) {
+        self.finish(index, self.list[index].asked.undecided(reason));
+    }
+
     // One asked, to wait as `id` (the panel's). The same id still waiting:
     // that one is let go (replaced) and this one waits.
     pub fn add(&mut self, id: u64, asked: Asked, reply: R, now: u64) -> Added {
@@ -189,7 +242,7 @@ impl<R: FnOnce(u16, Value)> Store<R> {
         }
         self.decided.retain(|(_, _, _, until)| *until > now);
         if let Some((_, fingerprint, decision, _)) = self.decided.iter().find(|(key, _, _, _)| *key == asked.key) {
-            if *fingerprint != asked.fingerprint() {
+            if decision.is_none() || *fingerprint != asked.fingerprint() {
                 reply(409, json!({ "error": "request id already used" }));
                 return Added::Conflict;
             }
@@ -201,8 +254,7 @@ impl<R: FnOnce(u16, Value)> Store<R> {
                 reply(409, json!({ "error": "request id already used" }));
                 return Added::Conflict;
             }
-            let key = asked.key.clone();
-            self.finish(i, undecided(&key, "replaced"));
+            self.release(i, "replaced");
         }
         if self.list.len() >= MOST_WAITING {
             reply(429, json!({ "error": format!("{MOST_WAITING} requests are waiting already") }));
@@ -213,39 +265,56 @@ impl<R: FnOnce(u16, Value)> Store<R> {
         Added::Waits
     }
 
-    // The person's pick (allow or deny); false for no such one or another pick.
-    pub fn answer(&mut self, id: u64, action: &str, now: u64) -> bool {
-        let decision = match action {
-            "allow" => "allow",
-            "deny" => "deny",
-            _ => return false,
-        };
+    pub fn answer(&mut self, id: u64, choice: &Value, now: u64) -> bool {
         let Some(i) = self.list.iter().position(|w| w.id == id) else { return false };
-        let key = self.list[i].asked.key.clone();
-        if now >= self.list[i].deadline || !self.claims.accepts(self.list[i].asked.claim.as_ref(), now) {
-            self.finish(i, undecided(&key, "expired"));
+        let asked = &self.list[i].asked;
+        if now >= self.list[i].deadline || !self.claims.accepts(asked.claim.as_ref(), now) {
+            self.release(i, "expired");
             return false;
         }
+        let action = choice["action"].as_str().unwrap_or("");
+        let (decision, body) = match &asked.interaction {
+            Interaction::Question(questions) => {
+                let result = match action {
+                    "deny" => json!({ "id": asked.key, "action": "deny" }),
+                    "answer" => {
+                        let Some(answers) = crate::asks::external_answers(questions, &choice["answers"]) else { return false };
+                        json!({ "id": asked.key, "action": "answer", "answers": answers })
+                    }
+                    _ => return false,
+                };
+                (None, result)
+            }
+            Interaction::Approval(options) => {
+                let decision = match action {
+                    "allow" => "allow",
+                    "deny" => "deny",
+                    "allow_prefix" if options.offers(action) => "allow_prefix",
+                    "allow_session" if options.offers(action) => "allow_session",
+                    _ => return false,
+                };
+                (Some(decision), json!({ "id": asked.key, "decision": decision }))
+            }
+        };
         if self.decided.len() >= 512 {
             self.decided.remove(0);
         }
-        self.decided.push((key.clone(), self.list[i].asked.fingerprint(), decision, now + KEPT_MS));
-        self.finish(i, json!({ "id": key, "decision": decision }));
+        self.decided.push((asked.key.clone(), asked.fingerprint(), decision, now + KEPT_MS));
+        self.finish(i, body);
         true
     }
 
     // 交回: the program asks its own way.
     pub fn dismiss(&mut self, id: u64) -> bool {
         let Some(i) = self.list.iter().position(|w| w.id == id) else { return false };
-        let key = self.list[i].asked.key.clone();
-        self.finish(i, undecided(&key, "dismissed"));
+        self.release(i, "dismissed");
         true
     }
 
     // Taken back by the program that asked.
-    pub fn cancel(&mut self, key: &str) -> bool {
-        let Some(i) = self.list.iter().position(|w| w.asked.key == key) else { return false };
-        self.finish(i, undecided(key, "cancelled"));
+    pub fn cancel(&mut self, key: &str, question: bool) -> bool {
+        let Some(i) = self.list.iter().position(|w| w.asked.key == key && w.asked.is_question() == question) else { return false };
+        self.release(i, "cancelled");
         true
     }
 
@@ -253,8 +322,7 @@ impl<R: FnOnce(u16, Value)> Store<R> {
     pub fn expire(&mut self, now: u64) -> usize {
         let mut n = 0;
         while let Some(i) = self.list.iter().position(|w| w.deadline <= now || !self.claims.accepts(w.asked.claim.as_ref(), now)) {
-            let key = self.list[i].asked.key.clone();
-            self.finish(i, undecided(&key, "expired"));
+            self.release(i, "expired");
             n += 1;
         }
         n
@@ -264,12 +332,12 @@ impl<R: FnOnce(u16, Value)> Store<R> {
     pub fn clear(&mut self, reason: &str) -> usize {
         let n = self.list.len();
         while !self.list.is_empty() {
-            let key = self.list[0].asked.key.clone();
-            self.finish(0, undecided(&key, reason));
+            self.release(0, reason);
         }
         n
     }
 
+    #[cfg(test)]
     pub fn holds(&self, id: u64) -> bool {
         self.list.iter().any(|w| w.id == id)
     }
@@ -282,7 +350,7 @@ impl<R: FnOnce(u16, Value)> Store<R> {
     pub fn views(&self) -> Vec<Value> {
         self.list
             .iter()
-            .map(|w| json!({ "id": w.id, "kind": "app", "session": "", "app": w.asked.app, "title": w.asked.title, "text": w.asked.text, "until": w.deadline }))
+            .map(|w| w.asked.view(w.id, w.deadline))
             .collect()
     }
 }
@@ -290,7 +358,8 @@ impl<R: FnOnce(u16, Value)> Store<R> {
 static STORE: Mutex<Store<Reply>> = Mutex::new(Store::new());
 // Apart from the agents' prompts (agent-core's count from 1) and the codes
 // come by mail (mail/codes.rs, from 1 << 40).
-static NEXT: AtomicU64 = AtomicU64::new(1 << 41);
+const FIRST_EXTERNAL_ID: u64 = 1 << 41;
+static NEXT: AtomicU64 = AtomicU64::new(FIRST_EXTERNAL_ID);
 
 fn store() -> MutexGuard<'static, Store<Reply>> {
     STORE.lock().unwrap_or_else(|e| e.into_inner())
@@ -340,6 +409,16 @@ pub fn disable() -> usize {
 
 // --- For her ---------------------------------------------------------------------------------
 
+// Prismux 只传原请求标识，必须匹配同一路由，且只能撤回尚在等待的卡片。
+pub fn take_back(sh: &Shared, key: &str, question: bool) -> bool {
+    let taken = store().cancel(key, question);
+    if taken {
+        sh.log("app ask taken back by the program");
+        sh.push_asks();
+    }
+    taken
+}
+
 // A POST /ask read (server.rs): checked, then held for the person, or
 // answered at once (wrong, taken back, off, nobody here, decided before,
 // too many). The store's lock is let go before her prompts are pushed,
@@ -349,21 +428,13 @@ pub fn take(sh: &Shared, request: Result<Asked, String>, reply: Reply) {
         Ok(asked) => asked,
         Err(why) => return reply(400, json!({ "error": why })),
     };
-    if asked.cancel {
-        let taken = store().cancel(&asked.key);
-        if taken {
-            sh.log("app ask taken back by the program");
-            sh.push_asks();
-        }
-        return reply(200, json!({ "ok": taken }));
-    }
     if sh.setting("appAsks").as_bool() == Some(false) {
-        return reply(200, undecided(&asked.key, "off"));
+        return reply(200, asked.undecided("off"));
     }
     // Out of sight nobody can answer: the program asks its own way, as an
     // agent's prompt goes back to its terminal.
     if !sh.asks_seen() {
-        return reply(200, undecided(&asked.key, "away"));
+        return reply(200, asked.undecided("away"));
     }
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     let app = asked.app.clone();
@@ -372,7 +443,7 @@ pub fn take(sh: &Shared, request: Result<Asked, String>, reply: Reply) {
         // 读请求体期间若用户关掉接入，不能把已撤回的请求重新放回面板。
         if sh.setting("appAsks") == false || !api_enabled(sh) {
             drop(apps);
-            return reply(200, undecided(&asked.key, "off"));
+            return reply(200, asked.undecided("off"));
         }
         apps.add(id, asked, reply, now_ms())
     };
@@ -389,8 +460,8 @@ pub fn take(sh: &Shared, request: Result<Asked, String>, reply: Reply) {
     }
 }
 
-pub fn answer(id: u64, action: &str) -> bool {
-    store().answer(id, action, now_ms())
+pub fn answer(id: u64, choice: &Value) -> bool {
+    store().answer(id, choice, now_ms())
 }
 
 pub fn dismiss(id: u64) -> bool {
@@ -406,8 +477,9 @@ pub fn clear(reason: &str) -> usize {
     store().clear(reason)
 }
 
-pub fn holds(id: u64) -> bool {
-    store().holds(id)
+// 已撤回或已过期的卡片仍属于外部队列，迟到的输入不能落入原生 Hook。
+pub fn is_external_id(id: u64) -> bool {
+    id >= FIRST_EXTERNAL_ID
 }
 
 pub fn is_empty() -> bool {
@@ -434,6 +506,111 @@ mod tests {
         asked_of(&json!({ "id": key, "app": "Discord 桥", "title": "Claude 想运行 npm test", "expires": 60 })).unwrap()
     }
 
+    fn interaction() -> Value {
+        json!({
+            "id":"q1", "caller":"Prismux · Codex", "kind":"question", "wait_ms":120000,
+            "claim":{"owner":"1234567890abcdef","revision":1,"agent":"codex","sessionKey":"a".repeat(64)},
+            "questions":[{"id":"channel","question":"发布到哪里？","options":[{"label":"正式版"}],"allowCustom":false}]
+        })
+    }
+
+    fn register<R: FnOnce(u16, Value)>(queue: &mut Store<R>) {
+        queue.claims.replace(&json!({
+            "owner":"1234567890abcdef","revision":1,"sessions":[{"agent":"codex","sessionKey":"a".repeat(64)}]
+        }), 0).unwrap();
+    }
+
+    #[test]
+    fn external_questions_require_a_live_claim_and_never_replay_answers() {
+        let got = Got::default();
+        let mut queue = Store::new();
+        let body = interaction();
+        let request = || question_for(&body).unwrap();
+        let mut missing = body.clone();
+        missing.as_object_mut().unwrap().remove("claim");
+        assert!(question_for(&missing).is_err());
+        assert!(askapi::parse(&body).is_err());
+        assert_eq!(queue.add(1, request(), replier(&got), 1), Added::Conflict);
+        register(&mut queue);
+        assert_eq!(queue.add(2, request(), replier(&got), 2), Added::Waits);
+        let view = &queue.views()[0];
+        assert_eq!(view["kind"], "question");
+        assert_eq!(view["app"], body["caller"]);
+        assert_eq!(view["questions"][0]["allowCustom"], false);
+        assert!(view.get("claim").is_none());
+        assert!(!queue.answer(2, &json!({"action":"allow"}), 3));
+        assert!(!queue.answer(2, &json!({"action":"answer","answers":[{"text":"其他"}]}), 4));
+        let mut changed = body.clone();
+        changed["questions"][0]["question"] = json!("另一题");
+        assert_eq!(queue.add(3, question_for(&changed).unwrap(), replier(&got), 5), Added::Conflict);
+        assert_eq!(queue.add(4, request(), replier(&got), 6), Added::Waits);
+        assert_eq!(got.lock().unwrap().last().unwrap().1["reason"], "replaced");
+        let answer = json!({"action":"answer","answers":[["正式版"]]});
+        assert!(!queue.answer(2, &answer, 7));
+        assert!(queue.answer(4, &answer, 8));
+        assert_eq!(got.lock().unwrap().last().unwrap().1, json!({
+            "id":"q1","action":"answer","answers":[{"id":"channel","selected":["正式版"],"custom":""}]
+        }));
+        assert_eq!(queue.add(5, request(), replier(&got), 9), Added::Conflict);
+        assert_eq!(got.lock().unwrap().last().unwrap().0, 409);
+    }
+
+    #[test]
+    fn questions_distinguish_deny_from_cancellation_and_lease_loss() {
+        let got = Got::default();
+        let mut queue = Store::new();
+        register(&mut queue);
+        let request = || question_for(&interaction()).unwrap();
+        queue.add(1, request(), replier(&got), 1);
+        assert!(!queue.cancel("q1", false));
+        assert!(queue.cancel("q1", true));
+        queue.add(2, request(), replier(&got), 2);
+        assert!(queue.dismiss(2));
+        queue.add(3, request(), replier(&got), 3);
+        assert_eq!(queue.clear("away"), 1);
+        queue.add(4, request(), replier(&got), 4);
+        assert!(!queue.answer(4, &json!({"action":"answer","answers":[["正式版"]]}), 30_000));
+        for ((_, reply), reason) in got.lock().unwrap().iter().zip(["cancelled", "dismissed", "away", "expired"]) {
+            assert_eq!(*reply, json!({"id":"q1","action":"dismissed","reason":reason}));
+        }
+        let mut other = Store::new();
+        register(&mut other);
+        other.add(5, request(), replier(&got), 1);
+        assert!(other.answer(5, &json!({"action":"deny"}), 2));
+        assert_eq!(got.lock().unwrap().last().unwrap().1, json!({"id":"q1","action":"deny"}));
+    }
+
+    #[test]
+    fn scoped_decisions_require_the_exact_offer_and_binding() {
+        let got = Got::default();
+        let mut queue = Store::new();
+        register(&mut queue);
+        let body = json!({
+            "id":"a","caller":"Prismux","title":"运行","text":"git status","riskLabel":"只读",
+            "actions":["allow","deny","allow_prefix"],"prefixLabel":"git status"
+        });
+        let ask = askapi::parse(&body).unwrap();
+        assert!(asked_for(&ask, None).is_err());
+        let claim = &interaction()["claim"];
+        let request = |body: &Value| asked_for(&askapi::parse(body).unwrap(), Some(claim)).unwrap();
+        assert_eq!(queue.add(1, request(&body), replier(&got), 1), Added::Waits);
+        assert_eq!(queue.views()[0]["prefixLabel"], "git status");
+        assert!(!queue.answer(1, &json!({"action":"allow_session"}), 2));
+        assert!(queue.answer(1, &json!({"action":"allow_prefix"}), 3));
+        assert_eq!(got.lock().unwrap()[0].1["decision"], "allow_prefix");
+        assert_eq!(queue.add(2, request(&body), replier(&got), 4), Added::Again);
+        assert_eq!(askapi::classify(Some(&got.lock().unwrap()[1].1)), askapi::Decision::AllowPrefix);
+        for (key, value) in [("riskLabel", json!("其他")), ("prefixLabel", json!("git")), ("truncated", json!(true))] {
+            let mut changed = body.clone();
+            changed[key] = value;
+            assert_eq!(queue.add(3, request(&changed), replier(&got), 5), Added::Conflict);
+        }
+        let session = json!({"id":"session","purpose":"执行命令","actions":["allow","deny","allow_session"]});
+        assert_eq!(queue.add(4, request(&session), replier(&got), 6), Added::Waits);
+        assert!(queue.answer(4, &json!({"action":"allow_session"}), 7));
+        assert_eq!(got.lock().unwrap().last().unwrap().1["decision"], "allow_session");
+    }
+
     #[test]
     fn authenticated_ask_reaches_the_external_panel_and_returns_a_one_shot_decision() {
         let request = crate::askapi::parse(&json!({
@@ -449,8 +626,8 @@ mod tests {
         assert_eq!(view["title"], "批准运行测试");
         assert_eq!(view["kind"], "app");
         assert_eq!(view["until"], 1550);
-        assert!(!queue.answer(7, "always", 51));
-        assert!(queue.answer(7, "allow", 52));
+        assert!(!queue.answer(7, &json!({"action":"always"}), 51));
+        assert!(queue.answer(7, &json!({"action":"allow"}), 52));
         assert_eq!(crate::askapi::classify(Some(&got.lock().unwrap()[0].1)), crate::askapi::Decision::Allow);
     }
 
@@ -480,7 +657,7 @@ mod tests {
         queue.claims.replace(&update(1, json!([session])), 0).unwrap();
         assert_eq!(queue.add(1, request(), replier(&got), 1), Added::Waits);
         queue.claims.replace(&update(2, json!([session])), 3).unwrap();
-        assert!(queue.answer(1, "allow", 5));
+        assert!(queue.answer(1, &json!({"action":"allow"}), 5));
         assert_eq!(queue.add(2, request(), replier(&got), 6), Added::Again);
         queue.claims.replace(&update(3, json!([])), 7).unwrap();
         queue.claims.replace(&update(4, json!([session])), 8).unwrap();
@@ -488,7 +665,7 @@ mod tests {
         body["id"] = json!("next");
         body["claim"]["revision"] = json!(4);
         assert_eq!(queue.add(4, asked_of(&body).unwrap(), replier(&got), 10), Added::Waits);
-        assert!(!queue.answer(4, "allow", 30_008));
+        assert!(!queue.answer(4, &json!({"action":"allow"}), 30_008));
         assert_eq!(got.lock().unwrap().last().unwrap().1["reason"], "expired");
     }
 
@@ -506,7 +683,7 @@ mod tests {
         assert_eq!(one.text, another.text);
         assert_eq!(queue.add(1, one, replier(&got), 0), Added::Waits);
         assert_eq!(queue.add(2, another, replier(&got), 1), Added::Conflict);
-        assert!(queue.answer(1, "allow", 2));
+        assert!(queue.answer(1, &json!({"action":"allow"}), 2));
         assert_eq!(queue.add(3, request("运行测试\nprintf 'a\tb'"), replier(&got), 3), Added::Conflict);
         assert_eq!(queue.add(4, request("运行测试\nprintf 'a b'"), replier(&got), 4), Added::Again);
     }
@@ -516,24 +693,24 @@ mod tests {
         let got = Got::default();
         let mut queue = Store::new();
         queue.add(1, asked("a"), replier(&got), 0);
-        assert!(queue.answer(1, "allow", 100));
+        assert!(queue.answer(1, &json!({"action":"allow"}), 100));
         let mut changed = asked("a");
         changed.text = "另一条操作".to_owned();
         assert_eq!(queue.add(2, changed, replier(&got), 101), Added::Conflict);
         assert_eq!(got.lock().unwrap()[1].0, 409);
         queue.add(3, asked("b"), replier(&got), 0);
-        assert!(!queue.answer(3, "allow", 60_000));
+        assert!(!queue.answer(3, &json!({"action":"allow"}), 60_000));
         assert!(!queue.holds(3));
     }
 
     #[test]
     fn what_a_program_asks_is_read_and_checked() {
         let a = asked_of(&json!({ "id": "req-1", "app": " Discord 桥 ", "title": "运行\u{7}命令", "text": "rm -rf build/\r\nline two\u{1b}" })).unwrap();
-        assert_eq!(a, Asked { key: "req-1".into(), app: "Discord 桥".into(), title: "运行 命令".into(), text: "rm -rf build/\nline two".into(), wait_ms: 300_000, cancel: false, claim: None, source_digest: None });
+        assert_eq!(a, Asked { key: "req-1".into(), app: "Discord 桥".into(), title: "运行 命令".into(), text: "rm -rf build/\nline two".into(), wait_ms: 300_000, full_caller: None, interaction: Interaction::Approval(ApprovalOptions::default()), claim: None, source_digest: None });
         assert_eq!(asked_of(&json!({ "id": "x", "app": "a", "title": "t", "expires": 1 })).unwrap().wait_ms, 10_000, "10 s at least");
         assert_eq!(asked_of(&json!({ "id": "x", "app": "a", "title": "t", "expires": 99999 })).unwrap().wait_ms, 3_600_000, "an hour at most");
         assert_eq!(asked_of(&json!({ "id": "x", "app": "a", "title": "t", "expires": 89.6 })).unwrap().wait_ms, 90_000);
-        assert!(asked_of(&json!({ "id": "x", "cancel": true })).unwrap().cancel, "taken back needs its id alone");
+        assert!(askapi::valid_request_id("x"), "撤回只需原请求标识");
         for (body, why) in [
             (json!([1]), "not a JSON object"),
             (json!({ "app": "a", "title": "t" }), "id is missing"),
@@ -558,9 +735,9 @@ mod tests {
         assert!(s.holds(7) && got.lock().unwrap().is_empty(), "held, not answered yet");
         let view = &s.views()[0];
         assert_eq!((view["kind"].as_str(), view["app"].as_str(), view["until"].as_u64()), (Some("app"), Some("Discord 桥"), Some(61_000)));
-        assert!(!s.answer(7, "always", 2_000), "allow or deny alone");
-        assert!(s.answer(7, "allow", 2_000));
-        assert!(!s.answer(7, "deny", 2_000), "answered once");
+        assert!(!s.answer(7, &json!({"action":"always"}), 2_000), "allow or deny alone");
+        assert!(s.answer(7, &json!({"action":"allow"}), 2_000));
+        assert!(!s.answer(7, &json!({"action":"deny"}), 2_000), "answered once");
         assert!(s.is_empty());
         assert_eq!(*got.lock().unwrap(), vec![(200, json!({ "id": "req-1", "decision": "allow" }))]);
     }
@@ -574,7 +751,7 @@ mod tests {
         // new one waits, the old one is let go.
         assert_eq!(s.add(2, asked("req-1"), replier(&got), 10), Added::Waits);
         assert!(!s.holds(1) && s.holds(2));
-        assert!(s.answer(2, "deny", 20));
+        assert!(s.answer(2, &json!({"action":"deny"}), 20));
         // Asked again once decided: told at once, asked of nobody.
         assert_eq!(s.add(3, asked("req-1"), replier(&got), 30), Added::Again);
         assert!(s.is_empty());
@@ -600,7 +777,7 @@ mod tests {
         s.add(4, asked("d"), replier(&got), 0);
         assert_eq!(s.expire(59_999), 0);
         assert_eq!(s.expire(60_000), 3, "a, c and d: their minute up");
-        assert!(s.cancel("b") && !s.cancel("b"));
+        assert!(s.cancel("b", false) && !s.cancel("b", false));
         s.add(5, asked("e"), replier(&got), 0);
         s.add(6, asked("f"), replier(&got), 0);
         assert!(s.dismiss(5) && !s.dismiss(5));
@@ -626,6 +803,7 @@ mod tests {
 
     #[test]
     fn its_ids_are_apart_from_the_agents_and_the_mails() {
-        assert!(NEXT.load(Ordering::SeqCst) >= 1 << 41);
+        assert!(is_external_id(NEXT.load(Ordering::SeqCst)));
+        assert!(!is_external_id(1 << 40));
     }
 }

@@ -29,6 +29,7 @@
 // custom? } for each question by its id. DSH shows its own dialog all the
 // while; answered there first, PermissionReplied with its id closes hers,
 // and hers first withdraws DSH's (the plugin does).
+use std::collections::HashSet;
 use std::path::Path;
 
 use serde_json::{json, Map, Value};
@@ -208,8 +209,7 @@ fn is_answerable(q: &Value) -> bool {
     }
 }
 
-fn question_view(q: &Value) -> Value {
-    let kind = kind_of(q);
+fn question_view(q: &Value, kind: &str) -> Value {
     let options: Vec<Value> = if kind == "choice" {
         q.get("options")
             .and_then(Value::as_array)
@@ -242,6 +242,70 @@ fn question_view(q: &Value) -> Value {
     view
 }
 
+// 与桥接插件一致，拒绝控制字符、零宽字符和可能颠倒显示顺序的方向控制符。
+pub(crate) fn valid_external_text(text: &str) -> bool {
+    !text.replace("\r\n", "\n").chars().any(|c| {
+        (c.is_control() && !matches!(c, '\n' | '\t'))
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+    })
+}
+
+// 外部宿主用原始标签查回选项值。校验显示内容时不能把标签截短或改写。
+fn question_field<'a>(v: &'a Value, name: &str, max: usize, required: bool) -> Result<&'a str, String> {
+    let text = match v.get(name) {
+        None if !required => return Ok(""),
+        Some(Value::String(text)) => text.as_str(),
+        _ => return Err(format!("bad question field: {name}")),
+    };
+    if (required && text.trim().is_empty()) || text.chars().count() > max || !valid_external_text(text) {
+        return Err(format!("invalid question field: {name}"));
+    }
+    Ok(text)
+}
+
+/// 将外部宿主的问题投影为原生面板视图。没有选项时只接受可自由填写的文本题。
+pub(crate) fn external_questions(raw: &Value) -> Result<Vec<Value>, String> {
+    let questions = raw.as_array().filter(|qs| (1..=8).contains(&qs.len())).ok_or("expected 1 to 8 questions")?;
+    let mut ids = HashSet::new();
+    let mut views = Vec::with_capacity(questions.len());
+    for q in questions {
+        let id = question_field(q, "id", 128, true)?;
+        if id.chars().any(char::is_control) || !ids.insert(id.trim()) {
+            return Err("invalid or duplicate question id".into());
+        }
+        question_field(q, "question", 1000, true)?;
+        question_field(q, "header", 160, false)?;
+        question_field(q, "description", 500, false)?;
+        question_field(q, "placeholder", 200, false)?;
+        if ["multiSelect", "allowCustom"].iter().any(|key| q.get(*key).is_some_and(|v| !v.is_boolean())) {
+            return Err("bad question flags".into());
+        }
+        let allow_custom = q["allowCustom"].as_bool().unwrap_or(true);
+        let options = match q.get("options") {
+            None => &[][..],
+            Some(Value::Array(options)) if options.len() <= 12 => options.as_slice(),
+            _ => return Err("bad question options".into()),
+        };
+        let kind = if options.is_empty() { "text" } else { "choice" };
+        if (options.is_empty() && !allow_custom) || q.get("kind").is_some_and(|k| k != kind) {
+            return Err("incompatible question kind or options".into());
+        }
+        let mut labels = HashSet::new();
+        for option in options {
+            let label = question_field(option, "label", 200, true)?;
+            question_field(option, "description", 500, false)?;
+            if !labels.insert(label.split_whitespace().collect::<Vec<_>>()) {
+                return Err("duplicate option label".into());
+            }
+        }
+        let mut view = question_view(q, kind);
+        view["id"] = json!(id);
+        view["allowCustom"] = json!(allow_custom);
+        views.push(view);
+    }
+    Ok(views)
+}
+
 fn input_of(e: &Value) -> Value {
     match e.get("tool_input") {
         Some(v @ Value::Object(_)) => v.clone(),
@@ -270,7 +334,7 @@ pub fn view_of(e: &Value) -> Option<Value> {
         view["kind"] = json!("question");
         view["title"] = json!(s(&input, "title"));
         view["canAnswer"] = json!(!questions.is_empty() && questions.iter().all(is_answerable));
-        view["questions"] = Value::Array(questions.iter().map(question_view).collect());
+        view["questions"] = Value::Array(questions.iter().map(|q| question_view(q, kind_of(q))).collect());
     } else if tool == "ExitPlanMode" {
         view["kind"] = json!("plan");
         view["summary"] = json!(clip(s(&input, "plan"), MAX_SUMMARY));
@@ -371,6 +435,43 @@ fn answer_text(q: &Value, picked: &Value) -> Option<String> {
         return None;
     }
     Some(picked.join(", "))
+}
+
+/// 题号只取自已经校验的视图。多选标签与自填内容独立回传，不用逗号拼接。
+pub(crate) fn external_answers(questions: &[Value], given: &Value) -> Option<Vec<Value>> {
+    let answers = given.as_array()?;
+    if questions.is_empty() || answers.len() != questions.len() {
+        return None;
+    }
+    let mut result = Vec::with_capacity(answers.len());
+    for (q, picked) in questions.iter().zip(answers) {
+        let (selected, custom) = if picked.is_array() {
+            (Some(picked), String::new())
+        } else {
+            if q["allowCustom"] != true || !picked["text"].is_string()
+                || picked.as_object()?.keys().any(|k| k != "text" && k != "selected")
+            {
+                return None;
+            }
+            let selected = picked.get("selected");
+            if selected.is_some() && q["multiSelect"] != true {
+                return None;
+            }
+            (selected, answer_text(q, picked)?)
+        };
+        let mut labels = &[][..];
+        if let Some(selection) = selected {
+            labels = selection.as_array()?.as_slice();
+            if labels.len() > q["options"].as_array()?.len() || labels.iter().enumerate().any(|(i, l)| labels[..i].contains(l)) {
+                return None;
+            }
+            if !labels.is_empty() || custom.is_empty() {
+                answer_text(q, selection)?;
+            }
+        }
+        result.push(json!({ "id": q["id"], "selected": labels, "custom": custom }));
+    }
+    Some(result)
 }
 
 // The hook output for a choice, or None when the choice does not fit the event.
@@ -766,6 +867,82 @@ mod tests {
         );
         assert!(reply_for(&e, &json!({ "action": "answer", "answers": [["C"], { "number": 3 }, { "text": "x" }] }), "en").is_none());
         assert!(reply_for(&e, &json!({ "action": "answer", "answers": [["A"], { "number": 9 }, { "text": "x" }] }), "en").is_none());
+    }
+
+    #[test]
+    fn external_questions_keep_labels_separate_from_custom_text() {
+        let views = external_questions(&json!([
+            { "id": "channel", "header": "发布", "question": "发往哪个通道？", "allowCustom": false,
+              "options": [{ "label": "正式版", "description": "全量", "value": "stable" }, { "label": "测试版" }] },
+            { "id": "platform", "question": "哪些平台？", "multiSelect": true,
+              "options": [{ "label": "Windows, x64" }, { "label": "Linux" }] },
+            { "id": "note", "question": "还有什么补充？", "options": [] }
+        ])).unwrap();
+        assert_eq!(views[0]["kind"], "choice");
+        assert_eq!(views[0]["allowCustom"], false);
+        assert_eq!(views[0]["options"][0], json!({ "label": "正式版", "description": "全量" }));
+        assert_eq!(views[2]["kind"], "text");
+        assert_eq!(views[2]["allowCustom"], true);
+        let answers = external_answers(&views, &json!([
+            ["正式版"], { "selected": ["Linux", "Windows, x64"], "text": " macOS " }, { "text": " 稍后发布 " }
+        ])).unwrap();
+        assert_eq!(Value::Array(answers), json!([
+            { "id": "channel", "selected": ["正式版"], "custom": "" },
+            { "id": "platform", "selected": ["Linux", "Windows, x64"], "custom": "macOS" },
+            { "id": "note", "selected": [], "custom": "稍后发布" }
+        ]));
+    }
+
+    #[test]
+    fn external_questions_reject_ambiguous_or_unanswerable_forms() {
+        let q = json!({ "id": "q", "question": "选择", "options": [{ "label": "A" }, { "label": "B" }] });
+        for raw in [
+            json!([]), json!([q, q]), json!([{ "id": "q", "question": "选择", "allowCustom": false }]),
+            json!([{ "id": "q", "question": "选择", "options": [{ "label": "A" }, { "label": " A " }] }]),
+            json!([{ "id": "q", "question": "选择", "options": [{ "label": " " }] }]),
+            json!([{ "id": "q", "question": "选择", "options": [{ "label": "A", "description": false }] }]),
+        ] {
+            assert!(external_questions(&raw).is_err(), "{raw}");
+        }
+        for (field, value) in [
+            ("id", json!("x".repeat(129))), ("question", json!("题".repeat(1001))), ("header", json!("题".repeat(161))),
+            ("question", json!("隐藏\u{202e}文字")), ("options", json!([{"label": "字".repeat(201)}])),
+            ("allowCustom", json!(1)), ("multiSelect", json!("yes")), ("options", json!(null)), ("kind", json!("number")),
+        ] {
+            let mut bad = q.clone();
+            bad[field] = value;
+            assert!(external_questions(&json!([bad])).is_err(), "{field}");
+        }
+        let mut many = (0..9).map(|id| json!({ "id": id.to_string(), "question": "题".repeat(1000) })).collect::<Vec<_>>();
+        assert!(external_questions(&json!(many)).is_err());
+        many.pop();
+        many[0]["options"] = Value::Array((0..13).map(|n| json!({ "label": n.to_string() })).collect());
+        assert!(external_questions(&json!(many)).is_err());
+        many[0]["options"].as_array_mut().unwrap().pop();
+        assert!(external_questions(&json!(many)).is_ok());
+    }
+
+    #[test]
+    fn external_answers_check_the_entire_form_before_returning_any_answer() {
+        let mut q = json!({ "id": "q", "question": "选择", "options": [{ "label": "A" }, { "label": "B" }] });
+        let single = external_questions(&json!([q])).unwrap();
+        for bad in [
+            json!([]), json!([["A"], ["B"]]), json!([[]]), json!([["C"]]), json!([["A", "B"]]),
+            json!([{ "text": 3 }]), json!([{ "text": " " }]), json!([{ "text": "字".repeat(MAX_ANSWER + 1) }]),
+            json!([{ "selected": ["A"], "text": "B" }]), json!([{ "id": "other", "text": "B" }]),
+        ] {
+            assert!(external_answers(&single, &bad).is_none(), "{bad}");
+        }
+        assert!(external_answers(&single, &json!([{ "text": "字".repeat(MAX_ANSWER) }])).is_some());
+        q["multiSelect"] = json!(true);
+        let multi = external_questions(&json!([q])).unwrap();
+        assert!(external_answers(&multi, &json!([["A", "A"]])).is_none());
+        assert!(external_answers(&multi, &json!([{ "selected": ["C"], "text": "D" }])).is_none());
+        q["allowCustom"] = json!(false);
+        let restricted = external_questions(&json!([q])).unwrap();
+        assert!(external_answers(&restricted, &json!([{ "text": "A" }])).is_none());
+        assert!(external_answers(&restricted, &json!([{ "selected": ["A"], "text": "D" }])).is_none());
+        assert!(external_answers(&restricted, &json!([["A", "B"]])).is_some());
     }
 
     #[test]
