@@ -5,6 +5,80 @@ import { browserAvailable, eventually, withPreview } from '../../tools/preview/c
 const skip = await browserAvailable() ? false : '设置 ATOLL_TEST_BROWSER 指向已安装的 Chromium'
 const options = { timeout: 60000, skip }
 
+test('玻璃问答与审批共用岛的配色和控件透明度，原生与外部请求都能读完并选择', options, async () => {
+  await withPreview(async ({ evaluate }) => {
+    await evaluate(`(() => {
+      const panel = document.getElementById('panel')
+      window.item = selector => panel.querySelector(selector)
+      window.showAsk = (ask, mode = 'glass') => {
+        Fake.set({ home: 'island', lang: 'zh', reducedMotion: true, asks: [ask],
+          config: { dockLook: { mode, glass: DockAppearance.defaults.glass } } })
+        Fake.push()
+      }
+      window.sampleAsk = (selector, opacity) => {
+        DockAppearance.apply(DockAppearance.resolve({ mode: 'glass', textColor: '#dbe9fa', mutedColor: '#cdbabc',
+          accent: '#887def', accentMode: 'custom', glass: { ...DockAppearance.defaults.glass, preset: 'custom', ...opacity } }))
+        const style = getComputedStyle(item(selector))
+        return { background: style.backgroundColor, color: style.color }
+      }
+      window.question = { kind: 'question', canAnswer: true, questions: [{
+        kind: 'choice', question: '要测试哪些组件？', multiSelect: true, allowCustom: true,
+        options: Array.from({ length: 12 }, (_, i) => ({ label: '组件' + i, description: '测试范围' })),
+      }] }
+    })()`)
+    const checkMaterial = async (selector, key = 'controlOp') => {
+      const sample = op => evaluate(`sampleAsk('${selector}', { ${key}: ${op} })`)
+      const low = await sample(18), high = await sample(72)
+      assert.notEqual(low.background, high.background, selector + ' 应跟随玻璃透明度 ' + key)
+      assert.equal(high.color, 'rgb(219, 233, 250)', selector + ' 应使用自定义正文色')
+    }
+    for (const source of ["id: 61, from: 'claude'", "id: 62, app: 'Prismux · Codex'"]) {
+      await evaluate(`showAsk({ ...question, ${source} })`)
+      await eventually(() => evaluate("item('.option')?.disabled === false"))
+      await checkMaterial('.option')
+      await checkMaterial('.input')
+      assert.equal(await evaluate("getComputedStyle(item('.desc')).color"), 'rgb(205, 186, 188)')
+      assert.equal(await evaluate(`(() => {
+        const panel = document.getElementById('panel'), edge = document.getElementById('island').getBoundingClientRect()
+        const text = item('.text').getBoundingClientRect(), style = getComputedStyle(panel)
+        return style.boxShadow === 'none' && style.backgroundImage === 'none' && !parseFloat(style.borderWidth) &&
+          text.left > edge.left && text.right < edge.right && panel.scrollWidth === panel.clientWidth &&
+          [...panel.querySelectorAll('*')].some(el => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto')
+      })()`), true, '岛内不重复绘制外框，正文保留内边距，长选项列表应能纵向滚动')
+      assert.equal(await evaluate("item('[data-action=confirm]').disabled"), true)
+      assert.equal(await evaluate(`(() => {
+        const option = item('.option')
+        option.click()
+        const normal = getComputedStyle(item('.option:not(.picked)')), picked = getComputedStyle(option)
+        return option.ariaPressed === 'true' && !item('[data-action=confirm]').disabled &&
+          (picked.backgroundColor !== normal.backgroundColor || picked.borderColor !== normal.borderColor)
+      })()`), true, '多选后应能辨别选中项并提交')
+    }
+    await evaluate("showAsk({ id: 63, kind: 'app', app: 'Prismux', title: '运行测试', text: 'cargo test', actions: ['allow', 'deny', 'allow_session'] })")
+    await eventually(() => evaluate("item('[data-action=allow_session]')?.disabled === false"))
+    await checkMaterial('[data-action=allow_session]')
+    await evaluate("showAsk({ id: 64, kind: 'permission', from: 'codex', tool: 'Bash', summary: 'cargo test' })")
+    await eventually(() => evaluate("item('[data-action=allow]')?.disabled === false"))
+    await checkMaterial('.code', 'cardOp')
+    assert.notEqual(await evaluate("getComputedStyle(item('.primary')).backgroundColor"), await evaluate("getComputedStyle(item('.danger')).backgroundColor"))
+    const solid = mode => evaluate(`(() => {
+      showAsk({ ...question, id: 65, from: 'codex', project: 'Atoll' }, '${mode}')
+      return ['.option', '.input'].map(selector => {
+        const style = getComputedStyle(item(selector))
+        return [style.color, style.backgroundColor]
+      })
+    })()`)
+    const dark = await solid('dark'), light = await solid('light')
+    assert.equal(await evaluate("item('.head').textContent.match(/Codex/g)?.length"), 1)
+    assert.equal(await evaluate("item('.head .chip').textContent"), 'Atoll')
+    await eventually(() => evaluate("getComputedStyle(document.getElementById('island')).backgroundColor === 'rgb(245, 245, 247)'"), 2500)
+    for (const [i, [color, background]] of dark.entries()) {
+      assert.notEqual(color, light[i][0], '切换深浅色后应恢复实色控件文字')
+      assert.notEqual(background, light[i][1], '切换深浅色后应恢复实色控件背景')
+    }
+  })
+})
+
 test('#110 外部问答区分选择、自填、拒绝和交回，超长题目仍可滚动', options, async () => {
   await withPreview(async ({ evaluate }) => {
     await evaluate(`(() => {

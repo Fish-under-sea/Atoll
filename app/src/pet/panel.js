@@ -136,12 +136,12 @@
     )
   }
 
-  function header(title, ask) {
+  function header(title, ask, showAgent = true) {
     return el(
       'div',
       { class: 'head' },
       el('span', { class: 'title' }, title),
-      FROM[ask.from] ? el('span', { class: 'chip' }, FROM[ask.from]) : null,
+      showAgent && FROM[ask.from] ? el('span', { class: 'chip' }, FROM[ask.from]) : null,
       ask.project ? el('span', { class: 'chip' }, ask.project) : null,
     )
   }
@@ -297,7 +297,7 @@
   function questionBody(ask) {
     const title = ask.app ? '' : ask.title || (FROM[ask.from] ? T('panel.questionFrom', { app: FROM[ask.from] }) : T('panel.questionTitle'))
     if (!ask.canAnswer) {
-      return [ask.app ? appHeader(ask, 'panel.questionFrom') : header(title, ask), el('div', { class: 'text' }, T('panel.cannotAnswer'))]
+      return [ask.app ? appHeader(ask, 'panel.questionFrom') : header(title, ask, !!ask.title), el('div', { class: 'text' }, T('panel.cannotAnswer'))]
     }
 
     const q = ask.questions[step]
@@ -305,7 +305,8 @@
     const count = ask.questions.length > 1 ? ` (${step + 1}/${ask.questions.length})` : ''
     const confirm = () => button(isLast ? T('panel.confirm') : T('panel.next'), 'confirm', next, 'primary')
     const content = [
-      q.header || title || count ? header(`${q.header || title}${count}`, ask) : null,
+      // 默认题头已有 Agent 名，自定义题头才需要另标来源。
+      q.header || title || count ? header(`${q.header || title}${count}`, ask, !!(q.header || ask.title)) : null,
       el('div', { class: 'text' }, q.question),
       q.description ? el('div', { class: 'qdesc' }, q.description) : null,
     ]
@@ -342,6 +343,7 @@
           class: `btn option${picked.includes(o.label) ? ' picked' : ''}`,
           'data-action': 'option',
           'data-option': o.label,
+          ariaPressed: q.multiSelect ? String(picked.includes(o.label)) : null,
           disabled: true,
           title: o.description,
           onclick: event => {
@@ -351,6 +353,7 @@
               const selected = !labels.includes(o.label)
               picks[step] = selected ? [...labels, o.label] : labels.filter(l => l !== o.label)
               event.currentTarget.classList.toggle('picked', selected)
+              event.currentTarget.ariaPressed = String(selected)
               refreshConfirm()
             } else {
               picks[step] = [o.label]

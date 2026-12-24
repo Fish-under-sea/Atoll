@@ -5357,8 +5357,6 @@ body.dock-glass #island-settings {
   --fg: var(--dock-fg, #f6f9ff);
   --g4: var(--dock-muted, #d1ddec);
   --g5: var(--glass-secondary);
-  --glass-sheet: color-mix(in srgb, var(--glass-card) calc(100% * var(--dock-glass-card-op, 0.32)), transparent);
-  --glass-fill: color-mix(in srgb, var(--glass-control) calc(100% * var(--dock-glass-control-op, 0.26)), transparent);
   --glass-dialog: color-mix(in srgb, var(--dock-accent, #5e9bff) var(--dock-glass-tint-overlay, 12%), #101725);
 }
 

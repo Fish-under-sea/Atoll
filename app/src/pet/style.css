@@ -111,6 +111,9 @@ body {
 #panel {
   flex: none;
   width: 300px;
+  max-height: calc(var(--screen-h, 900px) - 84px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   box-sizing: border-box;
   margin-bottom: 8px;
   padding: 10px 12px;
@@ -130,6 +133,7 @@ body {
 
 #panel .head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-bottom: 6px;
@@ -167,12 +171,6 @@ body {
   font-family: inherit;
 }
 
-#panel:has(.app-source) {
-  max-height: calc(var(--screen-h, 900px) - 84px);
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-}
-
 #panel .app-source .chip,
 #panel .app-source ~ .foot .more,
 #panel .app-source ~ .foot .danger {
@@ -187,7 +185,9 @@ body {
   flex-shrink: 1;
 }
 
-#panel .app-question {
+/* 外部请求的题干和选项一起滚动，原生提问保留题干和底部操作。 */
+#panel .app-question,
+#panel > .options {
   max-height: min(calc(var(--screen-h, 900px) * 0.42), 320px);
   overflow-y: auto;
 }
@@ -272,6 +272,7 @@ body {
 }
 
 #panel .btn.option {
+  flex: none;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -5909,7 +5910,9 @@ body[data-dock-mode='glass'] {
   color-scheme: dark;
 }
 
-body.dock-light #island {
+/* 问答用浅色文字方案时，外壳也应覆盖桌面岛默认的黑色背景。 */
+body.dock-light #island,
+body.dock-light.island #island[data-view='ask'] {
   background: #f5f5f7;
   color: var(--dock-fg, #1b1b1f);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1);
@@ -5920,6 +5923,8 @@ body.dock-glass {
   --glass-ground: color-mix(in srgb, var(--dock-accent, #5e9bff) var(--dock-glass-tint-surface, 14%), #0d1320);
   --glass-card: color-mix(in srgb, var(--dock-accent, #5e9bff) var(--dock-glass-tint-card, 10%), #121b2a);
   --glass-control: color-mix(in srgb, var(--dock-accent, #5e9bff) var(--dock-glass-tint-card, 10%), #172234);
+  --glass-sheet: color-mix(in srgb, var(--glass-card) calc(100% * var(--dock-glass-card-op, 0.32)), transparent);
+  --glass-fill: color-mix(in srgb, var(--glass-control) calc(100% * var(--dock-glass-control-op, 0.26)), transparent);
   --glass-rim: color-mix(in srgb, var(--dock-accent, white) var(--dock-glass-tint-rim, 26%), white);
   --glass-line: color-mix(in srgb, var(--glass-rim) 22%, transparent);
   --glass-glint: color-mix(in srgb, var(--glass-rim) 54%, transparent);
@@ -6131,41 +6136,117 @@ body.dock-light.dock-has-paper:not(.dock-glass) #island-settings .extension-runt
   -webkit-backdrop-filter: blur(10px) saturate(1.25);
 }
 
-body.dock-glass #panel {
+/* 岛和设置页已有外壳，只有独立面板需要自己画玻璃边缘。 */
+body.dock-glass #stage > #panel {
   background: var(--glass-sheen), var(--glass-surface);
-  border-color: var(--dock-accent, var(--accent));
+  border: none;
   -webkit-backdrop-filter: var(--dock-glass-surface-filter, none);
   backdrop-filter: var(--dock-glass-surface-filter, none);
   box-shadow: var(--glass-edge), var(--glass-lift);
 }
 
-body.dock-glass #panel .code {
-  background: rgba(18, 20, 28, var(--dock-glass-card-op, 0.35));
-  color: var(--dock-fg, #f5f5f7);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+body.dock-glass #island > #panel {
+  padding-block: 4px;
 }
 
-body.dock-glass #panel .chip,
-body.dock-glass #panel .more {
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--dock-muted, #c8cad0);
+body.dock-glass :is(#stage, #island) #panel .code {
+  background: linear-gradient(158deg, rgb(255 255 255 / 7%), transparent 56%), var(--glass-sheet);
+  -webkit-backdrop-filter: var(--dock-glass-card-filter, none);
+  backdrop-filter: var(--dock-glass-card-filter, none);
+  color: inherit;
+  padding: 9px 10px;
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 13%), inset 0 0 0 1px var(--glass-line);
 }
 
-body.dock-glass #panel .btn {
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--dock-fg, #f5f5f7);
+body.dock-glass :is(#stage, #island) #panel :is(.chip, .more) {
+  background: var(--glass-fill);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+  padding: 2px 7px;
+}
+
+body.dock-glass #panel .options {
+  gap: 6px;
+}
+
+/* 问答和审批在桌面岛、任务栏胶囊和设置页共用同一组控件。 */
+body.dock-glass :is(#stage, #island) #panel :is(.btn:not(.ghost), .input) {
+  background: linear-gradient(158deg, rgb(255 255 255 / 8%), transparent 65%), var(--glass-fill);
+  -webkit-backdrop-filter: var(--dock-glass-control-filter, none);
   backdrop-filter: var(--dock-glass-control-filter, none);
+  color: inherit;
+  text-shadow: inherit;
+  border: 1px solid var(--glass-line);
+  border-radius: 10px;
+  padding: 7px 8px;
 }
 
-body.dock-glass #panel .btn.primary {
-  background: var(--dock-accent, #5e9bff);
-  color: #fff;
+body.dock-glass :is(#stage, #island) #panel :is(.chip, .more, .note, .unit, .hint, .qdesc, .desc, .ghost),
+body.dock-glass :is(#stage, #island) #panel .input::placeholder {
+  color: var(--glass-secondary);
+}
+
+body.dock-glass :is(#stage, #island) #panel .btn.ghost {
+  background: none;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--glass-glint);
+}
+
+body.dock-glass :is(#stage, #island) #panel .btn:is(.primary, .picked) {
+  background-color: color-mix(in srgb, var(--dock-accent, #5e9bff) 38%, var(--glass-fill));
+  border-color: color-mix(in srgb, var(--dock-accent, #5e9bff) 62%, white);
+}
+
+body.dock-glass :is(#stage, #island) #panel .btn.always {
+  border-color: var(--glass-glint);
+}
+
+body.dock-glass :is(#stage, #island) #panel .btn.danger {
+  background-color: color-mix(in srgb, #ba2740 24%, var(--glass-fill));
+  border-color: rgb(255 156 170 / 56%);
+}
+
+body.dock-glass :is(#stage, #island) #panel .btn.option[aria-pressed] {
+  position: relative;
+  padding-right: 35px;
+}
+
+body.dock-glass #panel .option[aria-pressed]::before {
+  content: '';
+  position: absolute;
+  right: 10px;
+  top: calc(50% - 8px);
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--glass-glint);
+  border-radius: 5px;
+}
+
+body.dock-glass #panel .option.picked::after {
+  content: '';
+  position: absolute;
+  right: 15px;
+  top: calc(50% - 6px);
+  width: 4px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+body.dock-glass :is(#stage, #island) #panel .btn:not(.ghost):enabled:hover {
+  border-color: var(--glass-glint);
+  background-image: linear-gradient(158deg, rgb(255 255 255 / 16%), rgb(255 255 255 / 7%));
+}
+
+body.dock-glass #panel :is(.btn:focus-visible, .input:focus) {
+  outline: 2px solid var(--dock-accent, #5e9bff);
+  outline-offset: -2px;
 }
 
 #island-compact .label,
 #island-expanded .title,
-#panel .q,
-#panel .who {
+#panel .head .title {
   color: var(--dock-heading, var(--dock-fg, inherit));
 }
 
@@ -6208,7 +6289,7 @@ body.dock-glass #island-expanded .d,
 
 @media (forced-colors: active) {
   body.dock-glass #island,
-  body.dock-glass #panel {
+  body.dock-glass #stage > #panel {
     background: Canvas !important;
     color: CanvasText;
     outline: 1px solid CanvasText;
