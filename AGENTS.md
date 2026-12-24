@@ -33,13 +33,13 @@
 ## 三、摘要与清单权威来源
 
 - **宿主自身**：Release 必须附 `<exe>.sha256`（应用内更新从它读 digest；只给 `SHA256SUMS.txt` 会拒绝应用内升级）。
-- **资源清单** `resources/manifest.json`：`product` 必须为 `Atoll`，`version` 等于 `app/src-tauri/tauri.conf.json`；统一由 `app/scripts/prepare-installer.mjs` 的 `writeManifest` 生成，确保 7 项必填键（`schema` / `product` / `version` / `architecture` / `node_version` / `webview2_version` / `files`）与 `runtime.rs` 及 `installer.test.mjs` 一致。
+- **资源清单** `resources/manifest.json` 统一由 `app/scripts/prepare-installer.mjs` 的 `writeManifest` 生成。新包固定 6 项（`schema` / `product` / `version` / `architecture` / `node_version` / `files`），与 `runtime.rs` 及 `installer.test.mjs` 一致。`product` 必须为 `Atoll`，`version` 等于 `app/src-tauri/tauri.conf.json` 的版本。自 2.1.9 起仅在读取旧包时兼容 `webview2_version`，新包不写入此键。
 - **插件摘要**：以插件仓 `catalog/stable.json` 为准。
 
 ## 四、出包与发布
 
 - 统一发布单包 Setup（`app/scripts/build-installer.ps1`）；资源由 `app/scripts/prepare-installer.mjs` 从锁定摘要的 Node 包准备，Setup 启动时检测系统 Evergreen WebView2。
-- 从仓库根运行 `pwsh app/scripts/build-installer.ps1 -Resources <含 manifest.json 的资源目录>`；复用现有资源时先复制到 `.work/` 再改。
+- 从仓库根运行 `pwsh app/scripts/build-installer.ps1 -Resources <包含 resources/manifest.json 的上层目录>`。复用现有资源时先复制到 `.work/` 再改。
 - 出包后用 7-Zip 验证完整性，抽取清单与 NOTICE 核对，并校验 `Atoll-Setup-<ver>.exe.sha256`。
 - **同步官方插件到本仓 Packages 栏**：插件仓发版且 npm 源到位后，触发 `gh workflow run sync-plugin-packages.yml --repo Fish-under-sea/Atoll`（单包可加 `-f only=<feishu|clash|magpie>`）。
 

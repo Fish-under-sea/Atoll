@@ -9,8 +9,8 @@ Evergreen 运行时、不再随包，Setup 在开始安装前检测它。
   & app/scripts/build-installer.ps1
   & app/scripts/build-installer.ps1 -Resources .tools/installer-resources
 
--Resources 指向已准备好的资源目录（含 manifest.json 与 node/licenses）；
-不给时用 -Downloads 里的官方下载件现场准备（需要 node 可执行文件）。
+-Resources 指向包含 resources/manifest.json 的上层目录。
+该目录不存在时用 -Downloads 里的官方下载件现场准备（需要 node 可执行文件）。
 #>
 param(
     [string]$Downloads = '',
