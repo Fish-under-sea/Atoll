@@ -205,7 +205,9 @@ function audit() {
   const parsed = list.map(f => ({ file: f, rules: rulesOf(f) }))
   const allRules = parsed.flatMap(p => p.rules)
   const { dark, light } = themeTables(allRules)
-  const pools = scopedPools(allRules)
+  // 设置页与问答共用玻璃变量。只读取公共主题根的定义，避免把岛上其他文字按设置页底色审计。
+  const shared = only ? [] : rulesOf(path.join(ROOT, 'src/pet/style.css')).filter(rule => rule.selector === 'body.dock-glass')
+  const pools = scopedPools([...shared, ...allRules])
   // 亮色覆盖表：`.tb-light X { color: ... }` 会盖掉基类规则 `X { color: ... }`。
   // 不做整条 CSS 级联（那要真浏览器），只做"同名选择器 + 同属性"这一层——够把
   // "基类写了暗色字、亮色另有覆盖"的假违规排掉，同时亮色那条规则自己仍会被审。
